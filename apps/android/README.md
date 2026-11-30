@@ -1,24 +1,8 @@
-# Watchtower Android TV
+# Watchtower for Android
 
-Watchtower Android TV is a native Kotlin application for Android TV and Google TV. Its UI uses Jetpack Compose for TV, and playback uses AndroidX Media3. It is not a WebView wrapper. The app talks to the Watchtower native JSON API under `/api/v1`; the Watchtower server remains responsible for Plex access, authorization, media decisions, and protected resources.
+Watchtower for Android is one native Kotlin APK for Android TV, Google TV, and Android phones. The TV interface uses Jetpack Compose for TV, the phone interface uses Compose Material, and playback uses AndroidX Media3. It is not a WebView wrapper. The app talks to the Watchtower native JSON API under `/api/v1`; the Watchtower server remains responsible for Plex access, authorization, media decisions, and protected resources.
 
-The `work/android-tv` branch contains this standalone TV client and the native API. Watch Together was removed from this branch; the complete combined implementation and its historical evidence remain on `work/watch-together`. See [the acceptance handoff](../docs/handoffs/android-tv/ACCEPTANCE.md) for historical evidence and its limits.
-
-Current visual direction: [Netflix-led Watchtower TV handoff](../docs/handoffs/android-tv/NETFLIX-LED-2026-11-04.md), with Plex's library depth and Watchtower branding. The preceding [Plex TV parity handoff](../docs/handoffs/android-tv/PLEX-PARITY-2026-11-04.md) retains the API, playback and reference evidence it established.
-
-Current functional hardening: [November 5 UX audit](../docs/handoffs/android-tv/UX-AUDIT-2026-11-05.md), covering request eligibility, status feedback, list artwork/navigation, failure recovery and preference integrity.
-
-Details and cast: [November 5 metadata/person handoff](../docs/handoffs/android-tv/DETAILS-PEOPLE-2026-11-05.md), covering stable focus captions, provider badges, spaced facts, person profiles and scoped filmography/library navigation.
-
-Interaction refinement: [November 5 focus/hover and dialog pass](../docs/handoffs/android-tv/INTERACTION-REFINEMENT-2026-11-05.md), covering rating layout, anchored hints, mouse Back/Close, long menu labels, pending controls and retry focus.
-
-Rating prompt: [November 5 five-star prompt](../docs/handoffs/android-tv/FIVE-STAR-RATING-2026-11-05.md), with half-star selection, preview/confirm, mouse hit areas and preserved Plex ratings.
-
-Inline actions: [November 5 inline rating/actions follow-up](../docs/handoffs/android-tv/INLINE-ACTIONS-2026-11-05.md), replacing the rating panel with an expanding button, removing persistent Saved feedback, and reserving More for measured surplus actions.
-
-Home and technical details: [November 5 rich hero/media handoff](../docs/handoffs/android-tv/HERO-MEDIA-DETAILS-2026-11-05.md), with content-driven shelf spacing, contextual hero actions, progress/ratings and per-version Picture/Sound/File facts.
-
-Previous verification: [November 4 playback/control repair](../docs/handoffs/android-tv/REPAIR-2026-11-04.md), including repeated HLS starts/resumes/stops, pointer controls, uniform sizing, Watchtower branding and emulator navigation. [TV redesign acceptance](../docs/handoffs/android-tv/REDESIGN-2026-11-04.md) records the preceding pass; its intermittent startup finding is repaired by this follow-up.
+`MainActivity` checks for the leanback feature at startup. TVs get the Luma TV interface; phones get the touch interface with casting and offline downloads. Both share pairing, the API client, playback, and Watch Together. TVs pair as `platform: "android-tv"` and phones as `platform: "android"`.
 
 ## Requirements
 
@@ -30,7 +14,7 @@ Previous verification: [November 4 playback/control repair](../docs/handoffs/and
 - Android Gradle Plugin `9.4.1`.
 - Kotlin `2.4.20`.
 
-The version catalog also pins Compose BOM `2026.09.00`, Compose for TV `1.1.0`, Media3 `1.11.1`, OkHttp `5.5.0`, Kotlin coroutines `1.11.0`, Kotlin serialization `1.11.0`, Coil `3.6.3`, and ZXing `3.5.4`. Use the repository wrapper from `android-tv/`; do not substitute a system Gradle installation.
+The version catalog also pins Compose BOM `2026.09.00`, Compose for TV `1.1.0`, Media3 `1.11.1`, OkHttp `5.5.0`, Kotlin coroutines `1.11.0`, Kotlin serialization `1.11.0`, Coil `3.6.3`, and ZXing `3.5.4`. Use the repository wrapper from `apps/android/`; do not substitute a system Gradle installation.
 
 Set `JAVA_HOME` and `ANDROID_HOME` before invoking the wrapper. For example:
 
@@ -39,21 +23,23 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 export ANDROID_HOME="$HOME/Library/Android/sdk"
 ```
 
-Adjust those paths for the local installation. The wrapper distribution checksum is pinned in `android-tv/gradle/wrapper/gradle-wrapper.properties`.
+Adjust those paths for the local installation. The wrapper distribution checksum is pinned in `apps/android/gradle/wrapper/gradle-wrapper.properties`.
 
 ## Project layout
 
-The application module is `android-tv/app`. Kotlin sources are under `app/src/main/java/io/github/jovalle/watchtower/tv/`:
+The application module is `apps/android/app`. Kotlin sources are under `app/src/main/java/io/github/jovalle/watchtower/tv/`:
 
 - `api/` contains JSON DTOs, the `/api/v1` client, HTTP clients, server-address validation, and API errors.
 - `auth/` contains the Android Keystore credential store and session, pairing, expiry, sign-out, and identity-change handling.
-- `pairing/` contains the server address, browser-approved pairing, QR, profile chooser, and PIN screens.
-- `catalog/` contains home, library, search, details, seasons, episodes, lists, ratings, requests, and catalog state.
-- `playback/` contains Media3 player ownership, media-source construction, capability detection, track mapping, timeline mapping, progress reporting, policies, and the player screen.
-- `platform/` contains validated deep links, system voice-search integration, and Android TV Watch Next provider integration.
-- `services/` contains Requests/Issues history, pagination, filtering, report detail, and identity-aware state.
-- `settings/` contains local playback preferences and the settings screen.
-- `ui/` contains the application shell and shared TV UI composition.
+- `pairing/` contains LAN server discovery over NSD.
+- `luma/` contains the TV application shell, navigation rail, cards, theme, and screens (home, library, details, discover, lists, search, services, settings, pairing, player, and Watch Together).
+- `touch/` contains the phone interface: catalog, discovery, player, rooms, settings, downloads, casting controls, and picture-in-picture.
+- `catalog/`, `services/`, and `settings/` contain shared state for catalog, ratings, people, recent searches, requests and issues, and local playback preferences.
+- `playback/` contains Media3 player ownership, media-source construction, capability detection, track mapping, progress reporting, policies, and the token-authenticated LAN control server.
+- `rooms/` contains the Watch Together protocol, session, clock sync, authority, API, and chat.
+- `cast/` contains the Cast sender and the local relay that serves one playback session to a receiver.
+- `offline/` contains HLS downloads, bookmarks, and the download foreground service.
+- `platform/` contains validated deep links and room invites, system voice search, and Watch Next integration.
 - `navigation/` contains player route integration.
 - `AppGraph.kt`, `WatchtowerApp.kt`, and `MainActivity.kt` assemble the application and lifecycle.
 
@@ -61,7 +47,7 @@ Resources include the Leanback launcher banner and icon, strings, the release ne
 
 ## Build and test
 
-Run commands from `android-tv/`. The recorded TV branch gate was:
+Run commands from `apps/android/`. The recorded TV branch gate was:
 
 ```sh
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:connectedDebugAndroidTest
@@ -81,11 +67,28 @@ The CI build also assembles the instrumentation APK, release APK, and release bu
 
 When release signing variables are absent, the release APK and AAB from these tasks are unsigned. The release build is minified and resource-shrunk, so a successful build is not evidence of a signed distribution artifact.
 
+### Physical Watch Together Tests
+
+From the repository root, list the devices with `adb devices -l` and pass both serials explicitly. Use `--check` to verify reachability, device type, and the installed build on each device without opening Watchtower.
+
+~~~sh
+just test physical --check --tv "$tv_serial" --phone "$phone_serial"
+~~~
+
+To run the suite, use idle devices signed in as the host and guest. Choose a test title both profiles can play, then supply its Plex rating key and server machine identifier. The defaults expect **Team Thor**, **jayroglyph**, **Guest**, the TV debug app, and the phone release app. The command's help lists overrides.
+
+~~~sh
+just test physical --tv "$tv_serial" --phone "$phone_serial" \
+  --rating-key "$rating_key" --server-id "$server_id"
+~~~
+
+The suite checks the live chat drawer, guest departure and rejoin, one-press start, host-only playback controls, and room options after returning from playback. It uses a private test room and closes it afterward. A missing, offline, unauthorized, or unreachable device makes the run fail before either app opens.
+
 ## Run against a local Watchtower server
 
 The debug build sets a debug-only `ALLOW_CLEARTEXT` flag, the address validator accepts `http://`, and the debug source set overrides `res/xml/network_security_config.xml` (`app/src/debug/res/xml/`) to permit cleartext, so a debug build can reach a LAN or emulator development server such as `http://10.0.2.2:9031`. Release builds use `app/src/main/res/xml/network_security_config.xml`: HTTPS only, system certificate authorities only, no user-added CAs and no cleartext.
 
-From the repository root, the local harness can provide an isolated server and fake PMS:
+From `apps/web/`, the local harness can provide an isolated server and fake PMS:
 
 ```sh
 bun scripts/tv-e2e/generate-media.ts
@@ -95,9 +98,20 @@ just build
 NODE_ENV=production DATA_PATH=./tmp/tv-e2e/data PORT=9031 SECURE_COOKIES=false node --import ./scripts/tv-e2e/fixture-fetch.mjs --import tsx server.ts
 ```
 
-For browser-approved fixture pairing, follow the [emulator harness steps](../scripts/tv-e2e/README.md#emulator-pairing-and-playback), which use ADB port forwarding and a synthetic browser identity.
+For browser-approved fixture pairing, follow the [emulator harness steps](../web/scripts/tv-e2e/README.md#emulator-pairing-and-playback), which use ADB port forwarding and a synthetic browser identity.
 
-On a standard Android emulator, enter `http://10.0.2.2:9031` in the debug app. `localhost` inside the emulator is the emulator itself. A physical TV must use a reachable address for the server, and a release build must use an HTTPS origin with a certificate trusted by the TV. The app accepts only an origin without a path, query, or fragment.
+On first launch, **Find Watchtower** looks for advertised Watchtower servers on the TV's local network. Select a server with the remote, then scan its pairing QR code with a phone to sign in with Plex and approve the TV. If your server does not appear, choose **Enter Server Address**. On a standard Android emulator, use `http://10.0.2.2:9031` in the debug app. The address must be a reachable origin without a path, query, or fragment. Release builds require a certificate trusted by the TV.
+
+For a server that does not broadcast on the LAN, set `WATCHTOWER_TV_SERVER_URL` or the Gradle property `watchtower.tv.serverUrl` to its Watchtower origin at build time. **Find Watchtower** checks that address alongside LAN discovery. `just deploy shield debug` defaults to `https://watchtower.zip`. Set `WATCHTOWER_TV_SERVER_URL` to a different origin or an empty value to override that default.
+
+To make a server discoverable, publish a DNS-SD service of type `_watchtower._tcp` on the TV's local network. Set the `url` TXT record to the Watchtower HTTPS origin reachable from both the TV and the phone. Publish from the LAN host when Watchtower runs in a bridged container. For example, on macOS with Bonjour or Linux with Avahi:
+
+```sh
+dns-sd -R "Living Room Watchtower" _watchtower._tcp local 443 url=https://watchtower.example.com
+avahi-publish-service "Living Room Watchtower" _watchtower._tcp 443 url=https://watchtower.example.com
+```
+
+Run the command for your platform. The service is advertised while the command is running. For a local debug server, you can omit the TXT record and advertise the LAN HTTP port. Plex Relay carries Plex Media Server traffic. A remote TV still needs a reachable Watchtower HTTPS origin.
 
 The app validates `/api/v1/instance` before pairing. It checks the API version, the server's minimum client version when present, setup state, and whether pairing is enabled. Pairing then works as follows:
 
@@ -110,20 +124,20 @@ The pairing code is not a credential. The QR value is the verification URL; the 
 
 ## Local TV E2E harness
 
-The scripts under [`scripts/tv-e2e`](../scripts/tv-e2e/) use isolated synthetic data under `./tmp/tv-e2e`. Use the supplied fake PMS and synthetic credentials, and keep the harness data separate from real server data.
+The scripts under [`apps/web/scripts/tv-e2e`](../web/scripts/tv-e2e/) use isolated synthetic data under `apps/web/tmp/tv-e2e`. The release scripts are under [`scripts/release`](scripts/release/). Use the supplied fake PMS and synthetic credentials, and keep the harness data separate from real server data.
 
 - `generate-media.ts` creates testsrc2 H.264/AAC MP4 media, two 30-second MP4 parts, a subtitled MKV with SRT, and HLS files.
 - `fake-pms.ts` serves the synthetic catalog and media on port `32499`, including Range responses, HLS, subtitle, library, collection, playlist, search, and mutation fixtures.
 - `seed.ts` creates the isolated Watchtower data and emits a harness bearer token. Keep its `DATA_PATH` separate from any real server data.
 - `smoke.ts` exercises instance, identity, home, libraries, details, seasons, search, collections, playlists, direct Range playback, multipart resume, subtitle sidecar, HLS resources, timeline, watched, rating, stop, and the fake-PMS call audit.
-- `package-artifacts.sh` produces the debug APK, unsigned release APK and AAB, R8 mapping, checksums, and a clearly labeled QA copy signed with the local Android debug key.
-- `signing-compat.sh` checks same-key upgrade, downgrade, different-key update, and unsigned-install behavior on one emulator.
-- `audit-16kb.sh <apk>` checks APK zip alignment and ELF `LOAD` segment alignment for packaged native libraries.
-- `release-smoke.sh <apk>` installs and launches a QA APK on each connected emulator and checks for an app process and fatal crash entries.
+- `scripts/release/package-artifacts.sh` produces the debug APK, unsigned release APK and AAB, R8 mapping, checksums, and a clearly labeled QA copy signed with the local Android debug key.
+- `scripts/release/signing-compat.sh` checks same-key upgrade, downgrade, different-key update, and unsigned-install behavior on one emulator.
+- `scripts/release/audit-16kb.sh <apk>` checks APK zip alignment and ELF `LOAD` segment alignment for packaged native libraries.
+- `scripts/release/release-smoke.sh <apk>` installs and launches a QA APK on each connected emulator and checks for an app process and fatal crash entries.
 
 ## Versioning
 
-The default version is `versionCode = 1` and `versionName = 0.1.0`. Override them with Gradle properties or environment variables:
+Local builds default to `versionCode = 1` and use the release version from the root `package.json` as `versionName`. Debug builds append `-debug`. Override the base version with Gradle properties or environment variables:
 
 ```sh
 ./gradlew :app:assembleRelease -Pwatchtower.tv.versionCode=2 -Pwatchtower.tv.versionName=0.2.0
@@ -147,6 +161,45 @@ When `WATCHTOWER_TV_KEYSTORE` is absent, the build does not create the `release`
 
 ## Sideloading and upgrades
 
+### Google TV emulator
+
+From the repository root, run `just emulate`. The command boots or reuses
+`watchtower-agent-36`, waits for Android, builds and installs the debug APK from
+the current checkout, then opens Watchtower. It chooses **Not now** if the
+English Google TV Device Lock setup prompt appears. It enables the AVD's hardware
+keyboard, restarting the selected emulator once if needed. Click the emulator
+display, then use the arrow keys and Enter. Install Python 3 and Android Emulator
+in the SDK, and create a Google TV AVD first if needed. Set `WATCHTOWER_TV_AVD` to
+use a different installed Google TV AVD. The debug build defaults to discovering
+`https://watchtower.zip`. Set `WATCHTOWER_TV_SERVER_URL` to use a different origin.
+
+### NVIDIA Shield
+
+With the Shield authorized in ADB, run these commands from the repository root.
+
+| Command | Build to install |
+| --- | --- |
+| `just deploy shield` | A fresh debug APK from the current checkout (`dev` and `debug` are aliases) |
+| `just deploy shield release` | The latest published, signed Watchtower APK |
+| `just deploy shield release <tag>` | A particular GitHub release with `watchtower-tv.apk` and `watchtower-tv.apk.sha256` assets. `beta <tag>` also works for prereleases. |
+| `just deploy shield apk "path/to/build.apk"` | An existing APK, including a downloaded beta or CI artifact |
+
+The recipe reuses installed tools when available. On macOS and Linux x86-64 it downloads missing JDK 21 and Android SDK components into `tmp/android/tools`. The Android SDK may prompt for license acceptance on the first run. Published builds use the GitHub CLI and verify the APK against its published checksum. Deploying a published build does not run Gradle or require access to the signing key.
+
+The recipe selects the connected NVIDIA Shield, counting a Shield listed by both IP address and mDNS name once, and verifies the APK by SHA-256. If the exact APK is already installed, it skips the reinstall. After an install or update, it clears the active TV launcher's cache (without touching launcher settings/data) and restarts the launcher so updated app card banners and labels appear immediately. Set `WATCHTOWER_SHIELD_SERIAL` to an ADB serial to select a specific Shield. An address with a port also lets the recipe reconnect.
+
+Add `--launch` immediately after `shield` to open the selected app. The debug app installs alongside the release. `just deploy shield debug` explicitly signs with `$HOME/.android/debug.keystore`. Set `WATCHTOWER_TV_DEBUG_KEYSTORE` to reuse a different keystore with the standard Android debug alias and passwords. Use the same keystore across checkouts and machines that deploy to the same Shield. Keep a protected backup outside the repository.
+
+Android requires the original signing key to update an existing debug app in place. Replacing a debug install without its original key requires uninstalling it first, which clears that debug install's pairing and settings. The release app stores its pairing separately.
+
+### Android Phones
+
+Turn on USB debugging, or pair Wireless debugging once with `adb pair`, then run `just deploy phone` from the repository root. It accepts the same `dev`, `release [<tag>]`, `beta <tag>`, and `apk <path>` choices and `--launch` flag as the Shield recipe, and installs the same APK.
+
+The recipe waits up to two minutes for a phone. While it waits it reports a phone that needs its USB debugging prompt approved or that has gone offline, and it reconnects phones paired for Wireless debugging. It skips TVs and emulators and stops if more than one phone is ready. Set `WATCHTOWER_PHONE_SERIAL` to choose a device (an address with a port is reconnected while waiting) and `WATCHTOWER_PHONE_WAIT` to change the wait in seconds. Phones need Android 9 (API 28) or newer.
+
+### Other Android Devices
+
 Install an APK, not an AAB, with `adb`:
 
 ```sh
@@ -154,7 +207,7 @@ adb devices
 adb -s "$ANDROID_SERIAL" install -r <apk>
 ```
 
-The debug APK has the `.debug` application ID and can coexist with the release application ID. A release APK must be signed before it can be installed. For an update, keep the application ID and signing certificate the same and increase `versionCode`. The recorded compatibility check in [`signing-compat-api36.txt`](../docs/handoffs/android-tv/evidence/signing-compat-api36.txt) observed:
+The debug APK has the `.debug` application ID and can coexist with the release application ID. A release APK must be signed before it can be installed. For an update, keep the application ID and signing certificate the same and increase `versionCode`. `scripts/release/signing-compat.sh` checks these rules on an emulator. On API 36 it observed:
 
 - a fresh version 1 install with key A: `Success`;
 - version 2 over version 1 with the same key A: `Success`;
@@ -162,10 +215,4 @@ The debug APK has the `.debug` application ID and can coexist with the release a
 - version 2 with key B over the installed key A: `INSTALL_FAILED_UPDATE_INCOMPATIBLE`;
 - an unsigned version 2 over the installed signed package: install failure.
 
-An uninstall can remove the installed app and its local data, but it is not a certificate migration. Plan cross-channel signing before distributing the same application ID through sideload and Google Play; the trade-offs and release procedure are in [`RELEASE.md`](../docs/handoffs/android-tv/RELEASE.md).
-
-## Handoffs
-
-- [Acceptance matrix and recorded evidence](../docs/handoffs/android-tv/ACCEPTANCE.md)
-- [Release and cross-channel signing procedure](../docs/handoffs/android-tv/RELEASE.md)
-- [Native API v1 contract](../docs/handoffs/android-tv/CONTRACT.md)
+An uninstall can remove the installed app and its local data, but it is not a certificate migration. Plan cross-channel signing before distributing the same application ID through sideload and Google Play.
