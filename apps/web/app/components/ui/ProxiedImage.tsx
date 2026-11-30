@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { ImageOff, RefreshCw, AlertTriangle, Clock } from "lucide-react";
+import { Film, ImageOff, RefreshCw, AlertTriangle, Clock } from "lucide-react";
 
 interface ProxiedImageProps {
   src: string;
@@ -8,6 +8,8 @@ interface ProxiedImageProps {
   loading?: "lazy" | "eager";
   /** Fallback image URL to use if the main image fails */
   fallback?: string;
+  /** Whether to show an interactive Retry button when loading fails (default false for card thumbnails) */
+  interactiveRetry?: boolean;
 }
 
 type ImageStatus = "loading" | "loaded" | "error" | "retrying";
@@ -29,6 +31,7 @@ export function ProxiedImage({
   className = "",
   loading = "lazy",
   fallback,
+  interactiveRetry = false,
 }: ProxiedImageProps) {
   // Initialize state based on whether src is valid
   const [status, setStatus] = useState<ImageStatus>(() => src ? "loading" : "error");
@@ -180,38 +183,53 @@ export function ProxiedImage({
 
       {/* Actual image - fills parent container */}
       {/* GPU hints (backface-visibility, translateZ) prevent sharpness artifacts during scale transforms */}
-      <img
-        ref={imgRef}
-        src={currentSrc}
-        alt={alt}
-        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-200 [backface-visibility:hidden] [transform:translateZ(0)] ${
-          status === "loaded" ? "opacity-100" : "opacity-0"
-        }`}
-        loading={loading}
-        onLoad={handleLoad}
-        onError={handleError}
-      />
+      {currentSrc && (
+        <img
+          ref={imgRef}
+          src={currentSrc}
+          alt={alt}
+          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-200 [backface-visibility:hidden] [transform:translateZ(0)] ${
+            status === "loaded" ? "opacity-100" : "opacity-0"
+          }`}
+          loading={loading}
+          onLoad={handleLoad}
+          onError={handleError}
+        />
+      )}
 
-      {/* Error state */}
+      {/* Missing src placeholder or failed image state */}
       {hasError && error && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-background-elevated p-2">
-          {error.type === "rate_limited" ? (
-            <AlertTriangle className="h-6 w-6 text-yellow-500" />
-          ) : (
-            <ImageOff className="h-6 w-6 text-foreground-muted" />
-          )}
-          <span className="mt-1 text-center text-xs text-foreground-muted line-clamp-2">
-            {error.message}
-          </span>
-          <button
-            onClick={handleRetryClick}
-            className="mt-2 flex items-center gap-1 rounded px-2 py-1 text-xs text-foreground-secondary hover:bg-white/10 transition-colors"
-            type="button"
-          >
-            <RefreshCw className="h-3 w-3" />
-            Retry
-          </button>
-        </div>
+        !src ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-background-elevated to-background-secondary p-3 text-center">
+            <Film aria-hidden="true" className="h-7 w-7 text-foreground-muted/70" />
+            {alt && (
+              <span className="mt-2 line-clamp-2 text-xs font-medium text-foreground-muted">
+                {alt}
+              </span>
+            )}
+          </div>
+        ) : (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-background-elevated to-background-secondary p-2 text-center">
+            {error.type === "rate_limited" ? (
+              <AlertTriangle aria-hidden="true" className="h-6 w-6 text-yellow-500" />
+            ) : (
+              <ImageOff aria-hidden="true" className="h-6 w-6 text-foreground-muted" />
+            )}
+            <span className="mt-1 line-clamp-2 text-center text-xs text-foreground-muted">
+              {alt || error.message}
+            </span>
+            {interactiveRetry && (
+              <button
+                onClick={handleRetryClick}
+                className="mt-2 flex items-center gap-1 rounded px-2 py-1 text-xs text-foreground-secondary transition-colors hover:bg-white/10"
+                type="button"
+              >
+                <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                Retry
+              </button>
+            )}
+          </div>
+        )
       )}
     </>
   );

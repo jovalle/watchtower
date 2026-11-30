@@ -1,6 +1,6 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Container } from "~/components/layout/Container";
-import { Play, Info } from "lucide-react";
+import { Play, Info, ChevronLeft, ChevronRight } from "lucide-react";
 import { Typography, Button } from "~/components/ui";
 
 interface BillboardProps {
@@ -19,6 +19,13 @@ interface BillboardProps {
   /** Handler when mouse leaves billboard (for resuming transitions) */
   onMouseLeave?: () => void;
   onFocusChange?: (focused: boolean) => void;
+  /** Optional carousel navigation props */
+  slideCount?: number;
+  activeIndex?: number;
+  slideTitles?: string[];
+  onSelectSlide?: (index: number) => void;
+  onPreviousSlide?: () => void;
+  onNextSlide?: () => void;
 }
 
 export function Billboard({
@@ -35,21 +42,74 @@ export function Billboard({
   onMouseEnter,
   onMouseLeave,
   onFocusChange,
+  slideCount = 1,
+  activeIndex = 0,
+  slideTitles,
+  onSelectSlide,
+  onPreviousSlide,
+  onNextSlide,
 }: BillboardProps) {
   const hasMetadata = year || rating || duration;
+  const hasCarousel = slideCount > 1;
+
+  // Crossfade backdrop state without remounting Billboard
+  const [displayedBackdrop, setDisplayedBackdrop] = useState(backdropUrl);
+  const [previousBackdrop, setPreviousBackdrop] = useState<string | null>(null);
+  const [isTransitioning, setIsTransitioning] = useState(false);
+  const prevUrlRef = useRef(backdropUrl);
+
+  useEffect(() => {
+    if (backdropUrl === prevUrlRef.current) return;
+    const oldUrl = prevUrlRef.current;
+    prevUrlRef.current = backdropUrl;
+    setPreviousBackdrop(oldUrl);
+    setDisplayedBackdrop(backdropUrl);
+    setIsTransitioning(true);
+
+    const frame = requestAnimationFrame(() => {
+      setIsTransitioning(false);
+    });
+    const cleanup = setTimeout(() => {
+      setPreviousBackdrop(null);
+    }, 750);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(cleanup);
+    };
+  }, [backdropUrl]);
 
   return (
     <div
-      className="relative h-[70vh] min-h-[500px] w-full overflow-hidden"
+      className="relative flex h-[74vh] min-h-[min(520px,82dvh)] max-h-[820px] w-full flex-col justify-end overflow-hidden"
       onFocus={() => onFocusChange?.(true)}
-      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) onFocusChange?.(false); }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          onFocusChange?.(false);
+        }
+      }}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >
-      {/* Backdrop image */}
-      <div className="absolute inset-0 animate-fadeIn">
+      {/* Previous backdrop (underneath during crossfade) */}
+      {previousBackdrop && (
+        <div className="absolute inset-0">
+          <img
+            src={previousBackdrop}
+            alt=""
+            className="h-full w-full object-cover object-center"
+          />
+        </div>
+      )}
+
+      {/* Active backdrop with smooth opacity crossfade */}
+      <div
+        className={`absolute inset-0 transition-opacity duration-700 ease-out ${
+          isTransitioning ? "opacity-0" : "opacity-100"
+        }`}
+      >
         <img
-          src={backdropUrl}
+          src={displayedBackdrop}
           alt=""
           className="h-full w-full object-cover object-center"
         />
@@ -57,70 +117,136 @@ export function Billboard({
 
       {/* Gradient overlays for cinematic effect */}
       {/* Overall darkening */}
-      <div className="absolute inset-0 bg-black/20" />
+      <div className="absolute inset-0 bg-black/25" />
+      {/* Top header legibility vignette */}
+      <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/70 via-black/30 to-transparent" />
       {/* Left vignette for text readability */}
-      <div className="absolute inset-0 bg-gradient-to-r from-background-primary/80 via-transparent to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-r from-background-primary/85 via-background-primary/25 to-transparent" />
       {/* Bottom fade to background */}
-      <div className="absolute inset-0 bg-gradient-to-t from-background-primary via-background-primary/40 to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-t from-background-primary via-background-primary/45 to-transparent" />
 
-      {/* Content container - matches Container component centering on ultrawide */}
-      <div className="absolute inset-x-0 bottom-24">
+      {/* Content container - offset below fixed header and above overlapping media rows */}
+      <div className="relative z-10 w-full pb-20 pt-[calc(var(--app-header-offset)+1.5rem)] sm:pb-24">
         <Container size="wide">
-          <div className="max-w-xl animate-slideUp">
-        {/* Logo or title */}
-        <Typography variant="hero" className="mb-4 break-words">
-          {logoUrl ? (
-            <img
-              src={logoUrl}
-              alt={title}
-              className="max-h-36 w-auto max-w-[min(100%,400px)] object-contain object-left"
-            />
-          ) : title}
-        </Typography>
-
-        {/* Metadata row */}
-        {hasMetadata && (
-          <div className="mb-4 flex items-center gap-3">
-            {year && (
-              <Typography variant="caption" as="span">
-                {year}
+          <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+            <div className="max-w-xl">
+              {/* Logo or title */}
+              <Typography variant="hero" className="mb-3 break-words sm:mb-4">
+                {logoUrl ? (
+                  <img
+                    src={logoUrl}
+                    alt={title}
+                    className="max-h-28 w-auto max-w-[min(100%,380px)] object-contain object-left sm:max-h-36"
+                  />
+                ) : (
+                  title
+                )}
               </Typography>
-            )}
-            {rating && (
-              <span className="rounded bg-white/10 px-2 py-0.5 text-sm text-foreground-secondary">
-                {rating}
-              </span>
-            )}
-            {duration && (
-              <Typography variant="caption" as="span">
-                {duration}
-              </Typography>
-            )}
-          </div>
-        )}
 
-        {/* Description */}
-        {description && (
-          <Typography variant="body" className="mb-6 line-clamp-3">
-            {description}
-          </Typography>
-        )}
+              {/* Metadata row */}
+              {hasMetadata && (
+                <div className="mb-3 flex flex-wrap items-center gap-3 sm:mb-4">
+                  {year && (
+                    <Typography variant="caption" as="span">
+                      {year}
+                    </Typography>
+                  )}
+                  {rating && (
+                    <span className="rounded bg-white/10 px-2 py-0.5 text-sm text-foreground-secondary">
+                      {rating}
+                    </span>
+                  )}
+                  {duration && (
+                    <Typography variant="caption" as="span">
+                      {duration}
+                    </Typography>
+                  )}
+                </div>
+              )}
 
-        {/* Action buttons */}
-        <div className="flex items-center gap-3">
-          {actions ?? (
-            <>
-              <Button variant="primary" size="lg" onClick={onPlay}>
-                <Play className="mr-2 h-5 w-5 fill-current" />
-                Play
-              </Button>
-              <Button variant="secondary-light" size="lg" onClick={onMoreInfo}>
-                <Info className="mr-2 h-5 w-5" />
-                More Info
-              </Button>
-            </>
-          )}
-        </div>
+              {/* Description */}
+              {description && (
+                <Typography
+                  variant="body"
+                  className="mb-5 line-clamp-2 sm:mb-6 sm:line-clamp-3"
+                >
+                  {description}
+                </Typography>
+              )}
+
+              {/* Action buttons */}
+              <div className="flex flex-wrap items-center gap-3">
+                {actions ?? (
+                  <>
+                    <Button type="button" variant="primary" size="lg" onClick={onPlay}>
+                      <Play className="mr-2 h-5 w-5 fill-current" />
+                      Play
+                    </Button>
+                    <Button type="button" variant="secondary-light" size="lg" onClick={onMoreInfo}>
+                      <Info className="mr-2 h-5 w-5" />
+                      More Info
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Carousel Controls: Prev/Next + Pagination Pills */}
+            {hasCarousel && (
+              <div className="flex flex-wrap items-center justify-between gap-3 lg:justify-end">
+                <div
+                  role="group"
+                  aria-label="Featured Slides"
+                  className="flex flex-wrap items-center gap-1"
+                >
+                  {Array.from({ length: slideCount }, (_, index) => {
+                    const isActive = index === activeIndex;
+                    const slideTitle = slideTitles?.[index];
+                    return (
+                      <button
+                        key={index}
+                        type="button"
+                        onClick={() => onSelectSlide?.(index)}
+                        aria-label={
+                          slideTitle
+                            ? `Show Featured Title ${index + 1}: ${slideTitle}`
+                            : `Show Featured Title ${index + 1}`
+                        }
+                        aria-pressed={isActive}
+                        className="flex min-h-11 items-center justify-center px-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-primary"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`block h-1.5 rounded-full transition-all duration-300 ${
+                            isActive
+                              ? "w-7 bg-accent-primary"
+                              : "w-2 bg-white/40 hover:bg-white/70"
+                          }`}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onPreviousSlide}
+                    aria-label="Previous Featured Title"
+                    className="flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white/90 backdrop-blur-sm transition-colors hover:border-white/35 hover:bg-black/70 hover:text-white"
+                  >
+                    <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onNextSlide}
+                    aria-label="Next Featured Title"
+                    className="flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white/90 backdrop-blur-sm transition-colors hover:border-white/35 hover:bg-black/70 hover:text-white"
+                  >
+                    <ChevronRight className="h-5 w-5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </Container>
       </div>

@@ -27,8 +27,8 @@ export default {
           emphasis: tokens.border.emphasis,
         },
         mango: {
-          DEFAULT: "#FDBE02",
-          hover: "#FD9E02",
+          DEFAULT: tokens.accent.primary,
+          hover: tokens.accent.hover,
         },
       },
       fontFamily: {

@@ -1,5 +1,5 @@
 import { json, type LoaderFunctionArgs } from "@remix-run/node";
-import { Link, useLoaderData, useNavigate } from "@remix-run/react";
+import { Link, useLoaderData } from "@remix-run/react";
 import { Container, PageHeader } from "~/components/layout";
 import { MediaRow } from "~/components/media/MediaRow";
 import { SeerrError } from "~/components/seerr/SeerrPage";
@@ -19,7 +19,7 @@ const feeds = [
 const statuses: Record<number, string> = {
   2: "Requested",
   3: "Processing",
-  4: "Partially available",
+  4: "Partially Available",
   5: "Available",
   6: "Blocked",
 };
@@ -60,7 +60,6 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
 export default function DiscoverPage() {
   const { rows, error } = useLoaderData<typeof loader>();
-  const navigate = useNavigate();
   return (
     <Container size="wide" className="pb-16 pt-8">
       <PageHeader title="Discover" description="Find your next watch. Request something new." actions={<Link to="/app/search" className="inline-flex min-h-11 items-center text-accent-primary">Search Movies and Series →</Link>} />
@@ -84,14 +83,12 @@ export default function DiscoverPage() {
                   ? `https://image.tmdb.org/t/p/w342${item.posterPath}`
                   : null;
                 return (
-                  <button
+                  <Link
                     key={`${item.mediaType}-${item.id}`}
-                    onClick={() =>
-                      navigate(`/app/media/${item.mediaType === "tv" ? "show" : "movie"}/tmdb-${item.id}`)
-                    }
-                    className="w-36 shrink-0 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-primary sm:w-44"
+                    to={`/app/media/${item.mediaType === "tv" ? "show" : "movie"}/tmdb-${item.id}`}
+                    className="group block w-36 shrink-0 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-primary sm:w-44"
                   >
-                    <div className="relative aspect-[2/3] overflow-hidden rounded-md bg-background-elevated">
+                    <div className="relative aspect-[2/3] overflow-hidden rounded-lg bg-background-elevated shadow-lg ring-1 ring-white/10 transition-all duration-300 ease-out group-hover:-translate-y-1 group-hover:scale-[1.02] group-hover:shadow-xl group-hover:ring-2 group-hover:ring-white/30">
                       {posterUrl ? (
                         <img
                           src={posterUrl}
@@ -100,24 +97,24 @@ export default function DiscoverPage() {
                           className="h-full w-full object-cover"
                         />
                       ) : (
-                        <span className="flex h-full items-center justify-center p-4 text-foreground-secondary">
+                        <span className="flex h-full items-center justify-center p-4 text-center text-sm text-foreground-secondary">
                           {title}
                         </span>
                       )}
                       {item.mediaInfo && statuses[item.mediaInfo.status] && (
-                        <span className="absolute inset-x-0 bottom-0 bg-black/85 px-2 py-1.5 text-center text-xs text-white">
+                        <span className="absolute inset-x-0 bottom-0 bg-black/85 px-2 py-1.5 text-center text-xs font-medium text-white">
                           {statuses[item.mediaInfo.status]}
                         </span>
                       )}
                     </div>
-                    <h3 className="mt-3 truncate text-sm font-medium">
+                    <h3 className="mt-3 truncate text-sm font-medium transition-colors group-hover:text-accent-primary">
                       {title}
                     </h3>
                     <p className="mt-1 flex items-center gap-2 text-xs text-foreground-secondary">
                       {year && <span>{year}</span>}
                       <span>{item.mediaType === "tv" ? "Series" : "Movie"}</span>
                     </p>
-                  </button>
+                  </Link>
                 );
               })}
             </MediaRow>

@@ -152,6 +152,13 @@ export function PosterCard({
   useEffect(() => () => { if (timeoutRef.current) clearTimeout(timeoutRef.current); }, []);
 
   const handleMouseEnter = () => {
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(hover: none)").matches
+    ) {
+      return;
+    }
     timeoutRef.current = setTimeout(() => {
       setShowTooltip(true);
     }, 200); // Reduced to 200ms
@@ -161,7 +168,7 @@ export function PosterCard({
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current);
     }
-    if (!cardRef.current?.contains(document.activeElement)) setShowTooltip(false);
+    if (!listSelectorPosition) setShowTooltip(false);
   };
 
   const handlePlayClick = (e: React.MouseEvent) => {
@@ -197,8 +204,6 @@ export function PosterCard({
       ref={cardRef}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
-      onFocus={() => setShowTooltip(true)}
-      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setShowTooltip(false); }}
       onContextMenu={handleContextMenu}
       className="group relative w-full cursor-pointer"
     >
@@ -236,11 +241,15 @@ export function PosterCard({
         {/* Availability indicator (subtle dot, bottom-right on poster) */}
         {isAvailable !== undefined && (
           <div
-            className={`absolute bottom-2 right-2 z-10 h-2 w-2 rounded-full opacity-70 ${
+            className={`absolute bottom-2 right-2 z-10 h-2 w-2 rounded-full opacity-80 ${
               isAvailable ? "bg-green-500" : "bg-red-500"
             }`}
-            title={isAvailable ? "Available in library" : "Not in library"}
-          />
+            title={isAvailable ? "Available in Library" : "Not in Library"}
+          >
+            <span className="sr-only">
+              {isAvailable ? "Available in Library" : "Not in Library"}
+            </span>
+          </div>
         )}
 
         {/* Logo overlay for TV shows (bottom of poster) */}
@@ -269,6 +278,7 @@ export function PosterCard({
         {!hideHoverPlay && onPlay && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition-opacity duration-300 group-hover:opacity-100 group-focus-within:opacity-100">
             <button
+              type="button"
               onClick={handlePlayClick}
               className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-full bg-white/90 text-black shadow-lg transition-transform duration-200 hover:scale-110"
               aria-label={`Play ${title}`}
@@ -375,6 +385,7 @@ export function PosterCard({
               {/* Action buttons */}
               <div className="mb-3 flex items-center gap-2 [&_button]:pointer-events-auto">
                 {onPlay && <button
+                  type="button"
                   onClick={handlePlayClick}
                   className="flex min-h-11 items-center gap-2 rounded-md bg-white px-4 py-2 text-sm font-medium text-black transition-colors hover:bg-white/90"
                 >
@@ -386,6 +397,7 @@ export function PosterCard({
                   {/* Add to Playlist button */}
                   {ratingKey && (
                     <button
+                      type="button"
                       ref={listButton}
                       aria-haspopup="dialog"
                       onClick={handleOpenListSelector}
@@ -399,18 +411,19 @@ export function PosterCard({
                   {/* Watchlist toggle button */}
                   {onAddToWatchlist && (
                     <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         onAddToWatchlist();
                       }}
                       className={`flex h-11 w-11 items-center justify-center rounded-full transition-colors ${
                         isInWatchlist
-                          ? "bg-accent-primary text-black"
-                          : "bg-mango text-black hover:bg-mango-hover"
+                          ? "bg-accent-primary text-accent-foreground"
+                          : "border border-white/25 bg-white/10 text-white hover:bg-white/20"
                       }`}
                       aria-label={isInWatchlist ? "In Watchlist" : "Add to Watchlist"}
                       disabled={watchlistPending}
-                aria-pressed={isInWatchlist}
+                      aria-pressed={isInWatchlist}
                       title={isInWatchlist ? "In Watchlist" : "Add to Watchlist"}
                     >
                       {isInWatchlist ? (

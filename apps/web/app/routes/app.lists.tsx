@@ -3,6 +3,7 @@
  * GET /app/lists
  */
 
+import { useState } from "react";
 import type { LoaderFunctionArgs, MetaFunction } from "@remix-run/node";
 import { json, redirect } from "@remix-run/node";
 import { useLoaderData, Link } from "@remix-run/react";
@@ -106,6 +107,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
 }
 
 function ListCard({ item }: { item: ListCardData }) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const typeLabel = item.type === "playlist" ? "Playlist" : "Collection";
+
   return (
     <Link
       to={`/app/lists/${item.type}/${item.ratingKey}`}
@@ -114,22 +118,25 @@ function ListCard({ item }: { item: ListCardData }) {
       {/* Card with aspect ratio */}
       <div className="relative aspect-square overflow-hidden rounded-lg bg-background-elevated shadow-lg ring-1 ring-white/10 transition-all duration-300 ease-out group-hover:-translate-y-1 group-hover:scale-[1.02] group-hover:shadow-xl group-hover:ring-2 group-hover:ring-white/30">
         {/* Thumbnail or placeholder */}
-        {item.thumb ? (
+        {item.thumb && !imageFailed ? (
           <img
             src={item.thumb}
             alt={item.title}
+            onError={() => setImageFailed(true)}
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
             loading="lazy"
           />
         ) : (
-          <div className="flex h-full items-center justify-center bg-gradient-to-br from-background-elevated to-background-primary">
-            {item.type === "playlist" ? (
-              <ListVideo className="h-12 w-12 text-foreground-muted" />
-            ) : item.subtype === "movie" ? (
-              <Film className="h-12 w-12 text-foreground-muted" />
-            ) : (
-              <Tv className="h-12 w-12 text-foreground-muted" />
-            )}
+          <div className="flex h-full items-center justify-center bg-gradient-to-br from-background-elevated via-background-secondary to-background-primary">
+            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white/5 ring-1 ring-white/10">
+              {item.type === "playlist" ? (
+                <ListVideo aria-hidden="true" className="h-8 w-8 text-accent-primary/80" />
+              ) : item.subtype === "movie" ? (
+                <Film aria-hidden="true" className="h-8 w-8 text-accent-primary/80" />
+              ) : (
+                <Tv aria-hidden="true" className="h-8 w-8 text-accent-primary/80" />
+              )}
+            </div>
           </div>
         )}
 
@@ -141,15 +148,15 @@ function ListCard({ item }: { item: ListCardData }) {
           <h3 className="line-clamp-2 text-sm font-semibold text-white drop-shadow-lg">
             {item.title}
           </h3>
-          <span className="text-xs text-white/70">
+          <span className="text-xs text-white/75">
             {item.itemCount} {item.itemCount === 1 ? "item" : "items"}
           </span>
         </div>
 
         {/* Type badge */}
         <div className="absolute right-2 top-2">
-          <span className="rounded bg-black/70 px-1.5 py-0.5 text-xs capitalize text-white/90">
-            {item.type}
+          <span className="rounded bg-black/75 px-1.5 py-0.5 text-xs font-medium text-white/90">
+            {typeLabel}
           </span>
         </div>
       </div>

@@ -12,7 +12,7 @@ it("shows a notification load error without claiming the inbox is empty", async 
   render(<RouterProvider router={router} />);
   expect(await screen.findByRole("alert")).toHaveTextContent("Seerr unavailable");
   expect(screen.queryByRole("heading", { name: "No Updates Yet" })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Mark All as Read" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Mark All Read" })).toBeDisabled();
 });
 
 it("disables read actions while submitting and exposes action errors", async () => {
@@ -23,9 +23,9 @@ it("disables read actions while submitting and exposes action errors", async () 
     action: () => new Promise((resolve) => { finish = resolve; }),
   }]);
   render(<RouterProvider router={router} />);
-  const markAll = await screen.findByRole("button", { name: "Mark All as Read" });
-  expect(markAll).toHaveAttribute("title", "Mark All as Read");
-  expect(markAll.textContent).toBe("");
+  const markAll = await screen.findByRole("button", { name: "Mark All Read" });
+  expect(markAll).toHaveAttribute("title", "Mark All Read");
+  expect(markAll).toHaveTextContent("Mark All Read");
   fireEvent.click(markAll);
   await waitFor(() => expect(screen.getByRole("button", { name: "Mark as Read" })).toBeDisabled());
   await act(async () => finish({ error: "Couldn't mark notifications read." }));
@@ -110,8 +110,16 @@ it.each([
 
   fireEvent.click(screen.getByRole("button", { name: button }));
   expect(await screen.findByText(message)).toHaveAttribute("role", "status");
-  const input = screen.getByRole("textbox", { name: "Device Link Code" });
-  expect(input).toHaveValue(code);
-  expect(input).toHaveFocus();
+  if (intent === "approve") {
+    expect(screen.getByRole("heading", { name: "Device Linked" })).toHaveFocus();
+    expect(screen.getByRole("link", { name: "Go Home" })).toHaveAttribute("href", "/app");
+    fireEvent.click(screen.getByRole("button", { name: "Link Another Device" }));
+    const input = await screen.findByRole("textbox", { name: "Device Link Code" });
+    expect(input).toHaveValue("");
+  } else {
+    const input = screen.getByRole("textbox", { name: "Device Link Code" });
+    expect(input).toHaveValue(code);
+    expect(input).toHaveFocus();
+  }
   expect(action).toHaveBeenCalledTimes(2);
 });

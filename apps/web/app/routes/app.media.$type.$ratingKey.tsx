@@ -34,7 +34,7 @@ import { createRoomForRatingKey } from "~/lib/rooms/client";
 import { Container } from "~/components/layout";
 import { CastRow, MediaCard, MediaRow } from "~/components/media";
 import { TrailerModal } from "~/components/media/TrailerModal";
-import { Typography, Button, buttonStyles } from "~/components/ui";
+import { Typography, Button } from "~/components/ui";
 import {
   requireServerToken,
   requirePlexToken,
@@ -66,6 +66,7 @@ interface EpisodeView {
   index: number;
   seasonIndex: number;
   duration: string | null;
+  durationMs?: number;
   thumb: string;
   summary?: string;
   viewCount: number;
@@ -992,6 +993,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
             index: episode.index ?? 0,
             seasonIndex: episode.parentIndex ?? targetSeason.index ?? 0,
             duration: formatRuntime(episode.duration),
+            durationMs: episode.duration,
             thumb: buildBackdropUrl(episode.thumb),
             summary: episode.summary,
             viewCount: episode.viewCount ?? 0,
@@ -1037,6 +1039,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
         index: episode.index ?? 0,
         seasonIndex: seasonIndex ?? 0,
         duration: formatRuntime(episode.duration),
+        durationMs: episode.duration,
         thumb: buildBackdropUrl(episode.thumb),
         summary: episode.summary,
         viewCount: episode.viewCount ?? 0,
@@ -1104,21 +1107,20 @@ function Breadcrumbs({ items }: { items: BreadcrumbItem[] }) {
   if (items.length === 0) return null;
 
   return (
-    <nav className="flex items-center gap-2 text-sm">
+    <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-sm">
       {items.map((item, index) => (
-        <span key={item.href} className="flex items-center gap-2">
+        <span key={item.href} className="flex items-center gap-1.5">
           <Link
             to={item.href}
-            className="text-foreground-secondary transition-colors hover:text-foreground-primary"
+            className="inline-flex min-h-11 items-center text-foreground-secondary transition-colors hover:text-foreground-primary"
           >
             {item.label}
           </Link>
           {index < items.length - 1 && (
-            <ChevronRight className="h-4 w-4 text-foreground-muted" />
+            <ChevronRight aria-hidden="true" className="h-4 w-4 text-foreground-muted" />
           )}
         </span>
       ))}
-      <ChevronRight className="h-4 w-4 text-foreground-muted" />
     </nav>
   );
 }
@@ -1188,7 +1190,9 @@ function LibraryDetail({ data }: { data: LoaderData }) {
   const navigate = useNavigate();
 
   // Season selection state - use the server-provided initial season index
-  const [, setSelectedSeasonIndex] = useState<number>(initialSeasonIndex ?? 1);
+  const [selectedSeasonIndex, setSelectedSeasonIndex] = useState<number>(
+    initialSeasonIndex ?? seasons?.[0]?.index ?? 1
+  );
   const [episodes, setEpisodes] = useState(initialEpisodes);
   const [isLoadingEpisodes, setIsLoadingEpisodes] = useState(false);
   const [onDeck, setOnDeck] = useState(initialOnDeck);
@@ -1198,7 +1202,6 @@ function LibraryDetail({ data }: { data: LoaderData }) {
   };
 
   // Handle season change - fetch episodes for the selected season
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const handleSeasonChange = useCallback(
     async (newSeasonIndex: number) => {
       setSelectedSeasonIndex(newSeasonIndex);
@@ -1227,10 +1230,11 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                 ratingKey: episode.ratingKey,
                 title: episode.title,
                 index: episode.index ?? 0,
-                seasonIndex: episode.parentIndex ?? seasonIndex,
+                seasonIndex: episode.parentIndex ?? newSeasonIndex,
                 duration: episode.duration
                   ? formatRuntime(episode.duration)
                   : null,
+                durationMs: episode.duration,
                 thumb: buildBackdropUrl(episode.thumb),
                 summary: episode.summary,
                 viewCount: episode.viewCount ?? 0,
@@ -1248,7 +1252,7 @@ function LibraryDetail({ data }: { data: LoaderData }) {
             const onDeckEp = inProgressEp || firstUnwatchedEp;
             if (onDeckEp) {
               setOnDeck({
-                seasonIndex: onDeckEp.parentIndex ?? seasonIndex,
+                seasonIndex: onDeckEp.parentIndex ?? newSeasonIndex,
                 episodeIndex: onDeckEp.index ?? 1,
                 episodeTitle: onDeckEp.title,
                 episodeRatingKey: onDeckEp.ratingKey,
@@ -1265,7 +1269,7 @@ function LibraryDetail({ data }: { data: LoaderData }) {
         setIsLoadingEpisodes(false);
       }
     },
-    [seasons, seasonIndex]
+    [seasons]
   );
 
   const handlePlay = () => {
@@ -1328,12 +1332,17 @@ function LibraryDetail({ data }: { data: LoaderData }) {
   const [showTrailer, setShowTrailer] = useState(false);
   const closeTrailer = useCallback(() => setShowTrailer(false), []);
 
+  const secondaryHeroActionClass = "flex-1 min-w-[140px] sm:flex-initial sm:min-w-0";
+  const externalPillClass =
+    "inline-flex min-h-11 items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3.5 text-xs font-medium text-foreground-secondary transition-colors hover:border-white/30 hover:bg-white/15 hover:text-foreground-primary";
+
   const trailerButton = trailerKey ? (
     <Button
+      type="button"
       variant="secondary"
       size="lg"
       onClick={() => setShowTrailer(true)}
-      className="w-full sm:w-auto"
+      className={secondaryHeroActionClass}
     >
       <Film className="mr-2 h-5 w-5" />
       Trailer
@@ -1363,12 +1372,13 @@ function LibraryDetail({ data }: { data: LoaderData }) {
 
   const watchlistButton = type === "movie" || type === "show" ? (
     <Button
+      type="button"
       variant="secondary"
       size="lg"
       onClick={handleAddToList}
       disabled={isAddingToList}
       aria-pressed={isInList}
-      className="w-full sm:w-auto"
+      className={secondaryHeroActionClass}
     >
       {isInList ? <Check className="mr-2 h-5 w-5" aria-hidden="true" /> : <Plus className="mr-2 h-5 w-5" aria-hidden="true" />}
       {isInList ? "In Watchlist" : "Add to Watchlist"}
@@ -1376,10 +1386,23 @@ function LibraryDetail({ data }: { data: LoaderData }) {
   ) : null;
 
   const requestButton = tmdbId && (type === "movie" || type === "show") ? (
-    <Button variant="secondary" size="lg" onClick={() => setRequesting(true)} className="w-full sm:w-auto">
+    <Button
+      type="button"
+      variant="secondary"
+      size="lg"
+      onClick={() => setRequesting(true)}
+      className={secondaryHeroActionClass}
+    >
       Requests & Availability
     </Button>
   ) : null;
+
+  const remainingEpisodes =
+    leafCount !== undefined
+      ? viewedLeafCount !== undefined
+        ? Math.max(0, leafCount - viewedLeafCount)
+        : leafCount
+      : undefined;
 
   // Determine display title for episodes
   const displayTitle =
@@ -1415,12 +1438,12 @@ function LibraryDetail({ data }: { data: LoaderData }) {
       {usePlexLayout ? (
         /* ===== PLEX-STYLE LAYOUT FOR TV SHOWS AND SEASONS ===== */
         <>
-          {/* Header Section with gradient background */}
-          <div className="relative">
+          {/* Header Section with edge-to-edge gradient background */}
+          <div className="relative -mt-[var(--app-header-offset)] pt-[var(--app-header-offset)]">
             {/* Subtle gradient background */}
             <div className="absolute inset-0 bg-gradient-to-b from-background-elevated via-background-primary to-background-primary" />
             {backdropUrl && (
-              <div className="absolute inset-0 opacity-20">
+              <div className="absolute inset-0 opacity-25">
                 <img
                   src={backdropUrl}
                   alt=""
@@ -1428,21 +1451,30 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                 />
               </div>
             )}
+            <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/60 to-transparent" />
 
             <Container size="wide" className="relative py-6 sm:py-8 md:py-12">
+              {breadcrumbs.length > 0 && (
+                <div className="mb-3 flex justify-center sm:justify-start">
+                  <Breadcrumbs items={breadcrumbs} />
+                </div>
+              )}
               {/* Mobile: Centered stack, Desktop: Side-by-side */}
               <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start sm:gap-6 md:gap-8">
                 {/* Poster with badge */}
                 <div className="flex-shrink-0">
                   <div className="relative w-32 sm:w-36 md:w-44 lg:w-52">
-                    {/* Episode count badge */}
+                    {/* Episode count badge (remaining unwatched count when partially watched) */}
                     {leafCount !== undefined && leafCount > 0 && (
-                      <div className="absolute right-0 top-0 z-10 flex h-7 min-w-7 items-center justify-center rounded-bl-lg bg-black/70 px-1.5 sm:h-8 sm:min-w-8 sm:px-2">
+                      <div className="absolute right-0 top-0 z-10 flex h-7 min-w-7 items-center justify-center rounded-bl-lg bg-black/75 px-1.5 sm:h-8 sm:min-w-8 sm:px-2">
                         {isWatched ? (
-                          <Check className="h-4 w-4 text-white sm:h-5 sm:w-5" />
+                          <Check className="h-4 w-4 text-white sm:h-5 sm:w-5" aria-label="Watched" />
                         ) : (
-                          <span className="text-xs font-semibold text-white sm:text-sm">
-                            {leafCount}
+                          <span
+                            className="text-xs font-semibold text-white sm:text-sm"
+                            aria-label={`${remainingEpisodes ?? leafCount} unwatched episodes`}
+                          >
+                            {remainingEpisodes ?? leafCount}
                           </span>
                         )}
                       </div>
@@ -1518,16 +1550,47 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                         lastRatedAt={lastRatedAt}
                       />
                     )}
+                    {(tmdbId || imdbId) && (
+                      <div className="flex items-center gap-2">
+                        {tmdbId && (
+                          <a
+                            href={
+                              type === "season" && seasonIndex !== undefined
+                                ? `https://www.themoviedb.org/tv/${tmdbId}/season/${seasonIndex}`
+                                : `https://www.themoviedb.org/tv/${tmdbId}`
+                            }
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={externalPillClass}
+                          >
+                            TMDB
+                            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                          </a>
+                        )}
+                        {imdbId && (
+                          <a
+                            href={`https://www.imdb.com/title/${imdbId}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={externalPillClass}
+                          >
+                            IMDb
+                            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                          </a>
+                        )}
+                      </div>
+                    )}
                   </div>
 
-                  {/* Action buttons - full width on mobile, inline on desktop */}
-                  <div role="group" aria-label="Media Actions" className="mb-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+                  {/* Action buttons - primary full width on mobile, secondary compact wrap */}
+                  <div role="group" aria-label="Media Actions" className="mb-4 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
                     {watchTogetherError && (
                       <p role="alert" className="w-full text-sm text-red-400">
                         {watchTogetherError}
                       </p>
                     )}
                     <Button
+                      type="button"
                       variant="primary"
                       size="lg"
                       onClick={handlePlay}
@@ -1536,49 +1599,23 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                       <Play className="mr-2 h-5 w-5 fill-current" />
                       {playButtonLabel()}
                     </Button>
-                    {((type === "show" || type === "season") ? Boolean(onDeck) : true) && (
-                      <Button
-                        variant="secondary"
-                        size="lg"
-                        disabled={startingWatchTogether}
-                        onClick={() => void handleWatchTogether()}
-                        className="w-full sm:w-auto"
-                      >
-                        <Users className="mr-2 h-5 w-5" />
-                        {startingWatchTogether ? "Starting Lobby…" : "Watch Together"}
-                      </Button>
-                    )}
-                    {watchlistButton}
-                    {trailerButton}
-                    {requestButton}
-                    {/* External links use the same secondary action style. */}
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                      {tmdbId && (
-                        <a
-                          href={
-                            type === "season" && seasonIndex !== undefined
-                              ? `https://www.themoviedb.org/tv/${tmdbId}/season/${seasonIndex}`
-                              : `https://www.themoviedb.org/tv/${tmdbId}`
-                          }
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={buttonStyles({ variant: "secondary", size: "lg", className: "gap-2" })}
+                    <div className="flex flex-wrap items-center gap-2 sm:contents">
+                      {((type === "show" || type === "season") ? Boolean(onDeck) : true) && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="lg"
+                          disabled={startingWatchTogether}
+                          onClick={() => void handleWatchTogether()}
+                          className={secondaryHeroActionClass}
                         >
-                          TMDB
-                          <ExternalLink className="h-4 w-4" />
-                        </a>
+                          <Users className="mr-2 h-5 w-5" />
+                          {startingWatchTogether ? "Starting Lobby…" : "Watch Together"}
+                        </Button>
                       )}
-                      {imdbId && (
-                        <a
-                          href={`https://www.imdb.com/title/${imdbId}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={buttonStyles({ variant: "secondary", size: "lg", className: "gap-2" })}
-                        >
-                          IMDb
-                          <ExternalLink className="h-4 w-4" />
-                        </a>
-                      )}
+                      {watchlistButton}
+                      {trailerButton}
+                      {requestButton}
                     </div>
                   </div>
 
@@ -1596,134 +1633,115 @@ function LibraryDetail({ data }: { data: LoaderData }) {
             </Container>
           </div>
 
-          {/* Seasons Row (Series only) */}
-          {type === "show" && seasons && seasons.length > 0 && (
+          {/* Inline Episodes Grid (Shows & Seasons) */}
+          {(type === "season" || (type === "show" && seasons && seasons.length > 0)) && (
             <Container size="wide" className="mt-6 sm:mt-8">
-              <Typography variant="title" className="mb-3 sm:mb-4">
-                Seasons
-              </Typography>
-              <div className="-mx-5 px-5 sm:mx-0 sm:px-0">
-                <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-4 pt-2 sm:snap-none sm:gap-4 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-                  {seasons.map((season) => (
-                    <Link
-                      key={season.ratingKey}
-                      to={`/app/media/season/${season.ratingKey}`}
-                      className="group flex-shrink-0 snap-start"
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <Typography variant="title">
+                  {type === "season"
+                    ? `${leafCount ?? episodes?.length ?? 0} Episode${(leafCount ?? episodes?.length ?? 0) !== 1 ? "s" : ""}`
+                    : "Episodes"}
+                </Typography>
+                {type === "show" && seasons && seasons.length > 0 && (
+                  <div className="flex items-center gap-2">
+                    <label htmlFor="show-season-select" className="sr-only">
+                      Select Season
+                    </label>
+                    <select
+                      id="show-season-select"
+                      aria-label="Select Season"
+                      value={selectedSeasonIndex}
+                      onChange={(e) => void handleSeasonChange(Number(e.target.value))}
+                      className="min-h-11 rounded-md border border-border-emphasis bg-background-elevated px-3 py-2 text-sm font-medium text-foreground-primary focus:border-accent-primary focus:outline-none focus:ring-1 focus:ring-accent-primary"
                     >
-                      <div className="relative w-28 sm:w-32 md:w-36">
-                        {/* Episode count or checkmark badge */}
-                        <div className="absolute right-0 top-0 z-10 flex h-6 min-w-6 items-center justify-center rounded-bl-lg bg-black/70 px-1.5">
-                          {season.viewedLeafCount >= season.leafCount &&
-                          season.leafCount > 0 ? (
-                            <Check className="h-3.5 w-3.5 text-white" />
-                          ) : (
-                            <span className="text-xs font-semibold text-white">
-                              {season.leafCount}
-                            </span>
-                          )}
-                        </div>
-                        {/* Season poster */}
-                        <div className="overflow-hidden rounded-lg bg-background-elevated ring-1 ring-white/10 transition-all duration-200 group-hover:ring-2 group-hover:ring-white/30">
-                          <img
-                            src={season.thumb}
-                            alt={season.title}
-                            className="aspect-[2/3] w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                            loading="lazy"
-                          />
-                        </div>
-                        {/* Season info */}
-                        <div className="mt-2">
-                          <Typography
-                            variant="body"
-                            className="text-sm font-medium sm:text-base"
-                          >
-                            {season.title}
-                          </Typography>
-                          <Typography
-                            variant="caption"
-                            className="text-foreground-muted"
-                          >
-                            {season.leafCount} ep
-                            {season.leafCount !== 1 ? "s" : ""}
-                          </Typography>
-                        </div>
-                      </div>
-                    </Link>
-                  ))}
-                </div>
+                      {seasons.map((season) => (
+                        <option key={season.ratingKey} value={season.index}>
+                          {season.title} ({season.leafCount} ep{season.leafCount !== 1 ? "s" : ""})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
-            </Container>
-          )}
-
-          {/* Episodes Grid (Seasons only) */}
-          {type === "season" && (
-            <Container size="wide" className="mt-6 sm:mt-8">
-              <Typography variant="title" className="mb-3 sm:mb-4">
-                {leafCount} Episode{leafCount !== 1 ? "s" : ""}
-              </Typography>
 
               {isLoadingEpisodes ? (
-                <div className="flex items-center justify-center py-8">
-                  <div className="h-8 w-8 animate-spin rounded-full border-2 border-accent-primary border-t-transparent" />
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4" aria-busy="true">
+                  <p role="status" className="sr-only">Loading Episodes</p>
+                  {Array.from({ length: 4 }, (_, index) => (
+                    <div key={index} className="flex gap-3 sm:flex-col sm:gap-2">
+                      <div className="aspect-video w-28 flex-shrink-0 animate-pulse rounded-lg bg-background-elevated sm:w-full" />
+                      <div className="flex-1 space-y-2 py-1">
+                        <div className="h-4 w-3/4 animate-pulse rounded bg-background-elevated" />
+                        <div className="h-3 w-1/2 animate-pulse rounded bg-background-elevated/80" />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : episodes && episodes.length > 0 ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
-                  {episodes.map((episode) => (
-                    <Link
-                      key={episode.ratingKey}
-                      to={`/app/media/episode/${episode.ratingKey}`}
-                      className="group flex gap-3 sm:flex-col sm:gap-0"
-                    >
-                      {/* Episode Thumbnail - small side thumbnail on mobile, full width on sm+ */}
-                      <div className="relative w-28 flex-shrink-0 overflow-hidden rounded-lg bg-background-elevated sm:w-full">
-                        <img
-                          src={episode.thumb}
-                          alt={episode.title}
-                          className="aspect-video w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                          loading="lazy"
-                        />
-                        {/* Watched badge */}
-                        {episode.viewCount > 0 && !episode.viewOffset && (
-                          <div className="absolute right-0 top-0 flex h-6 w-6 items-center justify-center rounded-bl-lg bg-black/70">
-                            <Check className="h-3.5 w-3.5 text-white" />
-                          </div>
-                        )}
-                        {/* Progress bar */}
-                        {episode.viewOffset && episode.viewOffset > 0 && (
-                          <div className="absolute inset-x-0 bottom-0 h-1 bg-black/50">
-                            <div
-                              className="h-full bg-accent-primary"
-                              style={{
-                                width: `${Math.min(
-                                  100,
-                                  Math.max(
-                                    0,
-                                    (episode.viewOffset / 1000 / 60) * 2
-                                  )
-                                )}%`,
-                              }}
-                            />
-                          </div>
-                        )}
-                      </div>
-                      {/* Episode Info - side text on mobile, below thumbnail on sm+ */}
-                      <div className="flex flex-1 flex-col justify-center sm:mt-2">
-                        <Typography
-                          variant="body"
-                          className="text-sm font-medium line-clamp-2 group-hover:text-accent-primary sm:text-base sm:line-clamp-1"
-                        >
-                          {episode.title}
-                        </Typography>
-                        <Typography
-                          variant="caption"
-                          className="flex items-center gap-2.5 text-foreground-muted"
-                        >
-                          <span>Episode {episode.index}</span>
-                          {episode.duration && <span>{episode.duration}</span>}
-                        </Typography>
-                      </div>
-                    </Link>
-                  ))}
+                  {episodes.map((episode) => {
+                    const episodeProgress =
+                      episode.viewOffset &&
+                      episode.viewOffset > 0 &&
+                      episode.durationMs &&
+                      episode.durationMs > 0
+                        ? Math.min(
+                            100,
+                            Math.max(
+                              0,
+                              Math.round((episode.viewOffset / episode.durationMs) * 100)
+                            )
+                          )
+                        : 0;
+                    return (
+                      <Link
+                        key={episode.ratingKey}
+                        to={`/app/media/episode/${episode.ratingKey}`}
+                        className="group flex gap-3 sm:flex-col sm:gap-0"
+                      >
+                        {/* Episode Thumbnail - small side thumbnail on mobile, full width on sm+ */}
+                        <div className="relative w-28 flex-shrink-0 overflow-hidden rounded-lg bg-background-elevated sm:w-full">
+                          <img
+                            src={episode.thumb}
+                            alt={episode.title}
+                            className="aspect-video w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            loading="lazy"
+                          />
+                          {/* Watched badge */}
+                          {episode.viewCount > 0 && !episode.viewOffset && (
+                            <div className="absolute right-0 top-0 flex h-6 w-6 items-center justify-center rounded-bl-lg bg-black/75">
+                              <Check className="h-3.5 w-3.5 text-white" aria-label="Watched" />
+                            </div>
+                          )}
+                          {/* Progress bar */}
+                          {episodeProgress > 0 && (
+                            <div className="absolute inset-x-0 bottom-0 h-1 bg-black/50">
+                              <div
+                                className="h-full bg-accent-primary"
+                                style={{ width: `${episodeProgress}%` }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                        {/* Episode Info - side text on mobile, below thumbnail on sm+ */}
+                        <div className="flex min-w-0 flex-1 flex-col justify-center sm:mt-2">
+                          <Typography
+                            variant="body"
+                            className="text-sm font-medium line-clamp-2 group-hover:text-accent-primary sm:text-base sm:line-clamp-1"
+                          >
+                            {episode.title}
+                          </Typography>
+                          <Typography
+                            variant="caption"
+                            className="flex items-center gap-2.5 text-foreground-muted"
+                          >
+                            <span>Episode {episode.index}</span>
+                            {episode.duration && <span>{episode.duration}</span>}
+                          </Typography>
+                        </div>
+                      </Link>
+                    );
+                  })}
                 </div>
               ) : (
                 <Typography
@@ -1733,6 +1751,73 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                   No episodes available for this season.
                 </Typography>
               )}
+            </Container>
+          )}
+
+          {/* Seasons Row (Series only) */}
+          {type === "show" && seasons && seasons.length > 0 && (
+            <Container size="wide" className="mt-6 sm:mt-8">
+              <Typography variant="title" className="mb-3 sm:mb-4">
+                Seasons
+              </Typography>
+              <div className="-mx-5 px-5 sm:mx-0 sm:px-0">
+                <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-4 pt-2 sm:snap-none sm:gap-4 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+                  {seasons.map((season) => {
+                    const seasonWatched =
+                      season.viewedLeafCount >= season.leafCount &&
+                      season.leafCount > 0;
+                    const seasonRemaining = Math.max(
+                      0,
+                      season.leafCount - season.viewedLeafCount
+                    );
+                    return (
+                      <Link
+                        key={season.ratingKey}
+                        to={`/app/media/season/${season.ratingKey}`}
+                        className="group flex-shrink-0 snap-start"
+                      >
+                        <div className="relative w-28 sm:w-32 md:w-36">
+                          {/* Episode count or checkmark badge */}
+                          <div className="absolute right-0 top-0 z-10 flex h-6 min-w-6 items-center justify-center rounded-bl-lg bg-black/75 px-1.5">
+                            {seasonWatched ? (
+                              <Check className="h-3.5 w-3.5 text-white" aria-label="Watched" />
+                            ) : (
+                              <span className="text-xs font-semibold text-white">
+                                {seasonRemaining}
+                              </span>
+                            )}
+                          </div>
+                          {/* Season poster */}
+                          <div className="overflow-hidden rounded-lg bg-background-elevated ring-1 ring-white/10 transition-all duration-200 group-hover:ring-2 group-hover:ring-white/30">
+                            <img
+                              src={season.thumb}
+                              alt={season.title}
+                              className="aspect-[2/3] w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                              loading="lazy"
+                            />
+                          </div>
+                          {/* Season info */}
+                          <div className="mt-2">
+                            <Typography
+                              variant="body"
+                              className="text-sm font-medium sm:text-base"
+                            >
+                              {season.title}
+                            </Typography>
+                            <Typography
+                              variant="caption"
+                              className="text-foreground-muted"
+                            >
+                              {season.leafCount} ep
+                              {season.leafCount !== 1 ? "s" : ""}
+                            </Typography>
+                          </div>
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
             </Container>
           )}
 
@@ -1756,11 +1841,11 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                   Powered by TMDB
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4 md:grid-cols-5 lg:grid-cols-6">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4 md:grid-cols-5 lg:grid-cols-6">
                 {recommendations.map((rec) => (
-                  <a
+                  <Link
                     key={rec.id}
-                    href={`/app/media/${rec.type}/tmdb-${rec.id}`}
+                    to={`/app/media/${rec.type}/tmdb-${rec.id}`}
                     className="group relative"
                   >
                     <div className="aspect-[2/3] overflow-hidden rounded-lg bg-background-elevated ring-1 ring-white/10 transition-all duration-200 group-hover:ring-2 group-hover:ring-white/30">
@@ -1769,10 +1854,11 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                           src={rec.posterUrl}
                           alt={rec.title}
                           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          loading="lazy"
                         />
                       ) : (
-                        <div className="flex h-full items-center justify-center text-xs text-foreground-muted sm:text-sm">
-                          No Image
+                        <div className="flex h-full items-center justify-center p-2 text-center text-xs text-foreground-muted sm:text-sm">
+                          {rec.title}
                         </div>
                       )}
                     </div>
@@ -1793,10 +1879,9 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                             {rec.rating.toFixed(1)}
                           </span>
                         )}
-                        <ExternalLink className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-100" />
                       </div>
                     </div>
-                  </a>
+                  </Link>
                 ))}
               </div>
             </Container>
@@ -1805,10 +1890,10 @@ function LibraryDetail({ data }: { data: LoaderData }) {
       ) : (
         /* ===== PLEX-STYLE RESPONSIVE LAYOUT FOR MOVIES AND EPISODES ===== */
         <>
-          {/* Hero Section - Responsive with mobile-first design */}
-          <div className="relative w-full">
-            {/* Backdrop container - shorter on mobile */}
-            <div className="relative h-[40vh] min-h-[280px] sm:h-[50vh] sm:min-h-[350px] md:h-[60vh] md:min-h-[450px]">
+          {/* Hero Section - Edge-to-edge under fixed header */}
+          <div className="relative -mt-[var(--app-header-offset)] w-full">
+            {/* Backdrop container */}
+            <div className="relative h-[46vh] min-h-[320px] pt-[var(--app-header-offset)] sm:h-[54vh] sm:min-h-[380px] md:h-[64vh] md:min-h-[480px]">
               {/* Backdrop image */}
               {backdropUrl ? (
                 <div className="absolute inset-0 animate-fadeIn">
@@ -1824,13 +1909,14 @@ function LibraryDetail({ data }: { data: LoaderData }) {
 
               {/* Gradient overlays - stronger on mobile for readability */}
               <div className="absolute inset-0 bg-black/40 sm:bg-black/30" />
+              <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/65 to-transparent" />
               <div className="absolute inset-0 bg-gradient-to-t from-background-primary via-background-primary/80 to-transparent sm:via-background-primary/60" />
               {/* Side gradient only on larger screens */}
               <div className="absolute inset-0 hidden bg-gradient-to-r from-background-primary/80 via-transparent to-transparent sm:block" />
             </div>
 
             {/* Content overlapping backdrop - Plex style */}
-            <div className="relative -mt-32 sm:-mt-40 md:-mt-48">
+            <div className="relative -mt-32 pt-4 sm:-mt-40 md:-mt-48">
               <Container size="wide">
                 {/* Mobile: Centered poster + stacked content */}
                 {/* Desktop: Side-by-side layout */}
@@ -1856,9 +1942,9 @@ function LibraryDetail({ data }: { data: LoaderData }) {
 
                   {/* Title and metadata - centered on mobile, left-aligned on desktop */}
                   <div className="min-w-0 w-full break-words text-center sm:flex-1 sm:pb-2 sm:text-left">
-                    {/* Breadcrumbs for episodes - hidden on mobile */}
+                    {/* Compact Breadcrumbs visible on mobile and desktop */}
                     {breadcrumbs.length > 0 && (
-                      <div className="mb-2 hidden sm:block">
+                      <div className="mb-2 flex justify-center sm:justify-start">
                         <Breadcrumbs items={breadcrumbs} />
                       </div>
                     )}
@@ -1945,9 +2031,15 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                       </Typography>
                     )}
 
-                    {/* Action buttons - full width on mobile, inline on desktop */}
-                    <div role="group" aria-label="Media Actions" className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-3">
+                    {/* Action buttons - primary full width on mobile, secondary compact wrap */}
+                    <div role="group" aria-label="Media Actions" className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+                      {watchTogetherError && (
+                        <p role="alert" className="w-full text-sm text-red-400">
+                          {watchTogetherError}
+                        </p>
+                      )}
                       <Button
+                        type="button"
                         variant="primary"
                         size="lg"
                         onClick={handlePlay}
@@ -1960,30 +2052,34 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                           ? "Play Again"
                           : "Play"}
                       </Button>
-                      <Button
-                        variant="secondary"
-                        size="lg"
-                        disabled={startingWatchTogether}
-                        onClick={() => void handleWatchTogether()}
-                        className="w-full sm:w-auto"
-                      >
-                        <Users className="mr-2 h-5 w-5" />
-                        {startingWatchTogether ? "Starting Lobby…" : "Watch Together"}
-                      </Button>
-                      {viewOffset && (
+                      <div className="flex flex-wrap items-center gap-2 sm:contents">
                         <Button
+                          type="button"
                           variant="secondary"
                           size="lg"
-                          onClick={handlePlayFromBeginning}
-                          className="w-full sm:w-auto"
+                          disabled={startingWatchTogether}
+                          onClick={() => void handleWatchTogether()}
+                          className={secondaryHeroActionClass}
                         >
-                          <RotateCcw className="mr-2 h-5 w-5" />
-                          From Start
+                          <Users className="mr-2 h-5 w-5" />
+                          {startingWatchTogether ? "Starting Lobby…" : "Watch Together"}
                         </Button>
-                      )}
-                      {watchlistButton}
-                      {trailerButton}
-                    {requestButton}
+                        {viewOffset && (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="lg"
+                            onClick={handlePlayFromBeginning}
+                            className={secondaryHeroActionClass}
+                          >
+                            <RotateCcw className="mr-2 h-5 w-5" />
+                            From Start
+                          </Button>
+                        )}
+                        {watchlistButton}
+                        {trailerButton}
+                        {requestButton}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -2266,10 +2362,10 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                           }
                           target="_blank"
                           rel="noopener noreferrer"
-                          className={buttonStyles({ variant: "secondary", size: "md", className: "gap-2" })}
+                          className={externalPillClass}
                         >
                           TMDB
-                          <ExternalLink className="h-3 w-3" />
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                         </a>
                       )}
                       {imdbId && (
@@ -2277,10 +2373,10 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                           href={`https://www.imdb.com/title/${imdbId}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className={buttonStyles({ variant: "secondary", size: "md", className: "gap-2" })}
+                          className={externalPillClass}
                         >
                           IMDb
-                          <ExternalLink className="h-3 w-3" />
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                         </a>
                       )}
                     </div>
@@ -2293,19 +2389,12 @@ function LibraryDetail({ data }: { data: LoaderData }) {
             {similar.length > 0 && (
               <MediaRow title="More Like This">
                 {similar.map((item) => (
-                  <Link
+                  <MediaCard
                     key={item.ratingKey}
-                    to={`/app/media/${type}/${item.ratingKey}`}
-                    className="flex-shrink-0 snap-start"
-                  >
-                    <MediaCard
-                      imageUrl={
-                        item.posterUrl ||
-                        "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=400&h=225&fit=crop"
-                      }
-                      title={item.title}
-                    />
-                  </Link>
+                    imageUrl={item.posterUrl}
+                    title={item.title}
+                    onClick={() => navigate(`/app/media/${type}/${item.ratingKey}`)}
+                  />
                 ))}
               </MediaRow>
             )}
@@ -2321,21 +2410,22 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                 </div>
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
                   {recommendations.map((rec) => (
-                    <a
+                    <Link
                       key={rec.id}
-                      href={`/app/media/${rec.type}/tmdb-${rec.id}`}
+                      to={`/app/media/${rec.type}/tmdb-${rec.id}`}
                       className="group relative"
                     >
-                      <div className="aspect-[2/3] overflow-hidden rounded-lg bg-background-elevated">
+                      <div className="aspect-[2/3] overflow-hidden rounded-lg bg-background-elevated ring-1 ring-white/10 transition-all duration-200 group-hover:ring-2 group-hover:ring-white/30">
                         {rec.posterUrl ? (
                           <img
                             src={rec.posterUrl}
                             alt={rec.title}
                             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            loading="lazy"
                           />
                         ) : (
-                          <div className="flex h-full items-center justify-center text-foreground-muted">
-                            No Image
+                          <div className="flex h-full items-center justify-center p-2 text-center text-xs text-foreground-muted sm:text-sm">
+                            {rec.title}
                           </div>
                         )}
                       </div>
@@ -2356,10 +2446,9 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                               {rec.rating.toFixed(1)}
                             </span>
                           )}
-                          <ExternalLink className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-100" />
                         </div>
                       </div>
-                    </a>
+                    </Link>
                   ))}
                 </div>
               </div>

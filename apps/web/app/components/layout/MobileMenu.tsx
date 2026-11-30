@@ -23,6 +23,7 @@ interface MobileMenuProps {
   onOpenActivity: () => void;
   navItems: NavItem[];
   user: PlexUser;
+  unreadCount?: number;
 }
 
 export function MobileMenu({
@@ -31,6 +32,7 @@ export function MobileMenu({
   onOpenActivity,
   navItems,
   user,
+  unreadCount = 0,
 }: MobileMenuProps) {
   const { pathname } = useLocation();
   usePageScrollLock(isOpen);
@@ -47,6 +49,18 @@ export function MobileMenu({
       <dialog
         ref={dialogRef}
         onCancel={onClose}
+        onPointerDown={(event) => {
+          if (event.target !== event.currentTarget) return;
+          const rect = event.currentTarget.getBoundingClientRect();
+          if (
+            event.clientX < rect.left ||
+            event.clientX > rect.right ||
+            event.clientY < rect.top ||
+            event.clientY > rect.bottom
+          ) {
+            onClose();
+          }
+        }}
         className="fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-none w-72 max-w-full border-0 bg-background-primary p-0 text-foreground-primary shadow-xl backdrop:bg-black/60"
         aria-label="Navigation Menu"
       >
@@ -54,6 +68,7 @@ export function MobileMenu({
         {/* Header with close button */}
         <div className="flex h-[var(--app-header-offset)] shrink-0 items-center justify-end pt-safe border-b border-border-subtle px-4">
           <button
+            type="button"
             onClick={onClose}
             className="min-h-11 min-w-11 rounded-md p-2 text-foreground-secondary transition-colors hover:bg-background-elevated hover:text-foreground-primary"
             aria-label="Close Menu"
@@ -78,14 +93,19 @@ export function MobileMenu({
               end={item.to === "/app"}
               onClick={onClose}
               className={({ isActive }) =>
-                `rounded-md px-4 py-3 text-base font-medium transition-colors duration-200 ${
+                `flex items-center justify-between gap-2 rounded-md px-4 py-3 text-base font-medium transition-colors duration-200 ${
                   isActive || (item.to === "/app/stuff" && pathname.startsWith("/app/lists/"))
                     ? "bg-background-elevated text-foreground-primary"
                     : "text-foreground-secondary hover:bg-background-elevated hover:text-foreground-primary"
                 }`
               }
             >
-              {item.label}
+              <span>{item.label}</span>
+              {item.to === "/app/notifications" && unreadCount > 0 && (
+                <span className="rounded-full bg-accent-primary px-2 py-0.5 text-xs font-semibold text-accent-foreground">
+                  {unreadCount > 99 ? "99+" : unreadCount}
+                </span>
+              )}
             </NavLink>
           ))}
           <button type="button" onClick={onOpenActivity} className="flex min-h-11 items-center gap-2 rounded-md px-4 py-3 text-left text-base font-medium text-foreground-secondary hover:bg-background-elevated hover:text-foreground-primary">

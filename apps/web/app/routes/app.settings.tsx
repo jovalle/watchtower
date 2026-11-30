@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { Container, PageHeader } from "~/components/layout";
 import { buttonStyles } from "~/components/ui/Button";
-import { Typography, Toaster, toast } from "~/components/ui";
+import { Typography, toast } from "~/components/ui";
 import { requireUser } from "~/lib/auth/user.server";
 import { isServerOwner } from "~/lib/auth/session.server";
 import { getServerConfig } from "~/lib/config/server-config.server";
@@ -565,7 +565,6 @@ export default function SettingsPage() {
     <Container size="wide" className="pb-16 pt-8">
       <PageHeader title="Settings" />
       <div className="max-w-3xl">
-      <Toaster />
       <ProfileSection
         initial={settings.profile ?? { nickname: null, avatarId: null }}
         plexDisplayName={plexProfile?.displayName ?? ""}
@@ -579,7 +578,7 @@ export default function SettingsPage() {
           </Typography>
           <Typography variant="body" className="text-foreground-secondary">
             Configure external watchlist sources to import. Your Trakt watchlist
-            and IMDB lists will be merged with your Plex watchlist.
+            and IMDb lists will be merged with your Plex watchlist.
           </Typography>
         </div>
 
@@ -634,13 +633,13 @@ export default function SettingsPage() {
             )}
           </div>
 
-          {/* IMDB Watchlist IDs */}
+          {/* IMDb Watchlist IDs */}
           <div>
             <label
               htmlFor="imdbWatchlistIds"
               className="mb-2 block text-sm font-medium text-foreground-primary"
             >
-              IMDB Watchlist IDs
+              IMDb Watchlist IDs
             </label>
             <div className="relative">
               <input
@@ -705,7 +704,7 @@ export default function SettingsPage() {
               </div>
             ) : (
               <p className="mt-1.5 text-sm text-foreground-muted">
-                Enter IMDB list IDs separated by commas. Use{" "}
+                Enter IMDb list IDs separated by commas. Use{" "}
                 <code className="rounded bg-background-primary px-1 py-0.5 text-xs">
                   ur*
                 </code>{" "}

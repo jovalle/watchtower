@@ -23,10 +23,10 @@ import {
   useSearchParams,
   Await,
 } from "@remix-run/react";
-import { ListVideo, SortAsc, RefreshCw, Loader2, Film, Tv } from "lucide-react";
+import { ListVideo, ArrowUpDown, RefreshCw, Loader2, Film, Tv } from "lucide-react";
 import { Container } from "~/components/layout";
 import { PosterCard } from "~/components/media/PosterCard";
-import { Button, Typography, FilterDropdown } from "~/components/ui";
+import { Button, Typography, FilterDropdown, PosterGridSkeleton } from "~/components/ui";
 import type { FilterOption } from "~/components/ui";
 import {
   requireServerToken,
@@ -656,7 +656,7 @@ function WatchlistContent({
       },
       {
         value: "show",
-        label: "Shows",
+        label: "Series",
         count: dynamicCounts.type.shows,
         icon: <Tv className="h-3.5 w-3.5" />,
       },
@@ -697,10 +697,12 @@ function WatchlistContent({
         <div className="flex items-center gap-3">
           {/* Refresh button */}
           <button
+            type="button"
             onClick={handleRefresh}
             disabled={isRefreshing}
             className="flex h-11 w-11 items-center justify-center rounded-md border border-border-subtle bg-background-elevated text-foreground-secondary transition-colors hover:bg-white/10 hover:text-foreground-primary disabled:opacity-50"
-            title={isRefreshing ? "Refreshing..." : "Refresh Watchlist"}
+            aria-label={isRefreshing ? "Refreshing Watchlist" : "Refresh Watchlist"}
+            title={isRefreshing ? "Refreshing Watchlist" : "Refresh Watchlist"}
           >
             {isRefreshing ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -740,7 +742,7 @@ function WatchlistContent({
 
           {/* Sort dropdown */}
           <div className="flex items-center gap-1.5">
-              <SortAsc className="h-4 w-4 text-foreground-secondary" />
+              <ArrowUpDown aria-hidden="true" className="h-4 w-4 text-foreground-secondary" />
               <select
                 value={sortOption}
                 aria-label="Sort Watchlist"
@@ -758,7 +760,7 @@ function WatchlistContent({
         </div>
       </fieldset>
 
-      {pending ? <p role="status" className="py-20 text-center text-foreground-secondary">Loading Your Watchlist...</p> : filteredAndSortedItems.length === 0 ? (
+      {pending ? <PosterGridSkeleton label="Loading Your Watchlist" /> : filteredAndSortedItems.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 text-center">
           <ListVideo className="mb-4 h-16 w-16 text-foreground-muted" />
           <Typography variant="subtitle" className="mb-2">
@@ -785,6 +787,7 @@ function WatchlistContent({
             </Typography>
             {effectiveIsStale && !isRefreshing && (
               <button
+                type="button"
                 onClick={handleRefresh}
                 className="flex min-h-11 items-center gap-1 rounded-full bg-mango/10 px-2 py-0.5 text-xs text-mango transition-colors hover:bg-mango/20"
               >

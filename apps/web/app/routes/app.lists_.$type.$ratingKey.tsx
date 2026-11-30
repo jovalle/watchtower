@@ -31,6 +31,7 @@ interface ListItem {
   posterUrl: string;
   backdropUrl: string;
   viewCount: number;
+  childCount?: number;
   leafCount?: number;
   viewedLeafCount?: number;
   // For tooltip details
@@ -191,6 +192,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     posterUrl: buildImageUrl(item.thumb),
     backdropUrl: buildImageUrl(item.art, 800, 450),
     viewCount: item.viewCount ?? 0,
+    childCount: item.childCount,
     leafCount: item.leafCount,
     viewedLeafCount: item.viewedLeafCount,
     summary: item.summary,
@@ -233,7 +235,7 @@ export default function ListDetailPage() {
       {/* Back button and header */}
       <div className="mb-8">
         <Link
-          to="/app/lists"
+          to="/app/stuff/lists"
           className="mb-4 inline-flex min-h-11 items-center gap-2 text-sm text-foreground-secondary transition-colors hover:text-foreground-primary"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -289,7 +291,7 @@ export default function ListDetailPage() {
               viewCount={item.viewCount}
               leafCount={item.leafCount}
               viewedLeafCount={item.viewedLeafCount}
-              rating={item.audienceRating}
+              score={item.audienceRating}
               hideHoverPlay
               details={{
                 backdropUrl: item.backdropUrl || undefined,
@@ -299,7 +301,8 @@ export default function ListDetailPage() {
                 audienceRating: item.audienceRating?.toFixed(1),
                 genres: item.genres,
                 summary: item.summary,
-                seasons: item.type === "show" ? item.leafCount : undefined,
+                seasons: item.type === "show" ? item.childCount : undefined,
+                episodes: item.type === "show" ? item.leafCount : undefined,
               }}
             />
           ))}

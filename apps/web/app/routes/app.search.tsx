@@ -155,7 +155,7 @@ export default function SearchPage() {
           <Typography variant="subtitle" as="h2" className="mb-4">
             In Your Library
           </Typography>
-          <div className="grid grid-cols-3 gap-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
             {library.map((item) => {
               const detailPath = `/app/media/${item.type}/${item.ratingKey}`;
               return (
@@ -180,7 +180,7 @@ export default function SearchPage() {
           <Typography variant="subtitle" as="h2" className="mb-4">
             Discover
           </Typography>
-          <div className="grid grid-cols-3 gap-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
             {discover.map((item) => (
               <PosterCard
                 key={`${item.type}-${item.id}`}

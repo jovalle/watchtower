@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   json,
   type ActionFunctionArgs,
@@ -83,6 +84,12 @@ export default function RequestsPage() {
   const { items, pages, page, filter, error } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const navigation = useNavigation();
+  const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null);
+  const busy = navigation.state !== "idle";
+
+  useEffect(() => {
+    setConfirmCancelId(null);
+  }, [items, result]);
   return (
     <SeerrPage
       title="Requests"
@@ -127,17 +134,39 @@ export default function RequestsPage() {
             </Link>
             <div className="flex flex-wrap justify-end gap-2 border-t border-border-subtle p-2 md:shrink-0 md:border-0 md:pr-3">
               {item.status === 1 && (
-                <Form method="post">
-                  <input type="hidden" name="id" value={item.id} />
+                confirmCancelId === item.id ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setConfirmCancelId(null)}
+                      className={controlClass}
+                    >
+                      Keep Request
+                    </button>
+                    <Form method="post">
+                      <input type="hidden" name="id" value={item.id} />
+                      <button
+                        type="submit"
+                        name="intent"
+                        value="cancel"
+                        disabled={busy}
+                        className="inline-flex min-h-11 items-center justify-center rounded-md bg-red-600 px-3.5 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-50"
+                      >
+                        Confirm Cancel
+                      </button>
+                    </Form>
+                  </div>
+                ) : (
                   <button
-                    name="intent"
-                    value="cancel"
-                    disabled={navigation.state !== "idle"}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setConfirmCancelId(item.id)}
                     className={controlClass}
                   >
                     Cancel Request
                   </button>
-                </Form>
+                )
               )}
               <Link
                 to={`/app/issues?type=${item.media.mediaType}&tmdbId=${item.media.tmdbId}`}

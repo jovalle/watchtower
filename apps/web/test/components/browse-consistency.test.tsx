@@ -23,8 +23,8 @@ it("changes playlist membership twice without opening the poster", async () => {
     Response.json(options ? {} : { playlists: [{ ratingKey: "9", title: "Favorites", leafCount: 2, containsItem: false }] }));
   vi.stubGlobal("fetch", fetcher);
   render(<PosterCard title="Movie" posterUrl="" details={{}} ratingKey="7" onClick={navigate} />);
-  fireEvent.focus(screen.getByRole("button", { name: "Movie" }));
-  fireEvent.click(screen.getByRole("button", { name: "Add to Playlist" }));
+  fireEvent.mouseEnter(screen.getByRole("button", { name: "Movie" }).parentElement!);
+  fireEvent.click(await screen.findByRole("button", { name: "Add to Playlist" }));
   const choice = await screen.findByRole("button", { name: /Favorites/ });
   fireEvent.click(choice);
   await waitFor(() => expect(choice).toHaveAttribute("aria-pressed", "true"));
@@ -65,8 +65,9 @@ it("holds the library card's watchlist toggle while saving and reports a rejecte
     currentFilters:{filter:"all",sort:"addedAt",sortDirection:"desc"}, availableFilters:{genres:[],years:[]},page:1,pages:1,total:1,letters:{} };
   const router = createMemoryRouter([{ path:"/", element:<Movies/>,loader:()=>data }]);
   render(<RouterProvider router={router}/>);
-  fireEvent.focus(await screen.findByRole("button",{name:"Movie"}));
-  const toggle = screen.getByRole("button",{name:"Add to Watchlist"});
+  const movieButton = await screen.findByRole("button",{name:"Movie"});
+  fireEvent.mouseEnter(movieButton.parentElement!);
+  const toggle = await screen.findByRole("button",{name:"Add to Watchlist"});
   fireEvent.click(toggle);
   expect(toggle).toBeDisabled();
   await act(async () => resolve(new Response(null,{status:503})));
@@ -75,11 +76,13 @@ it("holds the library card's watchlist toggle while saving and reports a rejecte
   expect(screen.getByRole("alert")).toHaveTextContent("watchlist");
 });
 
-it("keeps the focused card action outside its details button", () => {
+it("keeps the hover tooltip closed on passive focus and keeps hovered card actions outside its details button", async () => {
   render(<PosterCard title="Movie" posterUrl="" details={{}} onPlay={() => {}} />);
   const details = screen.getByRole("button",{name:"Movie"});
   fireEvent.focus(details);
-  expect(details).not.toContainElement(screen.getByRole("button",{name:"Play"}));
+  expect(screen.queryByRole("button",{name:"Play"})).toBeNull();
+  fireEvent.mouseEnter(details.parentElement!);
+  expect(details).not.toContainElement(await screen.findByRole("button",{name:"Play"}));
 });
 
 it("places a library menu above its trigger when landscape leaves too little space below", async () => {

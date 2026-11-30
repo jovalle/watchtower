@@ -25,7 +25,7 @@ const FAQ_ITEMS = [
   {
     question: "What Devices Can I Watch On?",
     answer:
-      "Watch in a compatible browser on a laptop, phone, or tablet. Playback support varies by device and media format. For TV viewing, the Plex app is recommended.",
+      "Stream with Watchtower in your web browser on laptops, tablets, and phones, or use the native Watchtower app on Android phones, Android TV, and Google TV.",
   },
   {
     question: "How Do I Request Something to Watch?",
@@ -38,28 +38,32 @@ function FAQItem({ question, answer }: { question: string; answer: string }) {
   const [isOpen, setIsOpen] = useState(false);
 
   return (
-    <div className="mb-2">
+    <div className="mb-2 overflow-hidden rounded-lg border border-border-subtle">
       <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
         aria-expanded={isOpen}
-        className="flex w-full items-center justify-between bg-[#2d2d2d] px-6 py-5 text-left text-lg font-normal text-foreground-primary transition-colors hover:bg-[#3d3d3d] md:text-xl"
+        className="flex w-full items-center justify-between bg-background-secondary px-6 py-5 text-left text-lg font-normal text-foreground-primary transition-colors hover:bg-background-elevated md:text-xl"
       >
-        {question}
+        <span>{question}</span>
         {isOpen ? (
-          <X className="h-7 w-7 flex-shrink-0 text-foreground-primary" />
+          <X aria-hidden="true" className="h-6 w-6 flex-shrink-0 text-foreground-primary" />
         ) : (
-          <Plus className="h-7 w-7 flex-shrink-0 text-foreground-primary" />
+          <Plus aria-hidden="true" className="h-6 w-6 flex-shrink-0 text-foreground-primary" />
         )}
       </button>
       <div
-        hidden={!isOpen}
-        className={`overflow-hidden bg-[#2d2d2d] transition-all duration-300 ${
-          isOpen ? "max-h-none" : "max-h-0"
+        aria-hidden={!isOpen}
+        style={{ visibility: isOpen ? "visible" : "hidden" }}
+        className={`grid bg-background-secondary transition-[grid-template-rows,opacity,visibility] duration-300 ease-out ${
+          isOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
         }`}
       >
-        <p className="border-t border-background-primary px-6 py-5 text-lg text-foreground-primary md:text-xl">
-          {answer}
-        </p>
+        <div className="overflow-hidden">
+          <p className="border-t border-background-primary px-6 py-5 text-lg text-foreground-secondary md:text-xl">
+            {answer}
+          </p>
+        </div>
       </div>
     </div>
   );
@@ -164,7 +168,7 @@ export default function Index() {
 
         {/* Scroll indicator */}
         <div className="relative z-10 flex justify-center pb-8">
-          <div className="animate-bounce text-foreground-muted">
+          <div className="text-foreground-muted/80 transition-transform duration-500 motion-safe:animate-pulse" aria-hidden="true">
             <svg
               className="h-6 w-6"
               fill="none"
@@ -209,8 +213,8 @@ export default function Index() {
                 Watch Anywhere
               </h3>
               <p className="text-foreground-secondary">
-                Watch on a compatible laptop, phone, or tablet. For TV viewing,
-                use the Plex app.
+                Stream Watchtower on the web, Android phones, and Android TV or
+                Google TV — right from the couch or on the go.
               </p>
             </div>
 

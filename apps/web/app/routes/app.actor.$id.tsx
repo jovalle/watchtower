@@ -3,6 +3,7 @@
  * GET /app/actor/:id
  */
 
+import { useEffect, useState } from "react";
 import type { LoaderFunctionArgs, MetaFunction } from "@remix-run/node";
 import { json } from "@remix-run/node";
 import { useLoaderData, useNavigate } from "@remix-run/react";
@@ -174,6 +175,11 @@ export default function ActorPage() {
   const { actorName, actorPhotoUrl, movies, shows, errors = [] } =
     useLoaderData<typeof loader>();
   const navigate = useNavigate();
+  const [photoError, setPhotoError] = useState(false);
+
+  useEffect(() => {
+    setPhotoError(false);
+  }, [actorPhotoUrl]);
 
   const hasContent = movies.length > 0 || shows.length > 0;
 
@@ -184,10 +190,11 @@ export default function ActorPage() {
         <div className="mb-8 flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:gap-6">
           {/* Actor Photo */}
           <div className="h-24 w-24 flex-shrink-0 overflow-hidden rounded-full bg-background-elevated md:h-32 md:w-32">
-            {actorPhotoUrl ? (
+            {actorPhotoUrl && !photoError ? (
               <img
                 src={actorPhotoUrl}
                 alt={actorName}
+                onError={() => setPhotoError(true)}
                 className="h-full w-full object-cover"
               />
             ) : (
@@ -229,7 +236,7 @@ export default function ActorPage() {
             <Typography variant="title" className="mb-4">
               Movies
             </Typography>
-            <div className="grid grid-cols-3 gap-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8">
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
               {movies.map((item) => (
                 <PosterCard
                   key={item.ratingKey}
@@ -245,7 +252,7 @@ export default function ActorPage() {
                     navigate(`/app/media/movie/${item.ratingKey}`);
                   }}
                   onPlay={() => {
-                    console.log(`Play movie: ${item.title}`);
+                    navigate(`/app/watch/${item.ratingKey}`);
                   }}
                 />
               ))}
@@ -259,7 +266,7 @@ export default function ActorPage() {
             <Typography variant="title" className="mb-4">
               Series
             </Typography>
-            <div className="grid grid-cols-3 gap-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8">
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
               {shows.map((item) => (
                 <PosterCard
                   key={item.ratingKey}
@@ -275,7 +282,7 @@ export default function ActorPage() {
                     navigate(`/app/media/show/${item.ratingKey}`);
                   }}
                   onPlay={() => {
-                    console.log(`Play show: ${item.title}`);
+                    navigate(`/app/media/show/${item.ratingKey}`);
                   }}
                 />
               ))}

@@ -17,7 +17,7 @@ import {
 import { Plus, ListX, X, Users } from "lucide-react";
 import { Billboard, MediaCard, MediaRow } from "~/components/media";
 import { Container } from "~/components/layout";
-import { buttonStyles, ContextMenu, type ContextMenuItem } from "~/components/ui";
+import { buttonStyles, ContextMenu, MediaRowSkeleton, type ContextMenuItem } from "~/components/ui";
 import { listActiveRooms, type ActiveRoomSummaryClient } from "~/lib/rooms/client";
 import {
   requireServerToken,
@@ -674,34 +674,51 @@ export default function AppIndex() {
 
   return (
     <div className="pb-16">
-      {billboard ? (
-        <Billboard
-          key={billboard.ratingKey}
-          backdropUrl={billboard.backdropUrl}
-          title={billboard.title}
-          description={billboard.summary}
-          year={billboard.year}
-          rating={billboard.rating}
-          duration={billboard.duration}
-          logoUrl={logoUrls[billboard.ratingKey] || billboard.logoUrl}
-          onPlay={() => handlePlay(billboard.ratingKey)}
-          onMoreInfo={() => handleMoreInfo(billboard.type, billboard.ratingKey)}
-          onFocusChange={setBillboardFocused}
-          onMouseEnter={() => setIsBillboardHovered(true)}
-          onMouseLeave={() => setIsBillboardHovered(false)}
-        />
-      ) : (
-        <Billboard
-          backdropUrl="https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=1920&q=80"
-          title="Welcome to Watchtower"
-          description="Your personal streaming experience, powered by Plex. Browse your library, continue watching, and discover new content."
-          actions={
-            <Link to="/app/watch/movies" className={buttonStyles({ size: "lg" })}>
-              Browse Library
-            </Link>
-          }
-        />
-      )}
+      <div className="-mt-[var(--app-header-offset)]">
+        {billboard ? (
+          <Billboard
+            backdropUrl={billboard.backdropUrl}
+            title={billboard.title}
+            description={billboard.summary}
+            year={billboard.year}
+            rating={billboard.rating}
+            duration={billboard.duration}
+            logoUrl={logoUrls[billboard.ratingKey] || billboard.logoUrl}
+            onPlay={() => handlePlay(billboard.ratingKey)}
+            onMoreInfo={() => handleMoreInfo(billboard.type, billboard.ratingKey)}
+            onFocusChange={setBillboardFocused}
+            onMouseEnter={() => setIsBillboardHovered(true)}
+            onMouseLeave={() => setIsBillboardHovered(false)}
+            slideCount={billboardCandidates.length}
+            activeIndex={billboardIndex}
+            slideTitles={billboardCandidates.map((candidate) => candidate.title)}
+            onSelectSlide={setBillboardIndex}
+            onPreviousSlide={() =>
+              setBillboardIndex(
+                (prev) =>
+                  (prev - 1 + billboardCandidates.length) %
+                  billboardCandidates.length
+              )
+            }
+            onNextSlide={() =>
+              setBillboardIndex(
+                (prev) => (prev + 1) % billboardCandidates.length
+              )
+            }
+          />
+        ) : (
+          <Billboard
+            backdropUrl="https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=1920&q=80"
+            title="Welcome to Watchtower"
+            description="Your personal streaming experience, powered by Plex. Browse your library, continue watching, and discover new content."
+            actions={
+              <Link to="/app/watch/movies" className={buttonStyles({ size: "lg" })}>
+                Browse Library
+              </Link>
+            }
+          />
+        )}
+      </div>
 
       {/* Media rows below the billboard */}
       <Container size="wide" className="relative z-10 -mt-16 space-y-8">
@@ -724,7 +741,7 @@ export default function AppIndex() {
                 key={item.ratingKey}
                 imageUrl={item.backdropUrl}
                 title={item.showTitle || item.title}
-                year={item.seasonEpisode || item.year}
+                year={item.year}
                 badge={item.seasonEpisode}
                 progress={item.progress}
                 viewCount={item.viewCount}
@@ -755,7 +772,7 @@ export default function AppIndex() {
             ))}
           </MediaRow>
         ))}
-        <Suspense fallback={<p role="status">Loading Recommendations…</p>}>
+        <Suspense fallback={<MediaRowSkeleton label="Loading Recommendations" />}>
           <Await
             resolve={extraRows}
             errorElement={<p role="alert">Could not load recommendations.</p>}
@@ -769,7 +786,7 @@ export default function AppIndex() {
                       imageUrl={item.imageUrl}
                       title={item.title}
                       year={item.year}
-                      badge={ratingKey ? undefined : "Not in library"}
+                      badge={ratingKey ? undefined : "Not in Library"}
                       onClick={() => navigate(item.href)}
                       onPlay={
                         ratingKey ? () => handlePlay(ratingKey) : undefined

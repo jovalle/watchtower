@@ -74,8 +74,9 @@ export default function Notifications() {
   return (
     <SeerrPage title="Notifications" actions={
       <Form method="post" preventScrollReset>
-        <Button variant="ghost" size="sm" name="id" value="all" disabled={busy || !unread.length} title="Mark All as Read" aria-label="Mark All as Read" className="ring-1 ring-inset ring-border-emphasis">
+        <Button variant="ghost" size="sm" name="id" value="all" disabled={busy || !unread.length} title="Mark All Read" aria-label="Mark All Read" className="gap-2 ring-1 ring-inset ring-border-emphasis">
           <CheckCheck aria-hidden="true" className="size-5" />
+          <span className="hidden sm:inline">Mark All Read</span>
         </Button>
       </Form>
     }>

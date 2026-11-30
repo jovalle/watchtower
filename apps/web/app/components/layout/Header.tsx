@@ -41,15 +41,29 @@ function NavLinkItem({ item }: { item: NavItem }) {
     <NavLink
       to={item.to}
       end={item.to === "/app"}
-      className={({ isActive }) =>
-        `flex min-h-11 min-w-11 items-center text-sm font-medium transition-colors duration-200 ${
-          isActive || (item.to === "/app/stuff" && pathname.startsWith("/app/lists/"))
-            ? "text-foreground-primary"
-            : "text-foreground-secondary hover:text-foreground-primary"
-        }`
-      }
+      className={({ isActive }) => {
+        const active = isActive || (item.to === "/app/stuff" && pathname.startsWith("/app/lists/"));
+        return `relative flex min-h-11 min-w-11 items-center text-sm transition-colors duration-200 ${
+          active
+            ? "font-semibold text-foreground-primary"
+            : "font-medium text-foreground-secondary hover:text-foreground-primary"
+        }`;
+      }}
     >
-      {item.label}
+      {({ isActive }) => {
+        const active = isActive || (item.to === "/app/stuff" && pathname.startsWith("/app/lists/"));
+        return (
+          <>
+            {item.label}
+            {active && (
+              <span
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-1.5 h-0.5 rounded-full bg-accent-primary"
+              />
+            )}
+          </>
+        );
+      }}
     </NavLink>
   );
 }
@@ -157,9 +171,9 @@ export function Header({ user, discoveryDisabled = false }: HeaderProps) {
 
             {/* Right section: Actions + User Menu */}
             <div className="flex shrink-0 items-center gap-2 md:gap-4">
-              <Link to="/app/notifications" aria-label={`Notifications${inbox.data?.unread ? `, ${inbox.data.unread} unread` : ""}`} className="relative hidden h-11 w-11 shrink-0 md:flex items-center justify-center rounded-md text-foreground-secondary hover:bg-background-elevated">
+              <Link to="/app/notifications" aria-label={`Notifications${inbox.data?.unread ? `, ${inbox.data.unread} unread` : ""}`} className="relative hidden h-11 w-11 shrink-0 items-center justify-center rounded-md text-foreground-secondary transition-colors hover:bg-background-elevated hover:text-foreground-primary md:flex">
                 <Bell className="h-5 w-5" />
-                {!!inbox.data?.unread && <span className="absolute right-0 top-0 rounded-full bg-accent-primary px-1.5 text-xs text-background-primary">{inbox.data.unread}</span>}
+                {!!inbox.data?.unread && <span className="absolute right-0.5 top-0.5 rounded-full bg-accent-primary px-1.5 text-xs font-semibold text-accent-foreground">{inbox.data.unread}</span>}
               </Link>
               <Link
                 to="/app/search"
@@ -179,13 +193,20 @@ export function Header({ user, discoveryDisabled = false }: HeaderProps) {
 
               {/* Mobile hamburger menu */}
               <button
+                type="button"
                 ref={menuButton}
                 onClick={toggleMobileMenu}
-                className="flex min-h-11 min-w-11 items-center justify-center rounded-md p-2 text-foreground-secondary transition-colors hover:bg-background-elevated hover:text-foreground-primary md:hidden"
+                className="relative flex min-h-11 min-w-11 items-center justify-center rounded-md p-2 text-foreground-secondary transition-colors hover:bg-background-elevated hover:text-foreground-primary md:hidden"
                 aria-label="Open Menu"
                 aria-expanded={isMobileMenuOpen}
               >
                 <Menu className="h-6 w-6" />
+                {!!inbox.data?.unread && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-accent-primary ring-2 ring-background-primary"
+                  />
+                )}
               </button>
             </div>
           </div>
@@ -199,6 +220,7 @@ export function Header({ user, discoveryDisabled = false }: HeaderProps) {
         onOpenActivity={() => changeActivity(true)}
         navItems={items}
         user={user}
+        unreadCount={inbox.data?.unread ?? 0}
       />
     </>
   );

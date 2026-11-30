@@ -14,28 +14,28 @@ const variantStyles: Record<ButtonVariant, string> = {
   primary: [
     "bg-accent-primary text-accent-foreground",
     "hover:bg-accent-hover hover:scale-[1.02]",
-    "focus:ring-accent-primary focus:ring-2 focus:ring-offset-2 focus:ring-offset-background-primary focus:outline-none",
+    "focus-visible:ring-accent-primary focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background-primary focus-visible:outline-none",
     "active:scale-[0.98]",
   ].join(" "),
-  // Transparent with white border, white text
+  // Dark glass secondary surface with subtle translucent border
   secondary: [
-    "bg-transparent text-white border border-white",
-    "hover:bg-white/10 hover:scale-[1.02]",
-    "focus:ring-white focus:ring-2 focus:ring-offset-2 focus:ring-offset-background-primary focus:outline-none",
+    "bg-white/10 text-white border border-white/20",
+    "hover:bg-white/20 hover:border-white/35 hover:scale-[1.02]",
+    "focus-visible:ring-white focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background-primary focus-visible:outline-none",
     "active:scale-[0.98]",
   ].join(" "),
   // Light gray/white background, dark text - for use on dark backgrounds
   "secondary-light": [
     "bg-white/80 text-black/90",
     "hover:bg-white hover:scale-[1.02]",
-    "focus:ring-white focus:ring-2 focus:ring-offset-2 focus:ring-offset-background-primary focus:outline-none",
+    "focus-visible:ring-white focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background-primary focus-visible:outline-none",
     "active:scale-[0.98]",
   ].join(" "),
   // Transparent, white text, no border (for icon buttons)
   ghost: [
     "bg-transparent text-white",
     "hover:bg-white/10 hover:scale-[1.02]",
-    "focus:ring-white/50 focus:ring-2 focus:ring-offset-2 focus:ring-offset-background-primary focus:outline-none",
+    "focus-visible:ring-white/50 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background-primary focus-visible:outline-none",
     "active:scale-[0.98]",
   ].join(" "),
 };
@@ -52,7 +52,7 @@ export function buttonStyles({
   className = "",
 }: Pick<ButtonProps, "variant" | "size" | "className"> = {}) {
   const baseStyles =
-    "inline-flex min-w-11 items-center justify-center align-middle font-medium rounded-md origin-center transition-[transform,background-color,box-shadow] duration-200 disabled:cursor-not-allowed disabled:opacity-50 disabled:pointer-events-none";
+    "inline-flex min-w-11 items-center justify-center align-middle font-medium rounded-md origin-center transition-[transform,background-color,border-color,box-shadow] duration-200 disabled:cursor-not-allowed disabled:opacity-50 disabled:pointer-events-none";
   return `${baseStyles} ${variantStyles[variant]} ${sizeStyles[size]}${className ? ` ${className}` : ""}`;
 }
 

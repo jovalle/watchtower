@@ -97,6 +97,13 @@ export function MediaCard({
 
   // Determine if we should show the logo (has URL, loaded successfully, no error)
   const showLogo = logoUrl && logoLoaded && !logoError;
+  const visibleSubtitle = year && year !== badge ? year : undefined;
+  const actionCount =
+    Number(Boolean(onPlay)) +
+    Number(Boolean(onAddToWatchlist)) +
+    Number(Boolean(onRemove));
+  const titleRightInset =
+    actionCount >= 2 ? "right-28" : actionCount === 1 ? "right-16" : "right-3";
 
   const handlePlayClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -196,12 +203,12 @@ export function MediaCard({
 
         {/* Always-visible text title when no logo (Netflix style) */}
         {!showLogo && (
-          <div className={`absolute left-3 right-3 pointer-events-none ${progress ? "bottom-5" : "bottom-3"}`}>
+          <div className={`absolute left-3 ${titleRightInset} pointer-events-none ${progress ? "bottom-5" : "bottom-3"}`}>
             <h3 className="line-clamp-2 text-base font-bold text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">
               {title}
             </h3>
-            {year && (
-              <span className="text-sm text-white/80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">{year}</span>
+            {visibleSubtitle && (
+              <span className="text-sm text-white/80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">{visibleSubtitle}</span>
             )}
           </div>
         )}
@@ -226,6 +233,7 @@ export function MediaCard({
                       Remove?
                     </span>
                     <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         onRemove();
@@ -239,6 +247,7 @@ export function MediaCard({
                   </>
                 ) : (
                   <button
+                    type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       setShowRemoveConfirm(true);
@@ -256,14 +265,15 @@ export function MediaCard({
             {/* Add to Watchlist button */}
             {onAddToWatchlist && (
               <button
+                type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   onAddToWatchlist();
                 }}
-                className={`pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full transition-transform duration-200 hover:scale-110 focus:scale-110 ${
+                className={`pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full transition-all duration-200 hover:scale-110 focus-visible:scale-110 ${
                   isInWatchlist
-                    ? "bg-accent-primary text-black"
-                    : "bg-mango-hover text-black hover:bg-mango-hover"
+                    ? "bg-accent-primary text-accent-foreground"
+                    : "border border-white/30 bg-black/65 text-white hover:bg-black/85"
                 }`}
                 aria-label={isInWatchlist ? "In Watchlist" : "Add to Watchlist"}
                 disabled={watchlistPending}
@@ -280,8 +290,9 @@ export function MediaCard({
 
             {/* Play button */}
             {onPlay && <button
+              type="button"
               onClick={handlePlayClick}
-              className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full bg-white text-black transition-transform duration-200 hover:scale-110 focus:scale-110"
+              className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full bg-white text-black transition-transform duration-200 hover:scale-110 focus-visible:scale-110"
               aria-label={`Play ${title}`}
             >
               <Play className="h-5 w-5 fill-current" />

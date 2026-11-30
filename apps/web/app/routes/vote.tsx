@@ -232,7 +232,7 @@ export default function VoteLayout() {
                     maxLength={60}
                     // eslint-disable-next-line jsx-a11y/no-autofocus
                     autoFocus
-                    className="flex-1 min-w-0 rounded-lg border border-amber-500/30 bg-black/50 px-3 py-2.5 text-sm text-amber-50 placeholder:text-amber-200/30 focus:border-amber-400 focus:outline-none focus:ring-1 focus:ring-amber-400"
+                    className="flex-1 min-w-0 rounded-lg border border-amber-500/30 bg-black/50 px-3 py-2.5 text-sm text-amber-50 placeholder:text-amber-100/70 focus:border-amber-400 focus:outline-none focus:ring-1 focus:ring-amber-400"
                   />
                   <button
                     onClick={handleCreate}

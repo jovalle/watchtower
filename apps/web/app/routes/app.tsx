@@ -15,7 +15,7 @@ import { Outlet, useLoaderData, useLocation, useMatches, useRouteLoaderData, use
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Header, Container, PageHeader } from "~/components/layout";
 import { VideoPlayer } from "~/components/player";
-import { buttonStyles } from "~/components/ui/Button";
+import { buttonStyles, Toaster } from "~/components/ui";
 import type { loader as watchLoader } from "./app.watch.$ratingKey";
 import {
   requirePlexToken,
@@ -162,6 +162,7 @@ export default function AppLayout() {
           </div>
         )}
       </main>
+      <Toaster />
     </div>
   );
 }

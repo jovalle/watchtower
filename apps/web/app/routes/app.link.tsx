@@ -1,11 +1,11 @@
 import { devicePlatformLabel } from "~/lib/native/contract";
 import type { ActionFunctionArgs, LoaderFunctionArgs, MetaFunction } from "@remix-run/node";
 import { json } from "@remix-run/node";
-import { Form, useActionData, useLoaderData, useNavigation } from "@remix-run/react";
-import { Trash2 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { Form, Link, useActionData, useLoaderData, useNavigation } from "@remix-run/react";
+import { CheckCircle2, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Container } from "~/components/layout";
-import { Button } from "~/components/ui/Button";
+import { Button, buttonStyles } from "~/components/ui/Button";
 import { checkServerAccessDetailed, getPlexUser } from "~/lib/auth/plex.server";
 import { getPlexToken } from "~/lib/auth/session.server";
 import { getServerConfig } from "~/lib/config/server-config.server";
@@ -49,17 +49,17 @@ export async function action({ request, context }: ActionFunctionArgs) {
         throw new NativeError(404, "not_found", "Device not found.");
       }
       await revokeDeviceSession(id);
-      return json({ ok: true, message: "Device revoked.", authorization: null });
+      return json({ ok: true, message: "Device revoked.", authorization: null, linkedDevice: null });
     }
     const code = sanitizeUserCode(String(form.get("code") ?? ""));
     enforceRateLimit("pair-lookup-user", String(user.id), 10, 10 * 60 * 1000);
     enforceRateLimit("pair-lookup-ip", requestClientIp(request, context), 30, 10 * 60 * 1000);
     const authorization = lookupAuthorization(code);
     if (!authorization) {
-      return json({ ok: false, message: "That code is invalid or has expired.", authorization: null }, { status: 404 });
+      return json({ ok: false, message: "That code is invalid or has expired.", authorization: null, linkedDevice: null }, { status: 404 });
     }
     if (intent === "lookup") {
-      return json({ ok: true, message: null, authorization: {
+      return json({ ok: true, message: null, linkedDevice: null, authorization: {
         code,
         deviceName: authorization.input.deviceName,
         platform: authorization.input.platform,
@@ -71,7 +71,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
     }
     if (intent === "deny") {
       denyAuthorization(code);
-      return json({ ok: true, message: "Link request denied.", authorization: null });
+      return json({ ok: true, message: "Link request denied.", authorization: null, linkedDevice: null });
     }
     if (intent !== "approve") throw new NativeError(400, "invalid_request", "Unknown action.");
     const access = await checkServerAccessDetailed(plexToken);
@@ -106,10 +106,19 @@ export async function action({ request, context }: ActionFunctionArgs) {
       serverToken: access.serverToken,
       isOwner: access.isOwner === true,
     });
-    if (!approved) return json({ ok: false, message: "That code is invalid or has expired.", authorization: null }, { status: 404 });
-    return json({ ok: true, message: "Device linked. You can return to the device.", authorization: null });
+    if (!approved) return json({ ok: false, message: "That code is invalid or has expired.", authorization: null, linkedDevice: null }, { status: 404 });
+    return json({
+      ok: true,
+      message: "Device linked. You can return to the device.",
+      authorization: null,
+      linkedDevice: {
+        deviceName: authorization.input.deviceName,
+        platform: authorization.input.platform,
+        model: authorization.input.model,
+      },
+    });
   } catch (error) {
-    if (error instanceof NativeError) return json({ ok: false, message: error.message, authorization: null }, { status: error.status });
+    if (error instanceof NativeError) return json({ ok: false, message: error.message, authorization: null, linkedDevice: null }, { status: error.status });
     throw error;
   }
 }
@@ -119,20 +128,63 @@ export default function LinkDevicePage() {
   const actionData = useActionData<typeof action>();
   const authorization = actionData?.authorization;
   const confirming = Boolean(authorization);
+  const [dismissedSuccess, setDismissedSuccess] = useState(false);
+  const [lastConfirmedDevice, setLastConfirmedDevice] = useState<{
+    deviceName: string;
+    platform: Parameters<typeof devicePlatformLabel>[0];
+    model?: string | null;
+  } | null>(null);
+  const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
   const navigation = useNavigation();
   const busy = navigation.state !== "idle";
   const codeInput = useRef<HTMLInputElement>(null);
   const confirmationHeading = useRef<HTMLHeadingElement>(null);
+  const successHeading = useRef<HTMLHeadingElement>(null);
   const wasConfirming = useRef(false);
+
+  const isLinkedSuccess =
+    !confirming &&
+    !dismissedSuccess &&
+    Boolean(
+      actionData?.ok &&
+        (actionData.linkedDevice ||
+          actionData.message?.startsWith("Device linked"))
+    );
+  const linkedDevice = actionData?.linkedDevice ?? lastConfirmedDevice;
+
+  useEffect(() => {
+    setDismissedSuccess(false);
+    setConfirmRevokeId(null);
+  }, [actionData]);
+
+  useEffect(() => {
+    if (authorization) {
+      setLastConfirmedDevice({
+        deviceName: authorization.deviceName,
+        platform: authorization.platform,
+        model: authorization.model,
+      });
+    }
+  }, [authorization]);
 
   useEffect(() => {
     if (confirming) {
       confirmationHeading.current?.focus();
+    } else if (isLinkedSuccess) {
+      successHeading.current?.focus();
     } else if (wasConfirming.current) {
       codeInput.current?.focus();
     }
     wasConfirming.current = confirming;
-  }, [confirming]);
+  }, [confirming, isLinkedSuccess]);
+
+  const handleLinkAnother = () => {
+    setDismissedSuccess(true);
+    if (codeInput.current) {
+      codeInput.current.value = "";
+    }
+    requestAnimationFrame(() => codeInput.current?.focus());
+  };
 
   return (
     <Container size="wide" className="pb-16 pt-10 sm:pt-16 lg:pt-20">
@@ -140,12 +192,16 @@ export default function LinkDevicePage() {
         <header className="mb-6 text-center">
           <h1 className="text-3xl font-bold tracking-tight text-foreground-primary sm:text-4xl">Link a Device</h1>
           <p className="mt-2 text-foreground-secondary">
-            {confirming ? "Make sure the details below match your device." : "Enter the code shown on your device."}
+            {isLinkedSuccess
+              ? "Your device is connected and ready to stream."
+              : confirming
+                ? "Make sure the details below match your device."
+                : "Enter the code shown on your device."}
           </p>
         </header>
 
         <div className="rounded-xl border border-border-subtle bg-background-secondary p-5 sm:p-6" aria-busy={busy}>
-          <div hidden={confirming}>
+          <div hidden={confirming || isLinkedSuccess}>
             <Form method="post">
               <input type="hidden" name="csrf" value={data.csrf} />
               <input type="hidden" name="intent" value="lookup" />
@@ -164,7 +220,7 @@ export default function LinkDevicePage() {
                 aria-describedby={actionData?.ok === false ? "link-feedback" : undefined}
                 className="mt-2 min-h-12 w-full rounded-md border border-border-emphasis bg-background-elevated px-4 py-3 font-mono text-lg uppercase tracking-wider text-foreground-primary placeholder:text-foreground-muted focus:border-accent-primary focus:outline-none focus:ring-1 focus:ring-accent-primary"
               />
-              {actionData?.message && (
+              {actionData?.message && !isLinkedSuccess && !dismissedSuccess && (
                 <p
                   id="link-feedback"
                   role={actionData.ok ? "status" : "alert"}
@@ -176,6 +232,52 @@ export default function LinkDevicePage() {
               <Button type="submit" disabled={busy} className="mt-4 w-full">Continue</Button>
             </Form>
           </div>
+
+          {isLinkedSuccess && (
+            <div className="animate-scaleIn py-2 text-center">
+              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/40 shadow-[0_0_28px_rgba(16,185,129,0.28)]">
+                <CheckCircle2 aria-hidden="true" className="h-9 w-9" />
+              </div>
+              <h2
+                ref={successHeading}
+                tabIndex={-1}
+                className="mt-4 text-2xl font-bold tracking-tight text-foreground-primary"
+              >
+                Device Linked
+              </h2>
+              {linkedDevice && (
+                <div className="mt-3 rounded-lg border border-border-subtle bg-background-elevated/70 px-4 py-3 text-center">
+                  <p className="break-words text-base font-semibold text-foreground-primary">
+                    {linkedDevice.deviceName}
+                  </p>
+                  <p className="mt-0.5 text-sm text-foreground-muted">
+                    {[devicePlatformLabel(linkedDevice.platform), linkedDevice.model]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+              )}
+              <p role="status" className="mt-3 break-words text-sm text-foreground-secondary">
+                {actionData?.message ?? "Device linked. You can return to the device."}
+              </p>
+              <div className="mt-6 flex flex-col gap-3">
+                <Link
+                  to="/app"
+                  className={buttonStyles({ variant: "primary", size: "md", className: "w-full" })}
+                >
+                  Go Home
+                </Link>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={handleLinkAnother}
+                  className="w-full"
+                >
+                  Link Another Device
+                </Button>
+              </div>
+            </div>
+          )}
 
           {authorization && (
             <>
@@ -207,27 +309,62 @@ export default function LinkDevicePage() {
             <p className="mt-2 text-sm text-foreground-muted">No devices linked yet.</p>
           ) : (
             <ul className="mt-1 divide-y divide-border-subtle">
-              {data.devices.map((device) => (
-                <li key={device.deviceSessionId} className="flex items-start justify-between gap-3 py-3">
-                  <div className="min-w-0 flex-1 break-words">
-                    <p className="text-sm font-medium text-foreground-primary">{device.name}</p>
-                    <p className="mt-1 text-sm text-foreground-muted">{[devicePlatformLabel(device.platform), device.model].filter(Boolean).join(" · ")}</p>
-                    <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-foreground-muted">
-                      <span>Linked {new Date(device.createdAtMs).toLocaleDateString()}</span>
-                      <span>Last seen {device.lastSeenAtMs ? new Date(device.lastSeenAtMs).toLocaleString() : "never"}</span>
-                      <span>Expires {new Date(device.expiresAtMs).toLocaleDateString()}</span>
-                    </p>
-                  </div>
-                  <Form method="post">
-                    <input type="hidden" name="csrf" value={data.csrf} />
-                    <input type="hidden" name="intent" value="revoke" />
-                    <input type="hidden" name="deviceSessionId" value={device.deviceSessionId} />
-                    <Button type="submit" disabled={busy} aria-label={`Revoke ${device.name}`} variant="ghost" size="sm" className="!text-foreground-muted hover:!bg-red-500/10 hover:!text-red-400">
-                      <Trash2 aria-hidden className="h-4 w-4" />
-                    </Button>
-                  </Form>
-                </li>
-              ))}
+              {data.devices.map((device) => {
+                const isConfirmingRevoke = confirmRevokeId === device.deviceSessionId;
+                return (
+                  <li key={device.deviceSessionId} className="flex flex-wrap items-start justify-between gap-3 py-3">
+                    <div className="min-w-0 flex-1 break-words">
+                      <p className="text-sm font-medium text-foreground-primary">{device.name}</p>
+                      <p className="mt-1 text-sm text-foreground-muted">{[devicePlatformLabel(device.platform), device.model].filter(Boolean).join(" · ")}</p>
+                      <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-foreground-muted">
+                        <span>Linked {new Date(device.createdAtMs).toLocaleDateString()}</span>
+                        <span>Last seen {device.lastSeenAtMs ? new Date(device.lastSeenAtMs).toLocaleString() : "never"}</span>
+                        <span>Expires {new Date(device.expiresAtMs).toLocaleDateString()}</span>
+                      </p>
+                    </div>
+                    {isConfirmingRevoke ? (
+                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => setConfirmRevokeId(null)}
+                        >
+                          Cancel
+                        </Button>
+                        <Form method="post">
+                          <input type="hidden" name="csrf" value={data.csrf} />
+                          <input type="hidden" name="intent" value="revoke" />
+                          <input type="hidden" name="deviceSessionId" value={device.deviceSessionId} />
+                          <Button
+                            type="submit"
+                            disabled={busy}
+                            variant="ghost"
+                            size="sm"
+                            className="!bg-red-600 !text-white hover:!bg-red-700"
+                          >
+                            Confirm Revoke
+                          </Button>
+                        </Form>
+                      </div>
+                    ) : (
+                      <Button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setConfirmRevokeId(device.deviceSessionId)}
+                        aria-label={`Revoke ${device.name}`}
+                        title={`Revoke ${device.name}`}
+                        variant="ghost"
+                        size="sm"
+                        className="shrink-0 !text-foreground-muted hover:!bg-red-500/10 hover:!text-red-400"
+                      >
+                        <Trash2 aria-hidden="true" className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>

@@ -27,6 +27,7 @@ import {
   Cast,
   MessageSquare,
   Users,
+  Subtitles as SubtitlesIcon,
 } from "lucide-react";
 import type { QualityProfile, PlaybackMethod } from "~/lib/plex/types";
 import { setClientPlaybackPref } from "~/lib/playback-prefs";
@@ -75,7 +76,8 @@ const PROGRESS_REPORT_INTERVAL = 10000; // 10 seconds
 const SCROBBLE_THRESHOLD = 0.9; // Mark as watched at 90%
 const CONTROLS_HIDE_DELAY = 3000;
 const SKIP_DURATION = 10;
-const BUTTON_SKIP_DURATION = 30;
+const BUTTON_SKIP_DURATION = 10;
+const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 
 // Webkit fullscreen types for iOS
 interface WebkitDocument extends Document {
@@ -189,10 +191,14 @@ export function VideoPlayer({
   const episodeTrigger = useRef<HTMLButtonElement>(null);
   const episodeClose = useRef<HTMLButtonElement>(null);
   const settingsTrigger = useRef<HTMLButtonElement>(null);
+  const settingsPanelRef = useRef<HTMLDivElement>(null);
+  const lastPointerTypeRef = useRef<string>("mouse");
+  const settingsClosedOnPointerDownRef = useRef(false);
 
   // Playback state
   const [isPlaying, setIsPlaying] = useState(false);
   const [wantsToPlay, setWantsToPlay] = useState(true); // User's intent - starts true for autoplay
+  const [playbackRate, setPlaybackRate] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showControls, setShowControls] = useState(true);
@@ -222,8 +228,16 @@ export function VideoPlayer({
   // Track/Episode panel state
   const [showSettingsPanel, setShowSettingsPanel] = useState(false);
   const [settingsTab, setSettingsTab] = useState<
-    "quality" | "audio" | "subtitles"
-  >(availableQualities.length ? "quality" : audioTracks.length ? "audio" : "subtitles");
+    "quality" | "audio" | "subtitles" | "speed"
+  >(
+    availableQualities.length
+      ? "quality"
+      : audioTracks.length
+        ? "audio"
+        : subtitleTracks.length
+          ? "subtitles"
+          : "speed"
+  );
   const [showEpisodePanel, setShowEpisodePanel] = useState(false);
   useEffect(() => {
     if (!showEpisodePanel) return;
@@ -237,6 +251,14 @@ export function VideoPlayer({
   const [selectedSubtitleTrack, setSelectedSubtitleTrack] = useState<
     number | null
   >(subtitleTracks.find((t) => t.selected)?.id || null);
+  const lastSubtitleTrackRef = useRef<number | null>(
+    subtitleTracks.find((t) => t.selected)?.id ?? subtitleTracks[0]?.id ?? null
+  );
+  useEffect(() => {
+    if (selectedSubtitleTrack !== null) {
+      lastSubtitleTrackRef.current = selectedSubtitleTrack;
+    }
+  }, [selectedSubtitleTrack]);
   const [trackError, setTrackError] = useState<string | null>(null);
   const sidecarId =
     burnedSubtitleId === null
@@ -1519,6 +1541,65 @@ export function VideoPlayer({
     }
   }, [activeRoomId, sendRoomPlaybackIntent, wantsToPlay]);
 
+  // Apply playback speed to the video element (locked to 1x in Watch Together rooms)
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const effectiveRate = activeRoomId ? 1 : playbackRate;
+    if (video.playbackRate !== effectiveRate) {
+      video.playbackRate = effectiveRate;
+    }
+  }, [playbackRate, activeRoomId, src]);
+
+  // Dismiss Settings popover when clicking outside
+  useEffect(() => {
+    if (!showSettingsPanel) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (
+        settingsPanelRef.current?.contains(target) ||
+        settingsTrigger.current?.contains(target)
+      ) {
+        return;
+      }
+      settingsClosedOnPointerDownRef.current = true;
+      setShowSettingsPanel(false);
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => document.removeEventListener("pointerdown", handlePointerDown);
+  }, [showSettingsPanel]);
+
+  const toggleSubtitles = useCallback(() => {
+    if (subtitleTracks.length === 0) return;
+    if (selectedSubtitleTrack !== null) {
+      void handleTrackSelect("subtitle", 0);
+    } else {
+      const targetId = lastSubtitleTrackRef.current ?? subtitleTracks[0].id;
+      void handleTrackSelect("subtitle", targetId);
+    }
+  }, [subtitleTracks, selectedSubtitleTrack, handleTrackSelect]);
+
+  // Touch-first tap-to-reveal-controls & click-outside settings dismissal
+  const handleSurfaceClick = useCallback(() => {
+    if (settingsClosedOnPointerDownRef.current) {
+      settingsClosedOnPointerDownRef.current = false;
+      return;
+    }
+    if (showSettingsPanel) {
+      setShowSettingsPanel(false);
+      return;
+    }
+    const isTouchPointer =
+      lastPointerTypeRef.current === "touch" ||
+      (typeof window.matchMedia === "function" &&
+        window.matchMedia("(pointer: coarse)").matches);
+    if (!showControls && isTouchPointer) {
+      resetHideControlsTimer();
+      return;
+    }
+    togglePlay();
+  }, [showSettingsPanel, showControls, resetHideControlsTimer, togglePlay]);
+
   // Keyboard shortcuts
   useEffect(() => {
     if (background) return;
@@ -1544,6 +1625,13 @@ export function VideoPlayer({
         case "k":
           e.preventDefault();
           togglePlay();
+          break;
+        case "c":
+        case "C":
+          if (subtitleTracks.length > 0) {
+            e.preventDefault();
+            toggleSubtitles();
+          }
           break;
         case "m":
           e.preventDefault();
@@ -1594,6 +1682,8 @@ export function VideoPlayer({
     showSettingsPanel,
     showQualityMenu,
     episodes.length,
+    subtitleTracks.length,
+    toggleSubtitles,
     togglePlay,
   ]);
 
@@ -1883,7 +1973,10 @@ export function VideoPlayer({
         playsInline
         preload="auto"
         poster={posterUrl}
-        onClick={togglePlay}
+        onPointerDown={(e) => {
+          lastPointerTypeRef.current = e.pointerType;
+        }}
+        onClick={handleSurfaceClick}
         aria-label={`Video player: ${title}`}
       >
         {sidecarTrack && (
@@ -1903,11 +1996,12 @@ export function VideoPlayer({
         <div
           className="absolute inset-0 z-40 bg-black"
           role="status"
-          aria-label="Loading video"
+          aria-label="Loading Video"
         >
           {/* Back button always accessible during loading */}
-          <div className="absolute left-0 top-0 p-4">
+          <div className="absolute left-0 top-0 p-4 pt-safe pl-safe">
             <button
+              type="button"
               onClick={goBack}
               aria-label={backLabel}
               className="flex items-center gap-2 rounded-full bg-black/50 p-2 text-white transition-colors hover:bg-black/70"
@@ -1972,8 +2066,9 @@ export function VideoPlayer({
         }`}
       >
         {/* Top bar */}
-        <div className="shrink-0 bg-gradient-to-b from-black/70 via-black/30 to-transparent p-4 pb-12 [@media(max-height:480px)]:p-2 [@media(max-height:480px)]:pb-4">
+        <div className="shrink-0 bg-gradient-to-b from-black/70 via-black/30 to-transparent p-4 pb-12 pt-safe pl-safe pr-safe [@media(max-height:480px)]:p-2 [@media(max-height:480px)]:pb-4">
           <button
+            type="button"
             onClick={goBack}
             aria-label={backLabel}
             className="flex items-center gap-2 rounded-full p-2 text-white transition-colors hover:bg-white/10"
@@ -1983,10 +2078,13 @@ export function VideoPlayer({
           </button>
         </div>
 
-        {/* Click area to toggle play/pause */}
+        {/* Click area to toggle play/pause (or close settings / reveal controls on touch) */}
         <div
           className="min-h-0 flex-1 cursor-pointer"
-          onClick={togglePlay}
+          onPointerDown={(e) => {
+            lastPointerTypeRef.current = e.pointerType;
+          }}
+          onClick={handleSurfaceClick}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
@@ -1999,11 +2097,11 @@ export function VideoPlayer({
         />
 
         {/* Bottom controls */}
-        <div className="shrink-0 bg-gradient-to-t from-black/70 via-black/30 to-transparent p-4 pt-12 [@media(max-height:480px)]:p-2 [@media(max-height:480px)]:pt-4">
+        <div className="shrink-0 bg-gradient-to-t from-black/70 via-black/30 to-transparent p-4 pt-12 pb-safe pl-safe pr-safe [@media(max-height:480px)]:p-2 [@media(max-height:480px)]:pt-4">
           {/* Title */}
           <div className="mb-4 [@media(max-height:480px)]:mb-2">
             <h1 className="truncate text-lg font-bold text-white sm:text-xl">{title}</h1>
-            {subtitle && <p className="truncate text-sm text-white/70">{subtitle}</p>}
+            {subtitle && <p className="truncate text-sm text-white/75">{subtitle}</p>}
           </div>
 
           {/* Progress bar */}
@@ -2040,9 +2138,9 @@ export function VideoPlayer({
                 }
                 role="slider"
                 tabIndex={0}
-                aria-label="Video progress"
+                aria-label="Video Progress"
                 aria-valuemin={0}
-                aria-valuemax={duration}
+                aria-valuemax={duration || 0}
                 aria-valuenow={currentTime}
                 aria-valuetext={formatTime(currentTime)}
                 aria-disabled={!scrubberReady}
@@ -2067,39 +2165,25 @@ export function VideoPlayer({
                   className="pointer-events-none absolute h-full rounded-full bg-mango"
                   style={{ width: `${progressPercent}%` }}
                 />
-                {/* Scrubbing dot - with expanded touch target for mobile */}
-                {/* Shows locked state for transcoded streams until buffer is ready */}
+                {/* Purely visual scrubbing dot with expanded pointer hit area */}
                 <div
+                  aria-hidden="true"
                   className="absolute top-1/2 -translate-y-1/2"
                   style={{ left: `${progressPercent}%`, marginLeft: "-22px" }}
                 >
-                  {/* Invisible expanded touch target - 44px minimum for mobile accessibility */}
                   <div
-                    role="slider"
-                    tabIndex={0}
-                    aria-label="Seek"
-                    aria-valuemin={0}
-                    aria-valuemax={duration || 0}
-                    aria-valuenow={currentTime}
-                    aria-disabled={!scrubberReady}
                     className={`relative flex h-11 w-11 items-center justify-center ${
                       scrubberReady
                         ? "cursor-grab active:cursor-grabbing"
                         : "cursor-not-allowed"
                     }`}
-                    onMouseDown={
-                      scrubberReady ? handleProgressBarMouseDown : undefined
-                    }
-                    onTouchStart={
-                      scrubberReady ? handleProgressBarTouchStart : undefined
-                    }
                   >
                     {/* Visual dot */}
                     <div
                       className={`h-5 w-5 rounded-full shadow-md transition-all sm:h-4 sm:w-4 ${
                         scrubberReady
                           ? "bg-mango active:scale-125"
-                          : "bg-white/50"
+                          : "bg-white/70"
                       } ${
                         hoverTime !== null || isSeeking
                           ? "opacity-100 scale-125"
@@ -2192,7 +2276,7 @@ export function VideoPlayer({
             <div className="flex items-center gap-2">
               {/* Playback status */}
               <div
-                className="relative hidden min-h-11 min-w-11 items-center justify-center gap-1.5 rounded bg-black/60 px-2 py-1 text-xs text-white/70 sm:flex cursor-help"
+                className="relative hidden min-h-11 min-w-11 items-center justify-center gap-1.5 rounded bg-black/60 px-2 py-1 text-xs text-white/80 sm:flex cursor-help"
                 tabIndex={0}
                 role="button"
                 aria-label="Stream Information"
@@ -2211,10 +2295,10 @@ export function VideoPlayer({
                 )}
                 <span className="[@media(max-height:480px)]:hidden">{getMethodLabel()}</span>
                 {quality && (
-                  <span className="ml-2 text-white/50 [@media(max-height:480px)]:hidden">Requested: {quality.label}</span>
+                  <span className="ml-2 hidden text-white/70 lg:inline [@media(max-height:480px)]:!hidden">Requested: {quality.label}</span>
                 )}
 
-                {deliveredSize && <span className="ml-2 [@media(max-height:480px)]:hidden">Delivered: {deliveredSize}</span>}
+                {deliveredSize && <span className="ml-2 hidden text-white/80 lg:inline [@media(max-height:480px)]:!hidden">Delivered: {deliveredSize}</span>}
 
                 {showTooltip && mediaInfo && (
                   <div className="absolute bottom-full right-0 mb-2 w-56 rounded-lg bg-black/95 p-3 shadow-2xl ring-1 ring-white/20 text-left">
@@ -2223,12 +2307,24 @@ export function VideoPlayer({
                     </div>
                     <div className="space-y-1 text-xs">
                       <div className="flex justify-between">
-                        <span className="text-white/50">Method:</span>
+                        <span className="text-white/70">Method:</span>
                         <span className="text-white">{getMethodLabel()}</span>
                       </div>
+                      {quality && (
+                        <div className="flex justify-between">
+                          <span className="text-white/70">Requested:</span>
+                          <span className="text-white">{quality.label}</span>
+                        </div>
+                      )}
+                      {deliveredSize && (
+                        <div className="flex justify-between">
+                          <span className="text-white/70">Delivered:</span>
+                          <span className="text-white">{deliveredSize}</span>
+                        </div>
+                      )}
                       {mediaInfo.resolution && (
                         <div className="flex justify-between">
-                          <span className="text-white/50">Source resolution:</span>
+                          <span className="text-white/70">Source resolution:</span>
                           <span className="text-white">
                             {mediaInfo.resolution}
                           </span>
@@ -2236,7 +2332,7 @@ export function VideoPlayer({
                       )}
                       {mediaInfo.videoCodec && (
                         <div className="flex justify-between">
-                          <span className="text-white/50">Source video:</span>
+                          <span className="text-white/70">Source video:</span>
                           <span className="text-white">
                             {mediaInfo.videoCodec.toUpperCase()}
                           </span>
@@ -2244,7 +2340,7 @@ export function VideoPlayer({
                       )}
                       {mediaInfo.audioCodec && (
                         <div className="flex justify-between">
-                          <span className="text-white/50">Source audio:</span>
+                          <span className="text-white/70">Source audio:</span>
                           <span className="text-white">
                             {mediaInfo.audioCodec.toUpperCase()}
                           </span>
@@ -2254,6 +2350,22 @@ export function VideoPlayer({
                   </div>
                 )}
               </div>
+
+              {/* Quick playback speed indicator pill when != 1x */}
+              {!activeRoomId && playbackRate !== 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsTab("speed");
+                    setShowSettingsPanel(true);
+                  }}
+                  aria-label={`Playback Speed ${playbackRate}×`}
+                  title="Playback Speed"
+                  className="rounded-full bg-mango/20 px-2.5 py-1 text-xs font-semibold text-mango ring-1 ring-mango/40 transition-colors hover:bg-mango/30"
+                >
+                  {playbackRate}×
+                </button>
+              )}
 
               {/* Watch Together / Chat Button */}
               {activeRoomId ? (
@@ -2287,9 +2399,34 @@ export function VideoPlayer({
                 </button>
               )}
 
+              {/* Dedicated Subtitles quick toggle */}
+              {subtitleTracks.length > 0 && (
+                <button
+                  type="button"
+                  onClick={toggleSubtitles}
+                  className={`rounded p-2 transition-colors hover:bg-white/10 ${
+                    selectedSubtitleTrack !== null ? "text-mango" : "text-white"
+                  }`}
+                  aria-pressed={selectedSubtitleTrack !== null}
+                  aria-label={
+                    selectedSubtitleTrack !== null
+                      ? "Disable Subtitles"
+                      : "Enable Subtitles"
+                  }
+                  title={
+                    selectedSubtitleTrack !== null
+                      ? "Disable Subtitles (C)"
+                      : "Enable Subtitles (C)"
+                  }
+                >
+                  <SubtitlesIcon className="h-5 w-5" />
+                </button>
+              )}
+
               {/* Episode list button - only for TV shows */}
               {episodes.length > 0 && (
                 <button
+                  type="button"
                   onClick={() => setShowEpisodePanel(true)}
                   className="rounded p-2 text-white transition-colors hover:bg-white/10"
                   ref={episodeTrigger}
@@ -2300,14 +2437,16 @@ export function VideoPlayer({
                 </button>
               )}
 
-              {/* Settings button - Quality, Audio, Subtitles */}
-              {(availableQualities.length > 0 ||
+              {/* Settings button - Quality, Audio, Subtitles, Speed */}
+              {(!activeRoomId ||
+                availableQualities.length > 0 ||
                 audioTracks.length >= 1 ||
                 subtitleTracks.length > 0) && (
                 <button
+                  type="button"
                   onClick={() => setShowSettingsPanel(!showSettingsPanel)}
                   className={`rounded p-2 transition-colors hover:bg-white/10 ${
-                    selectedSubtitleTrack ? "text-mango" : "text-white"
+                    showSettingsPanel ? "text-mango" : "text-white"
                   }`}
                   ref={settingsTrigger}
                   aria-expanded={showSettingsPanel}
@@ -2320,6 +2459,7 @@ export function VideoPlayer({
               {/* Picture-in-Picture */}
               {pipSupported && (
                 <button
+                  type="button"
                   onClick={togglePip}
                   className={`rounded p-2 transition-colors hover:bg-white/10 ${
                     isPip ? "text-mango" : "text-white"
@@ -2333,6 +2473,7 @@ export function VideoPlayer({
               )}
 
               <button
+                type="button"
                 onClick={toggleFullscreen}
                 className="rounded p-2 text-white transition-colors hover:bg-white/10"
                 aria-label={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
@@ -2354,8 +2495,9 @@ export function VideoPlayer({
         !error &&
         !showSettingsPanel && !showEpisodePanel && (
           <button
+            type="button"
             onClick={() => seekToPosition(activeMarker.end, true)}
-            className="absolute bottom-28 right-4 z-40 rounded border border-white/40 bg-black/70 px-5 py-2.5 text-sm font-semibold text-white shadow-lg transition-colors hover:bg-white hover:text-black"
+            className="absolute bottom-28 right-4 z-40 rounded border border-white/40 bg-black/75 px-5 py-2.5 text-sm font-semibold text-white shadow-lg transition-colors hover:bg-white hover:text-black [@media(max-height:480px)]:bottom-16"
           >
             Skip Intro
           </button>
@@ -2367,24 +2509,29 @@ export function VideoPlayer({
           key={nextEpisode.ratingKey}
           episode={nextEpisode}
           autoPlay={autoPlayNextEpisode}
+          paused={!isPlaying && !hasEnded}
           onPlay={playNextEpisode}
           onCancel={cancelNextEpisode}
         />
       )}
 
-      {/* Settings Panel - Audio, Subtitles, Quality */}
+      {/* Settings Panel - Quality, Audio, Subtitles, Speed */}
       {showSettingsPanel && (
-        <div className="absolute bottom-24 right-4 z-40 max-h-[calc(100dvh-7rem)] w-72 max-w-[calc(100%-2rem)] overflow-y-auto rounded-lg bg-black/95 shadow-xl ring-1 ring-white/20">
+        <div
+          ref={settingsPanelRef}
+          className="absolute bottom-24 right-4 z-40 max-h-[calc(100dvh-7rem)] w-80 max-w-[calc(100%-2rem)] overflow-y-auto rounded-lg bg-black/95 shadow-xl ring-1 ring-white/20"
+        >
           {/* Tabs */}
           <div className="flex border-b border-white/10">
             {availableQualities.length > 0 && (
               <button
+                type="button"
                 aria-pressed={settingsTab === "quality"}
                 onClick={() => setSettingsTab("quality")}
-                className={`flex-1 px-3 py-2 text-xs font-semibold tracking-wide transition-colors ${
+                className={`flex-1 px-2.5 py-2 text-xs font-semibold tracking-wide transition-colors ${
                   settingsTab === "quality"
                     ? "bg-white/10 text-white"
-                    : "text-white/50 hover:text-white/70"
+                    : "text-white/70 hover:text-white"
                 }`}
               >
                 Quality
@@ -2392,12 +2539,13 @@ export function VideoPlayer({
             )}
             {audioTracks.length >= 1 && (
               <button
+                type="button"
                 aria-pressed={settingsTab === "audio"}
                 onClick={() => setSettingsTab("audio")}
-                className={`flex-1 px-3 py-2 text-xs font-semibold tracking-wide transition-colors ${
+                className={`flex-1 px-2.5 py-2 text-xs font-semibold tracking-wide transition-colors ${
                   settingsTab === "audio"
                     ? "bg-white/10 text-white"
-                    : "text-white/50 hover:text-white/70"
+                    : "text-white/70 hover:text-white"
                 }`}
               >
                 Audio
@@ -2405,15 +2553,30 @@ export function VideoPlayer({
             )}
             {subtitleTracks.length > 0 && (
               <button
+                type="button"
                 aria-pressed={settingsTab === "subtitles"}
                 onClick={() => setSettingsTab("subtitles")}
-                className={`flex-1 px-3 py-2 text-xs font-semibold tracking-wide transition-colors ${
+                className={`flex-1 px-2.5 py-2 text-xs font-semibold tracking-wide transition-colors ${
                   settingsTab === "subtitles"
                     ? "bg-white/10 text-white"
-                    : "text-white/50 hover:text-white/70"
+                    : "text-white/70 hover:text-white"
                 }`}
               >
                 Subtitles
+              </button>
+            )}
+            {!activeRoomId && (
+              <button
+                type="button"
+                aria-pressed={settingsTab === "speed"}
+                onClick={() => setSettingsTab("speed")}
+                className={`flex-1 px-2.5 py-2 text-xs font-semibold tracking-wide transition-colors ${
+                  settingsTab === "speed"
+                    ? "bg-white/10 text-white"
+                    : "text-white/70 hover:text-white"
+                }`}
+              >
+                Speed
               </button>
             )}
           </div>
@@ -2425,6 +2588,7 @@ export function VideoPlayer({
               <div>
                 {availableQualities.map((q) => (
                   <button
+                    type="button"
                     key={q.id}
                     aria-pressed={quality?.id === q.id}
                     onClick={() => {
@@ -2432,7 +2596,7 @@ export function VideoPlayer({
                       setShowSettingsPanel(false);
                     }}
                     className={`flex w-full items-center justify-between px-3 py-2.5 text-sm transition-colors hover:bg-white/10 ${
-                      quality?.id === q.id ? "text-white" : "text-white/70"
+                      quality?.id === q.id ? "text-white" : "text-white/75"
                     }`}
                   >
                     <span>{q.label}</span>
@@ -2449,19 +2613,20 @@ export function VideoPlayer({
               <div>
                 {audioTracks.map((track) => (
                   <button
+                    type="button"
                     key={track.id}
                     aria-pressed={selectedAudioTrack === track.id}
                     onClick={() => handleTrackSelect("audio", track.id)}
                     className={`flex w-full items-center justify-between px-3 py-2.5 text-sm transition-colors hover:bg-white/10 ${
                       selectedAudioTrack === track.id
                         ? "text-white"
-                        : "text-white/70"
+                        : "text-white/75"
                     }`}
                   >
                     <div className="flex flex-col items-start">
                       <span>{track.displayTitle}</span>
                       {track.codec && (
-                        <span className="text-xs text-white/40">
+                        <span className="text-xs text-white/70">
                           {track.codec.toUpperCase()}
                           {track.channels && ` ${track.channels === 6 ? "5.1" : track.channels === 8 ? "7.1" : `${track.channels}ch`}`}
                         </span>
@@ -2479,12 +2644,13 @@ export function VideoPlayer({
             {settingsTab === "subtitles" && (
               <div>
                 <button
+                  type="button"
                   aria-pressed={selectedSubtitleTrack === null}
                   onClick={() => handleTrackSelect("subtitle", 0)}
                   className={`flex w-full items-center justify-between px-3 py-2.5 text-sm transition-colors hover:bg-white/10 ${
                     selectedSubtitleTrack === null
                       ? "text-white"
-                      : "text-white/70"
+                      : "text-white/75"
                   }`}
                 >
                   <span>Off</span>
@@ -2494,24 +2660,50 @@ export function VideoPlayer({
                 </button>
                 {subtitleTracks.map((track) => (
                   <button
+                    type="button"
                     key={track.id}
                     aria-pressed={selectedSubtitleTrack === track.id}
                     onClick={() => handleTrackSelect("subtitle", track.id)}
                     className={`flex w-full items-center justify-between px-3 py-2.5 text-sm transition-colors hover:bg-white/10 ${
                       selectedSubtitleTrack === track.id
                         ? "text-white"
-                        : "text-white/70"
+                        : "text-white/75"
                     }`}
                   >
                     <div className="flex flex-col items-start">
                       <span>{track.displayTitle}</span>
                       {track.codec && (
-                        <span className="text-xs text-white/40">
+                        <span className="text-xs text-white/70">
                           {track.codec.toUpperCase()}
                         </span>
                       )}
                     </div>
                     {selectedSubtitleTrack === track.id && (
+                      <Check className="h-4 w-4 text-mango" />
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Speed tab */}
+            {settingsTab === "speed" && !activeRoomId && (
+              <div>
+                {PLAYBACK_SPEEDS.map((speed) => (
+                  <button
+                    type="button"
+                    key={speed}
+                    aria-pressed={playbackRate === speed}
+                    onClick={() => {
+                      setPlaybackRate(speed);
+                      setShowSettingsPanel(false);
+                    }}
+                    className={`flex w-full items-center justify-between px-3 py-2.5 text-sm transition-colors hover:bg-white/10 ${
+                      playbackRate === speed ? "text-white" : "text-white/75"
+                    }`}
+                  >
+                    <span>{speed === 1 ? "Normal (1×)" : `${speed}×`}</span>
+                    {playbackRate === speed && (
                       <Check className="h-4 w-4 text-mango" />
                     )}
                   </button>
@@ -2593,8 +2785,8 @@ export function VideoPlayer({
                     </div>
                   )}
                   {/* Watched indicator */}
-                  {isWatched && progress >= 90 && (
-                    <div className="absolute right-1 top-1 rounded bg-black/60 p-0.5">
+                  {isWatched && (progress === 0 || progress >= 90) && (
+                    <div className="absolute right-1 top-1 rounded bg-black/75 p-0.5">
                       <Check className="h-3 w-3 text-green-400" />
                     </div>
                   )}
@@ -2628,12 +2820,12 @@ export function VideoPlayer({
                     </span>
                   </div>
                   {episode.summary && (
-                    <p className="mt-1 line-clamp-2 text-xs text-white/50">
+                    <p className="mt-1 line-clamp-2 text-xs text-white/70">
                       {episode.summary}
                     </p>
                   )}
                   {episode.duration && (
-                    <p className="mt-1 text-xs text-white/30">
+                    <p className="mt-1 text-xs text-white/70">
                       {formatTime(episode.duration / 1000)}
                     </p>
                   )}
@@ -2641,7 +2833,7 @@ export function VideoPlayer({
 
                 {/* Arrow */}
                 {!isCurrentEpisode && (
-                  <ChevronRight className="h-5 w-5 flex-shrink-0 self-center text-white/30" />
+                  <ChevronRight className="h-5 w-5 flex-shrink-0 self-center text-white/70" />
                 )}
               </button>
             );

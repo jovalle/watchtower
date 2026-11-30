@@ -613,7 +613,7 @@ export default function TVShowsPage() {
             <div
               ref={gridRef}
               aria-busy={isLoading}
-              className="mt-6 grid grid-cols-3 gap-4 pr-12 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8"
+              className="mt-6 grid grid-cols-2 gap-4 pb-20 sm:grid-cols-3 sm:pb-0 sm:pr-20 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8"
             >
               {items.map((item) => (
                 <div key={item.ratingKey} data-rating-key={item.ratingKey}>

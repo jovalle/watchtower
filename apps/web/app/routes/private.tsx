@@ -243,7 +243,7 @@ export default function VoteLayout() {
                       maxLength={60}
                       // eslint-disable-next-line jsx-a11y/no-autofocus
                       autoFocus
-                      className={`flex-1 min-w-0 rounded-lg border bg-black/50 px-3 py-2.5 text-sm text-amber-50 placeholder:text-amber-200/30 focus:outline-none focus:ring-1 transition-colors ${
+                      className={`flex-1 min-w-0 rounded-lg border bg-black/50 px-3 py-2.5 text-sm text-amber-50 placeholder:text-amber-100/70 focus:outline-none focus:ring-1 transition-colors ${
                         formError
                           ? "border-red-500/60 focus:border-red-400 focus:ring-red-400"
                           : "border-amber-500/30 focus:border-amber-400 focus:ring-amber-400"

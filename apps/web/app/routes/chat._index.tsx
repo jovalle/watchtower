@@ -69,7 +69,7 @@ export default function ChatIndexPage() {
                 setError(null);
               }}
               placeholder="K7M-4NP"
-              className="w-full rounded-lg border border-border-emphasis bg-background-primary px-4 py-3 text-center font-mono text-2xl font-bold tracking-[0.25em] text-accent-primary placeholder:text-foreground-muted/40 focus:border-accent-primary focus:outline-none"
+              className="w-full rounded-lg border border-border-emphasis bg-background-primary px-4 py-3 text-center font-mono text-2xl font-bold tracking-[0.25em] text-accent-primary placeholder:text-foreground-muted focus:border-accent-primary focus:outline-none"
             />
           </div>
 
