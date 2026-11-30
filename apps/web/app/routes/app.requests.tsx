@@ -13,6 +13,7 @@ import {
 import { requireUser } from "~/lib/auth/user.server";
 import { seerrForUser } from "~/lib/integrations/seerr.server";
 import { requestState } from "~/lib/integrations/request-state";
+import { MediaPoster, MediaStatus, mediaLinkClass, mediaRowClass } from "~/components/seerr/media";
 import {
   listParams,
   mediaTitles,
@@ -87,7 +88,7 @@ export default function RequestsPage() {
       title="Requests"
       description="Track the movies and series you’ve asked for."
     >
-      <ListFilter value={filter} options={filters} />
+      <ListFilter value={filter} options={filters} label="Request Status" />
       {error && <SeerrError error={error} />}
       {result?.error && (
         <p role="alert" className="mb-4 text-red-400">
@@ -95,46 +96,36 @@ export default function RequestsPage() {
         </p>
       )}
       {!error && !items.length && (
-        <div className="rounded-lg border border-border-subtle p-8">
-          <h2 className="text-lg font-medium">No Requests Here Yet</h2>
-          <Link
-            to="/app/discover"
-            className={`${controlClass} mt-3`}
-          >
-            Discover Something to Request
-          </Link>
+        <div className="rounded-xl border border-border-subtle bg-background-secondary px-5 py-10 text-center">
+          <h2 className="text-lg font-semibold">{filter === "all" ? "No Requests Yet" : "No Matching Requests"}</h2>
+          {filter === "all" ? (
+            <Link to="/app/discover" className={`${controlClass} mt-4`}>Browse Movies and Series</Link>
+          ) : (
+            <Link to="/app/requests" className={`${controlClass} mt-4`}>View All Requests</Link>
+          )}
         </div>
       )}
-      <div className="space-y-3">
+      <ul className="space-y-2">
         {items.map((item) => (
-          <article
-            key={item.id}
-            className="flex flex-wrap items-center gap-4 rounded-lg border border-border-subtle bg-background-secondary p-4"
-          >
-            {item.posterUrl && (
-              <img
-                src={item.posterUrl}
-                alt=""
-                className="h-24 w-16 rounded object-cover"
-              />
-            )}
-            <div className="min-w-0 flex-1">
-              <h2 className="break-words font-semibold"><Link to={`/app/media/${item.media.mediaType === "tv" ? "show" : "movie"}/tmdb-${item.media.tmdbId}`}>{item.title}</Link></h2>
-              <p className="mt-1 text-sm text-foreground-secondary">
-                {item.media.mediaType === "tv" ? "Series" : "Movie"}
-                {item.is4k ? " · 4K" : ""} · {item.createdAt.slice(0, 10)}
-              </p>
-              {!!item.seasons?.length && (
-                <p className="text-sm text-foreground-secondary">
-                  Seasons{" "}
-                  {item.seasons.map((season) => season.seasonNumber).join(", ")}
-                </p>
-              )}
-              <p className="mt-2 text-sm text-accent-primary">
-                {requestState(item)}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
+          <li key={item.id} className={`${mediaRowClass} bg-background-secondary md:flex md:items-center`}>
+            <Link to={`/app/media/${item.media.mediaType === "tv" ? "show" : "movie"}/tmdb-${item.media.tmdbId}`} className={`${mediaLinkClass} flex-1`}>
+              <MediaPoster src={item.posterUrl} />
+              <div className="min-w-0">
+                <h2 title={item.title} className="line-clamp-2 font-semibold [overflow-wrap:anywhere] group-hover:underline">{item.title}</h2>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground-muted">
+                  <MediaStatus state={requestState(item)} />
+                  <span>{item.media.mediaType === "tv" ? "Series" : "Movie"}</span>
+                  {item.is4k && <span className="rounded bg-white/10 px-1.5 py-0.5 font-medium text-foreground-primary">4K</span>}
+                  <time dateTime={item.createdAt}>{item.createdAt.slice(0, 10)}</time>
+                </div>
+                {!!item.seasons?.length && (
+                  <p className="mt-1 text-xs text-foreground-secondary [overflow-wrap:anywhere]">
+                    Seasons {item.seasons.map((season) => season.seasonNumber).join(", ")}
+                  </p>
+                )}
+              </div>
+            </Link>
+            <div className="flex flex-wrap justify-end gap-2 border-t border-border-subtle p-2 md:shrink-0 md:border-0 md:pr-3">
               {item.status === 1 && (
                 <Form method="post">
                   <input type="hidden" name="id" value={item.id} />
@@ -155,9 +146,9 @@ export default function RequestsPage() {
                 Report Issue
               </Link>
             </div>
-          </article>
+          </li>
         ))}
-      </div>
+      </ul>
       {!error && <Pagination page={page} pages={pages} />}
     </SeerrPage>
   );

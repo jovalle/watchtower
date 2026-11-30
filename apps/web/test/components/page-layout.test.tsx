@@ -1,5 +1,6 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { useRef } from "react";
+import { createMemoryRouter, Outlet, RouterProvider } from "react-router-dom";
 import { defer } from "@remix-run/node";
 import { afterEach, expect, it, vi } from "vitest";
 import MyStuff from "~/routes/app.stuff";
@@ -7,6 +8,7 @@ import WatchlistPage from "~/routes/app.watchlist";
 import SearchPage from "~/routes/app.search";
 import WatchNavigation from "~/components/library/WatchNavigation";
 import { LibraryHeader } from "~/components/library/LibraryHeader";
+import { useRouteFocus } from "~/hooks/useRouteFocus";
 vi.mock("@remix-run/react", async () => await import("react-router-dom"));
 afterEach(cleanup);
 it("keeps one primary heading in a Watch section", () => {
@@ -37,4 +39,25 @@ it("names the Search page even with empty results", async () => {
   const router = createMemoryRouter([{path:"/app/search",element:<SearchPage/>,loader:()=>({q:"",library:[],discover:[]})}], {initialEntries:["/app/search"]});
   render(<RouterProvider router={router}/>);
   expect(await screen.findByRole("heading", {level:1,name:"Search"})).toBeVisible();
+});
+
+it("puts keyboard focus in the search field on navigation", async () => {
+  function Layout() {
+    const main = useRef<HTMLElement>(null);
+    useRouteFocus(main);
+    return <main ref={main}><Outlet /></main>;
+  }
+  const router = createMemoryRouter([{
+    path: "/app",
+    element: <Layout />,
+    children: [
+      { index: true, element: <h1>Home</h1> },
+      { path: "search", element: <SearchPage />, loader: () => ({ q: "", library: [], discover: [] }) },
+    ],
+  }], { initialEntries: ["/app"] });
+  render(<RouterProvider router={router} />);
+
+  await act(async () => { await router.navigate("/app/search"); });
+
+  expect(screen.getByRole("searchbox", { name: "Search movies and shows" })).toHaveFocus();
 });

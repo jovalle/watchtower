@@ -49,14 +49,15 @@ export function NextEpisodeCard({
         <button
           onClick={onCancel}
           className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white/80 transition-colors hover:bg-black/80 hover:text-white"
-          aria-label="Cancel next episode"
+          aria-label="Cancel Next Episode"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
       <div className="p-3">
-        <p className="text-xs uppercase tracking-wide text-white/50">
-          Next episode · {episode.label}
+        <p className="flex items-center gap-2 text-xs tracking-wide text-white/50">
+          <span>Next Episode</span>
+          <span className="rounded bg-white/10 px-1.5 py-0.5 text-[11px] font-medium text-white/80">{episode.label}</span>
         </p>
         <p className="mt-0.5 truncate text-sm font-medium text-white">
           {episode.title}

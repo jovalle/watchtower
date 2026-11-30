@@ -68,7 +68,7 @@ export function UserMenu({ user }: UserMenuProps) {
           <img
             src={user.thumb}
             alt=""
-            className="h-8 w-8 rounded-full"
+            className="h-8 w-8 rounded-full object-cover"
           />
         ) : (
           <div className="flex h-8 w-8 items-center justify-center rounded-full bg-background-elevated">
@@ -106,6 +106,7 @@ export function UserMenu({ user }: UserMenuProps) {
           {[
             ["Requests", "/app/requests"],
             ["Issues", "/app/issues"],
+            ["Watch Together History", "/app/rooms/history"],
           ].map(([label, to]) => (
             <Link
               key={to}
@@ -116,6 +117,14 @@ export function UserMenu({ user }: UserMenuProps) {
               {label}
             </Link>
           ))}
+          <Link
+            to="/app/settings#profile"
+            className={buttonStyles({ variant: "ghost", size: "sm", className: "w-full !justify-start gap-3 !text-foreground-secondary" })}
+            onClick={() => setIsOpen(false)}
+          >
+            <User className="h-4 w-4" />
+            Edit Profile
+          </Link>
           <Link
             to="/app/settings"
             className={buttonStyles({ variant: "ghost", size: "sm", className: "w-full !justify-start gap-3 !text-foreground-secondary" })}

@@ -1,6 +1,6 @@
 # UI Consistency Preview
 
-Run from the repository root after installing the normal project dependencies:
+Run from `apps/web/` after installing the normal project dependencies:
 
 ```sh
 npm run build
@@ -17,6 +17,8 @@ The server binds to `127.0.0.1:9345`. It renders the real production Remix compo
 - The 60-second WebM is a generated, silent solid-color test clip. It exercises player layout without content or history from a real library. Browser autoplay restrictions may require pressing Play.
 
 Check 320, 375, 768, 1024, 1440 and 1600px, 639/640 and 767/768 breakpoint transitions, and short landscape. Wait for the page's load event and deferred state before measuring. Inspect focus/keyboard behavior and content outside its container: root overflow hiding can mask clipped controls. Screenshot each page family and repeat affected cases after a fix.
+
+Use wheel input over page content and over Private Cinema posters to verify vertical document scrolling. Check a vertical swipe on a phone or through touch emulation, and confirm that the browser's Back button restores the page position after navigating through the mobile menu.
 
 Use one active tab when applying viewport overrides and saving screenshots. Verify `innerWidth` and `innerHeight` before each capture; opening extra tabs can redirect a browser-scoped viewport override. Include spans, labels, legends and fieldsets in long-content checks, not only headings and controls. Ignore empty decorative animation spans when checking text bounds. Exercise backdrop wheel input on a scrollable page and verify position restoration after every modal family.
 

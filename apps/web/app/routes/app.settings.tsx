@@ -40,6 +40,7 @@ import {
 } from "~/lib/integrations/storage.server";
 import type { PublicIntegrationsConfig } from "~/lib/integrations/types";
 import { IntegrationsSection } from "~/components/settings/IntegrationsSection";
+import { ProfileSection } from "~/components/settings/ProfileSection";
 import { TraktConnectSection } from "~/components/settings/TraktConnectSection";
 import { getTraktConnectionStatus } from "~/lib/trakt/oauth.server";
 import type { TraktConnectionStatus } from "~/lib/trakt/types";
@@ -205,6 +206,7 @@ export const meta: MetaFunction = () => {
 
 interface LoaderData {
   settings: UserSettings;
+  plexProfile: { displayName: string; thumb: string };
   validationCache: ValidationCache;
   isOwner: boolean;
   plexServer: { name: string; url: string } | null;
@@ -221,6 +223,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
   return json<LoaderData>({
     settings: settings ?? getDefaultSettings(),
+    plexProfile: {
+      displayName: user.plexTitle || user.username,
+      thumb: user.plexThumb ?? "",
+    },
     validationCache: validationCache ?? getDefaultValidationCache(),
     isOwner: ownerStatus,
     plexServer:
@@ -246,6 +252,7 @@ type ClearCacheStatus =
 export default function SettingsPage() {
   const {
     settings,
+    plexProfile,
     validationCache,
     isOwner,
     plexServer,
@@ -557,10 +564,15 @@ export default function SettingsPage() {
   return (
     <Container size="wide" className="pb-16 pt-8">
       <PageHeader title="Settings" />
-      <div className="max-w-2xl">
+      <div className="max-w-3xl">
       <Toaster />
+      <ProfileSection
+        initial={settings.profile ?? { nickname: null, avatarId: null }}
+        plexDisplayName={plexProfile?.displayName ?? ""}
+        plexThumb={plexProfile?.thumb ?? ""}
+      />
       {/* Watchlist Sources Section */}
-      <section className="rounded-lg border border-border-subtle bg-background-elevated p-6">
+      <section className="mt-6 rounded-lg border border-border-subtle bg-background-elevated p-6">
         <div className="mb-6">
           <Typography variant="subtitle" as="h2" className="mb-2">
             Watchlist Sources
@@ -856,6 +868,29 @@ export default function SettingsPage() {
           </div>
         </section>
       )}
+
+      {/* Watch Together History Archive */}
+      <section className="mt-8 rounded-xl border border-border-subtle bg-background-secondary p-6">
+        <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+          <div className="min-w-0 max-w-full sm:flex-1">
+            <Typography
+              variant="body"
+              className="font-medium text-foreground-primary"
+            >
+              Watch Together History
+            </Typography>
+            <Typography variant="caption" className="text-foreground-muted">
+              Review archived Watch Together showings and chat transcripts you participated in.
+            </Typography>
+          </div>
+          <a
+            href="/app/rooms/history"
+            className={buttonStyles({ variant: "secondary", size: "sm", className: "shrink-0" })}
+          >
+            View History
+          </a>
+        </div>
+      </section>
 
       {/* Info note */}
       <div className="mt-6 rounded-lg border border-border-subtle bg-background-elevated/50 p-4">

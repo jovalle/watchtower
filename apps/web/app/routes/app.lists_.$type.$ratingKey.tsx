@@ -253,10 +253,14 @@ export default function ListDetailPage() {
           </Typography>
         )}
 
-        <Typography variant="caption" className="text-foreground-muted">
-          {itemCount} {itemCount === 1 ? "item" : "items"} •{" "}
-          {listType === "playlist" ? "Playlist" : "Collection"}
-        </Typography>
+        <div className="flex items-center gap-2.5 text-xs text-foreground-muted">
+          <span>
+            {itemCount} {itemCount === 1 ? "item" : "items"}
+          </span>
+          <span className="rounded-full bg-white/10 px-2 py-0.5 font-medium text-foreground-secondary">
+            {listType === "playlist" ? "Playlist" : "Collection"}
+          </span>
+        </div>
       </div>
 
       {/* Items grid */}

@@ -7,12 +7,22 @@ import { useWatchlistActions } from "~/hooks/useWatchlistActions";
 import { useState, useCallback, useEffect, Suspense } from "react";
 import type { LoaderFunctionArgs, MetaFunction } from "@remix-run/node";
 import { defer } from "@remix-run/node";
-import { Await, useLoaderData, useNavigate, useRevalidator } from "@remix-run/react";
-import { Plus, ListX, X } from "lucide-react";
+import {
+  Await,
+  Link,
+  useLoaderData,
+  useNavigate,
+  useRevalidator,
+} from "@remix-run/react";
+import { Plus, ListX, X, Users } from "lucide-react";
 import { Billboard, MediaCard, MediaRow } from "~/components/media";
 import { Container } from "~/components/layout";
-import { ContextMenu, type ContextMenuItem } from "~/components/ui";
-import { requireServerToken, requirePlexToken } from "~/lib/auth/session.server";
+import { buttonStyles, ContextMenu, type ContextMenuItem } from "~/components/ui";
+import { listActiveRooms, type ActiveRoomSummaryClient } from "~/lib/rooms/client";
+import {
+  requireServerToken,
+  requirePlexToken,
+} from "~/lib/auth/session.server";
 import { PlexClient } from "~/lib/plex/client.server";
 import { getCache, setCache, getUserCacheKey } from "~/lib/plex/cache.server";
 import { env } from "~/lib/env.server";
@@ -28,7 +38,6 @@ import {
   resolveTrendingLibraryMatches,
   splitContinueWatching,
 } from "~/lib/home.server";
-
 
 export const meta: MetaFunction = () => {
   return [
@@ -184,21 +193,19 @@ async function getTrendingRow(
 
   const resolved = await resolveTrendingLibraryMatches(
     client,
-    trending.data.slice(0, 20),
+    trending.data.slice(0, 20)
   );
-  const items = resolved.map(
-    ({ recommendation: rec, match }): RowItem => {
-      if (match) return libraryRowItem(match);
-      return {
-        key: `tmdb-${rec.type}-${rec.id}`,
-        title: rec.title,
-        year: rec.releaseDate?.slice(0, 4),
-        imageUrl: rec.backdropUrl || "",
-        href: `/app/media/${rec.type}/tmdb-${rec.id}`,
-        tmdb: { id: rec.id, type: rec.type, posterUrl: rec.posterUrl },
-      };
-    },
-  );
+  const items = resolved.map(({ recommendation: rec, match }): RowItem => {
+    if (match) return libraryRowItem(match);
+    return {
+      key: `tmdb-${rec.type}-${rec.id}`,
+      title: rec.title,
+      year: rec.releaseDate?.slice(0, 4),
+      imageUrl: rec.backdropUrl || "",
+      href: `/app/media/${rec.type}/tmdb-${rec.id}`,
+      tmdb: { id: rec.id, type: rec.type, posterUrl: rec.posterUrl },
+    };
+  });
   if (items.length > 0) await setCache(cacheKey, items);
   return items;
 }
@@ -235,47 +242,109 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
   const respond = (data: CachedHomeData) => {
     const { nextEpisodes, continuing: continueItems } = splitContinueWatching(
-      prefs.showContinueWatching ? data.continueWatching : [],
+      prefs.showContinueWatching ? data.continueWatching : []
     );
     const inProgress = new Set(continueItems.map((item) => item.ratingKey));
     const nextKeys = new Set(nextEpisodes.map((item) => item.ratingKey));
-    const recentlyAdded = prefs.showRecentlyAdded ? data.recentlyAdded.filter((item) => !inProgress.has(item.ratingKey) && !nextKeys.has(item.ratingKey)) : [];
-    const used = new Set([...continueItems, ...nextEpisodes, ...recentlyAdded].map((item) => item.ratingKey));
-    const nextRows: ExtraRow[] = nextEpisodes.length ? [{ title: "Next episodes for you", items: nextEpisodes.map((item) => ({ key: item.ratingKey, title: item.showTitle || item.title, year: item.seasonEpisode, imageUrl: item.backdropUrl, href: `/app/media/episode/${item.ratingKey}`, ratingKey: item.ratingKey })) }] : [];
+    const recentlyAdded = prefs.showRecentlyAdded
+      ? data.recentlyAdded.filter(
+          (item) =>
+            !inProgress.has(item.ratingKey) && !nextKeys.has(item.ratingKey)
+        )
+      : [];
+    const used = new Set(
+      [...continueItems, ...nextEpisodes, ...recentlyAdded].map(
+        (item) => item.ratingKey
+      )
+    );
+    const nextRows: ExtraRow[] = nextEpisodes.length
+      ? [
+          {
+            title: "Next Episodes for You",
+            items: nextEpisodes.map((item) => ({
+              key: item.ratingKey,
+              title: item.showTitle || item.title,
+              year: item.seasonEpisode,
+              imageUrl: item.backdropUrl,
+              href: `/app/media/episode/${item.ratingKey}`,
+              ratingKey: item.ratingKey,
+            })),
+          },
+        ]
+      : [];
     const extraRows = (async () => {
       const [trending, collections, recommendations] = await Promise.all([
-        prefs.showTrending && !prefs.discoveryDisabled ? getTrendingRow(extrasClient, token).catch(() => []) : [],
-        prefs.showCollections ? getCollectionRows(extrasClient, token).catch(() => []) : [],
+        prefs.showTrending && !prefs.discoveryDisabled
+          ? getTrendingRow(extrasClient, token).catch(() => [])
+          : [],
+        prefs.showCollections
+          ? getCollectionRows(extrasClient, token).catch(() => [])
+          : [],
         personalRecommendations(extrasClient).catch(() => null),
       ]);
       const rows: ExtraRow[] = [
-        ...(recommendations ? [{ title: recommendations.title, items: recommendations.items.map(libraryRowItem) }] : []),
-        ...(trending.length ? [{ title: "Trending Now", items: trending }] : []),
+        ...(recommendations
+          ? [
+              {
+                title: recommendations.title,
+                items: recommendations.items.map(libraryRowItem),
+              },
+            ]
+          : []),
+        ...(trending.length
+          ? [{ title: "Trending Now", items: trending }]
+          : []),
         ...collections,
       ];
-      return rows.map((row) => ({ ...row, items: row.items.filter((item) => {
-        const key = item.ratingKey || item.href;
-        if (used.has(key)) return false;
-        used.add(key);
-        return true;
-      }) })).filter((row) => row.items.length > 0);
+      return rows
+        .map((row) => ({
+          ...row,
+          items: row.items.filter((item) => {
+            const key = item.ratingKey || item.href;
+            if (used.has(key)) return false;
+            used.add(key);
+            return true;
+          }),
+        }))
+        .filter((row) => row.items.length > 0);
     })();
     const logos = (async () => {
       const tmdb = prefs.discoveryDisabled ? null : createTMDBClient();
       if (!tmdb) return {};
-      const items = [...data.continueWatching, ...data.recentlyAdded.slice(0, 10)];
-      const pairs = await Promise.all(items.map(async (item) => {
-        try {
-          const year = item.year ? parseInt(item.year) : undefined;
-          const logo = item.type === "show" || item.type === "episode"
-            ? await tmdb.getCachedTVLogoUrl(item.showTitle || item.title, year)
-            : await tmdb.getCachedMovieLogoUrl(item.title, year);
-          return [item.ratingKey, logo] as const;
-        } catch { return [item.ratingKey, null] as const; }
-      }));
-      return Object.fromEntries(pairs.filter((pair): pair is readonly [string, string] => !!pair[1]));
+      const items = [
+        ...data.continueWatching,
+        ...data.recentlyAdded.slice(0, 10),
+      ];
+      const pairs = await Promise.all(
+        items.map(async (item) => {
+          try {
+            const year = item.year ? parseInt(item.year) : undefined;
+            const logo =
+              item.type === "show" || item.type === "episode"
+                ? await tmdb.getCachedTVLogoUrl(
+                    item.showTitle || item.title,
+                    year
+                  )
+                : await tmdb.getCachedMovieLogoUrl(item.title, year);
+            return [item.ratingKey, logo] as const;
+          } catch {
+            return [item.ratingKey, null] as const;
+          }
+        })
+      );
+      return Object.fromEntries(
+        pairs.filter((pair): pair is readonly [string, string] => !!pair[1])
+      );
     })().catch(() => ({}));
-    return defer({ billboardCandidates: data.billboardCandidates, continueWatching: continueItems, recentlyAdded, nextRows, extraRows, logos, feedErrors: data.feedErrors ?? [] } satisfies LoaderData);
+    return defer({
+      billboardCandidates: data.billboardCandidates,
+      continueWatching: continueItems,
+      recentlyAdded,
+      nextRows,
+      extraRows,
+      logos,
+      feedErrors: data.feedErrors ?? [],
+    } satisfies LoaderData);
   };
   const url = new URL(request.url);
   const forceRefresh = url.searchParams.get("refresh") === "true";
@@ -304,9 +373,15 @@ export async function loader({ request }: LoaderFunctionArgs) {
   // Fetch data in parallel
   const [onDeckResult, recentlyAddedResult, watchlistResult] =
     await Promise.all([
-      prefs.showContinueWatching ? client.getContinueWatching(20) : Promise.resolve({ success: true as const, data: [] }),
+      prefs.showContinueWatching
+        ? client.getContinueWatching(20)
+        : Promise.resolve({ success: true as const, data: [] }),
       client.getRecentlyAdded(undefined, 20),
-      new PlexClient({ serverUrl: env.PLEX_SERVER_URL, token: await requirePlexToken(request), clientId: env.PLEX_CLIENT_ID }).getWatchlist(),
+      new PlexClient({
+        serverUrl: env.PLEX_SERVER_URL,
+        token: await requirePlexToken(request),
+        clientId: env.PLEX_CLIENT_ID,
+      }).getWatchlist(),
     ]);
 
   // Build a set of GUIDs that are in watchlist for fast lookup
@@ -388,7 +463,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
     limitedCandidates.length > 0 ||
     continueWatching.length > 0 ||
     recentlyAdded.length > 0;
-  const feedErrors = [!onDeckResult.success && "Couldn't refresh Continue Watching.", !recentlyAddedResult.success && "Couldn't refresh recently added titles."].filter((value): value is string => !!value);
+  const feedErrors = [
+    !onDeckResult.success && "Couldn't refresh Continue Watching.",
+    !recentlyAddedResult.success && "Couldn't refresh recently added titles.",
+  ].filter((value): value is string => !!value);
   if (hasData && !feedErrors.length) {
     await setCache<CachedHomeData>(cacheKey, {
       billboardCandidates: limitedCandidates,
@@ -428,8 +506,14 @@ export default function AppIndex() {
   useEffect(() => {
     let active = true;
     setLogoUrls({});
-    Promise.resolve(logos).then((result) => { if (active) setLogoUrls(result); }).catch(() => {});
-    return () => { active = false; };
+    Promise.resolve(logos)
+      .then((result) => {
+        if (active) setLogoUrls(result);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [logos]);
 
   // Billboard cycling state
@@ -525,7 +609,9 @@ export default function AppIndex() {
           // Revalidate data after successful removal
           revalidator.revalidate();
         } else {
-          setActionError("Could not remove the title from Continue Watching. Try again.");
+          setActionError(
+            "Could not remove the title from Continue Watching. Try again."
+          );
           setRemovedFromContinueWatching((prev) => {
             const newSet = new Set(prev);
             newSet.delete(item.ratingKey);
@@ -533,7 +619,9 @@ export default function AppIndex() {
           });
         }
       } catch {
-        setActionError("Could not remove the title from Continue Watching. Try again.");
+        setActionError(
+          "Could not remove the title from Continue Watching. Try again."
+        );
         setRemovedFromContinueWatching((prev) => {
           const newSet = new Set(prev);
           newSet.delete(item.ratingKey);
@@ -543,7 +631,6 @@ export default function AppIndex() {
     },
     [revalidator]
   );
-
 
   // Build context menu items for the current item
   const getContextMenuItems = (item: MediaItemView): ContextMenuItem[] => {
@@ -608,16 +695,27 @@ export default function AppIndex() {
           backdropUrl="https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=1920&q=80"
           title="Welcome to Watchtower"
           description="Your personal streaming experience, powered by Plex. Browse your library, continue watching, and discover new content."
-          year="2025"
-          onPlay={() => navigate("/app/movies")}
-          onMoreInfo={() => navigate("/app/movies")}
+          actions={
+            <Link to="/app/watch/movies" className={buttonStyles({ size: "lg" })}>
+              Browse Library
+            </Link>
+          }
         />
       )}
 
       {/* Media rows below the billboard */}
       <Container size="wide" className="relative z-10 -mt-16 space-y-8">
-        {(watchlist.error || actionError) && <p role="alert" className="my-4 text-red-400">{watchlist.error || actionError}</p>}
-        {feedErrors.map((message) => <p key={message} role="alert" className="text-red-400">{message}</p>)}
+        <WatchTogetherLiveStrip />
+        {(watchlist.error || actionError) && (
+          <p role="alert" className="my-4 text-red-400">
+            {watchlist.error || actionError}
+          </p>
+        )}
+        {feedErrors.map((message) => (
+          <p key={message} role="alert" className="text-red-400">
+            {message}
+          </p>
+        ))}
         {/* Continue Watching row */}
         {filteredContinueWatching.length > 0 && (
           <MediaRow title="Continue Watching">
@@ -641,18 +739,46 @@ export default function AppIndex() {
           </MediaRow>
         )}
 
-        {nextRows.map((row) => <MediaRow key={row.title} title={row.title}>
-          {row.items.map((item) => <MediaCard key={item.key} imageUrl={item.imageUrl} title={item.title} year={item.year} onClick={() => navigate(item.href)} onPlay={item.ratingKey ? () => handlePlay(item.ratingKey!) : undefined} />)}
-        </MediaRow>)}
-        <Suspense fallback={<p role="status">Loading Recommendations…</p>}>
-          <Await resolve={extraRows} errorElement={<p role="alert">Could not load recommendations.</p>}>
-            {(rows) => rows.map((row, index) => (
-              <MediaRow key={`${index}:${row.title}`} title={row.title}>
-                {row.items.map(({ ratingKey, ...item }) => (
-                  <MediaCard key={item.key} imageUrl={item.imageUrl} title={item.title} year={item.year} badge={ratingKey ? undefined : "Not in library"} onClick={() => navigate(item.href)} onPlay={ratingKey ? () => handlePlay(ratingKey) : undefined} />
-                ))}
-              </MediaRow>
+        {nextRows.map((row) => (
+          <MediaRow key={row.title} title={row.title}>
+            {row.items.map((item) => (
+              <MediaCard
+                key={item.key}
+                imageUrl={item.imageUrl}
+                title={item.title}
+                year={item.year}
+                onClick={() => navigate(item.href)}
+                onPlay={
+                  item.ratingKey ? () => handlePlay(item.ratingKey!) : undefined
+                }
+              />
             ))}
+          </MediaRow>
+        ))}
+        <Suspense fallback={<p role="status">Loading Recommendations…</p>}>
+          <Await
+            resolve={extraRows}
+            errorElement={<p role="alert">Could not load recommendations.</p>}
+          >
+            {(rows) =>
+              rows.map((row, index) => (
+                <MediaRow key={`${index}:${row.title}`} title={row.title}>
+                  {row.items.map(({ ratingKey, ...item }) => (
+                    <MediaCard
+                      key={item.key}
+                      imageUrl={item.imageUrl}
+                      title={item.title}
+                      year={item.year}
+                      badge={ratingKey ? undefined : "Not in library"}
+                      onClick={() => navigate(item.href)}
+                      onPlay={
+                        ratingKey ? () => handlePlay(ratingKey) : undefined
+                      }
+                    />
+                  ))}
+                </MediaRow>
+              ))
+            }
           </Await>
         </Suspense>
         {/* Recently Added row */}
@@ -672,13 +798,12 @@ export default function AppIndex() {
                 onClick={() => handleCardClick(item)}
                 onPlay={() => handlePlay(item.ratingKey)}
                 watchlistPending={watchlist.isPending(item.ratingKey)}
-                    onAddToWatchlist={() => watchlist.toggle(item)}
+                onAddToWatchlist={() => watchlist.toggle(item)}
                 onContextMenu={(position) => handleContextMenu(item, position)}
               />
             ))}
           </MediaRow>
         )}
-
       </Container>
 
       {/* Context Menu */}
@@ -690,5 +815,93 @@ export default function AppIndex() {
         />
       )}
     </div>
+  );
+}
+
+function WatchTogetherLiveStrip() {
+  const [rooms, setRooms] = useState<ActiveRoomSummaryClient[]>([]);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      void listActiveRooms()
+        .then((items) => {
+          if (active) setRooms(items);
+        })
+        .catch(() => {
+          /* non-fatal */
+        });
+    };
+    load();
+    const timer = setInterval(load, 15_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  if (rooms.length === 0) return null;
+
+  return (
+    <section aria-label="Watch Together Live" className="space-y-3">
+      <div className="flex items-center gap-2">
+        <span className="h-2.5 w-2.5 rounded-full bg-accent-primary" aria-hidden="true" />
+        <h2 className="text-lg font-semibold text-foreground-primary">
+          Watch Together Live
+        </h2>
+      </div>
+      <div className="flex gap-3.5 overflow-x-auto pb-2 scrollbar-hide">
+        {rooms.map((room) => (
+          <button
+            key={room.roomId}
+            type="button"
+            onClick={() => {
+              if (room.shortCode) {
+                navigate(`/join/${encodeURIComponent(room.shortCode)}`);
+              } else {
+                navigate(`/join#i=${encodeURIComponent(room.joinSecret)}`);
+              }
+            }}
+            className="flex w-72 shrink-0 items-center gap-3 rounded-xl border border-border-subtle bg-background-secondary/95 p-3 text-left transition-colors hover:border-accent-primary/70 hover:bg-background-elevated"
+          >
+            {room.posterUrl ? (
+              <img
+                src={room.posterUrl}
+                alt=""
+                className="h-16 w-11 shrink-0 rounded object-cover"
+              />
+            ) : (
+              <div className="flex h-16 w-11 shrink-0 items-center justify-center rounded bg-background-elevated text-foreground-muted">
+                <Users className="h-4 w-4" />
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                {room.invited && (
+                  <span className="rounded bg-accent-primary/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-accent-primary">
+                    Invited
+                  </span>
+                )}
+                <span className="truncate text-xs text-foreground-muted">
+                  Hosted by {room.hostName}
+                </span>
+              </div>
+              <p className="truncate text-sm font-semibold text-foreground-primary">
+                {room.title}
+              </p>
+              <div className="mt-1 flex items-center gap-2 text-xs text-foreground-muted">
+                <span>{room.memberCount} watching</span>
+                {room.shortCode && (
+                  <span className="font-mono text-accent-primary">
+                    {room.shortCode.slice(0, 3)}-{room.shortCode.slice(3)}
+                  </span>
+                )}
+              </div>
+            </div>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }

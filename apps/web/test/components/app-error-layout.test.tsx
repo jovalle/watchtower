@@ -13,13 +13,13 @@ it("retains the validated app header when a child route fails", async () => {
   ], {initialEntries:["/app/broken"]});
   render(<RouterProvider router={router}/>);
   expect(await screen.findByRole("heading",{name:"Page Not Found"})).toBeVisible();
-  expect(screen.getByRole("link",{name:"Watchtower Home"})).toBeVisible();
+  expect(screen.getByRole("link",{name:"Watchtower* Home"})).toBeVisible();
 });
 it("does not render authenticated navigation after a failed parent loader", async () => {
   const router = createMemoryRouter([{id:"routes/app",path:"/app",element:<AppLayout/>,errorElement:<ErrorBoundary/>,loader:()=>{throw new Error("unavailable");}}],{initialEntries:["/app"]});
   render(<RouterProvider router={router}/>);
   expect(await screen.findByRole("heading",{name:"Something Went Wrong"})).toBeVisible();
-  expect(screen.queryByRole("link",{name:"Watchtower Home"})).toBeNull();
+  expect(screen.queryByRole("link",{name:/Watchtower\*? Home/})).toBeNull();
 });
 it("removes covered browse controls from fullscreen playback", async () => {
   const router = createMemoryRouter([{id:"routes/app",path:"/app",element:<AppLayout/>,loader:()=>({user:{id:1,username:"Tester"},discoveryDisabled:false}),children:[{
@@ -27,7 +27,7 @@ it("removes covered browse controls from fullscreen playback", async () => {
   }]}],{initialEntries:["/app/watch/42"]});
   render(<RouterProvider router={router}/>);
   expect(await screen.findByRole("button",{name:"Player Back"})).toBeVisible();
-  expect(screen.queryByRole("link",{name:"Watchtower Home"})).toBeNull();
+  expect(screen.queryByRole("link",{name:/Watchtower\*? Home/})).toBeNull();
   expect(screen.queryByRole("button",{name:"Open Menu"})).toBeNull();
 });
 

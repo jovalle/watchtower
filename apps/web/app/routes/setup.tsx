@@ -335,9 +335,11 @@ export default function Setup() {
                     <span className="min-w-0 flex-1 break-all font-mono text-foreground-primary">
                       {c.uri}
                     </span>
-                    <span className="w-full break-words text-foreground-secondary sm:w-auto sm:max-w-[50%]">
-                      {c.relay ? "relay" : c.local ? "local" : "remote"} ·{" "}
-                      {c.ok ? `${c.latencyMs} ms` : c.error}
+                    <span className="flex w-full items-center gap-2 break-words text-foreground-secondary sm:w-auto sm:max-w-[50%]">
+                      <span className="rounded bg-white/10 px-1.5 py-0.5 text-xs capitalize">
+                        {c.relay ? "relay" : c.local ? "local" : "remote"}
+                      </span>
+                      <span>{c.ok ? `${c.latencyMs} ms` : c.error}</span>
                     </span>
                   </label>
                 ))}

@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.github.jovalle.watchtower.tv",
+      "sha256_cert_fingerprints": [
+        "23:FB:C6:0D:E5:5D:D8:AC:FE:84:23:A2:C1:63:28:2E:F8:0F:7F:CD:51:EB:D0:2A:11:C5:2F:AC:75:08:2C:4D"
+      ]
+    }
+  }
+]

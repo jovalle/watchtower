@@ -30,6 +30,7 @@ import {
 } from "~/lib/auth/plex.server";
 import { getServerConfig } from "~/lib/config/server-config.server";
 import { getUserSettings } from "~/lib/settings/storage.server";
+import { applyUserProfile } from "~/lib/auth/user.server";
 import { useRouteFocus } from "~/hooks/useRouteFocus";
 import { useRemoteNavigation } from "~/hooks/useRemoteNavigation";
 import { saveClientPlaybackCaps } from "~/lib/playback-caps";
@@ -87,7 +88,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
     });
   }
 
-  return json({ user, discoveryDisabled: (await getUserSettings(user.id))?.preferences.discoveryDisabled ?? false });
+  const settings = await getUserSettings(user.id);
+  return json({
+    user: applyUserProfile(user, settings?.profile),
+    discoveryDisabled: settings?.preferences.discoveryDisabled ?? false,
+  });
 }
 
 export default function AppLayout() {

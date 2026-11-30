@@ -56,7 +56,7 @@ function getDisplayTitle(session: PlexActiveSession): { primary: string; seconda
     const seasonEpisode = `S${String(session.parentIndex || 1).padStart(2, "0")}E${String(session.index || 1).padStart(2, "0")}`;
     return {
       primary: session.grandparentTitle || session.title,
-      secondary: `${seasonEpisode} · ${session.title}`,
+      secondary: `${seasonEpisode} ${session.title}`,
     };
   }
   return { primary: session.title };
@@ -164,7 +164,7 @@ function getHistoryDisplayTitle(item: PlexMediaItem): { primary: string; seconda
     const seasonEpisode = `S${String(item.parentIndex || 1).padStart(2, "0")}E${String(item.index || 1).padStart(2, "0")}`;
     return {
       primary: item.grandparentTitle || item.title,
-      secondary: `${seasonEpisode} · ${item.title}`,
+      secondary: `${seasonEpisode} ${item.title}`,
     };
   }
   return { primary: item.title };
@@ -307,8 +307,9 @@ function SessionCard({ session }: { session: PlexActiveSession }) {
                 className="h-4 w-4 rounded-full"
               />
             )}
-            <span className="truncate text-xs text-foreground-secondary">
-              {session.User?.title || "Unknown"} · {session.Player?.product || session.Player?.platform || "Unknown"}
+            <span className="flex min-w-0 items-center gap-2 truncate text-xs text-foreground-secondary">
+              <span className="truncate font-medium text-foreground-primary">{session.User?.title || "Unknown"}</span>
+              <span className="truncate text-foreground-muted">{session.Player?.product || session.Player?.platform || "Unknown"}</span>
             </span>
           </div>
 

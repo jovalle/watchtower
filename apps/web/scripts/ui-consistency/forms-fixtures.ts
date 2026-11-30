@@ -1,7 +1,7 @@
 const long = "AnExtraordinarilyLongUnbrokenMediaOrDeviceTitle".repeat(5);
 const date = "2026-11-03T12:00:00Z";
 const prefs = { autoSkipIntro: false, autoPlayNextEpisode: true, showContinueWatching: true, showRecentlyAdded: true, showTrending: true, showCollections: true, discoveryDisabled: false };
-const settings = { settings: { version: 1, traktUsername: null, imdbWatchlistIds: [], preferences: prefs, updatedAt: 0 }, validationCache: { trakt: null, imdb: [] }, isOwner: false, plexServer: null, integrations: null, trakt: { available: false, connected: false, username: null, scrobble: false } };
+const settings = { settings: { version: 1, traktUsername: null, imdbWatchlistIds: [], preferences: prefs, profile: { nickname: null, avatarId: null }, updatedAt: 0 }, plexProfile: { displayName: "Fixture User", thumb: "" }, validationCache: { trakt: null, imdb: [] }, isOwner: false, plexServer: null, integrations: null, trakt: { available: false, connected: false, username: null, scrobble: false } };
 const parentData = { "routes/app": { user: { id: 1, username: "fixture", title: long, email: `${long}@example.invalid`, thumb: "" }, discoveryDisabled: false } };
 const media = { id: 11, tmdbId: 12, mediaType: "movie", status: 5 };
 const request = { id: 1, status: 1, title: long, posterUrl: "/__audit/poster.svg", createdAt: date, is4k: false, media, requestedBy: { id: 1 } };
@@ -12,7 +12,8 @@ const issues = { ...requests, q: "", selected: null, matches: [] };
 const devices = [{ deviceSessionId: "fixture-device", name: long, model: long, createdAtMs: Date.parse(date), lastSeenAtMs: Date.parse(date), expiresAtMs: Date.parse(date) + 86400000 }];
 const link = { code: "ABCD-EFGH", csrf: "fixture-csrf", devices: [] };
 const authorization = { code: "ABCD-EFGH", deviceName: long, platform: "android-tv", model: long, appVersion: "1.8.1", ageSeconds: 20, origin: `https://${long}.example.invalid` };
-const notification = { id: "notice", title: long, state: "Available", href: "/app/requests", createdAt: Date.parse(date), read: false };
+const inbox = { asOf: Date.parse(date) + 3600_000, error: null, limited: false };
+const notification = { id: "notice", title: long, state: "Available", href: "/app/requests", posterUrl: "/__audit/poster.svg", createdAt: Date.parse(date), read: false };
 
 export const cases = [
   { id: "settings-member", path: "/app/settings", routeId: "routes/app.settings", data: settings },
@@ -23,9 +24,9 @@ export const cases = [
   { id: "link-error", path: "/app/link", routeId: "routes/app.link", data: link, actionData: { ok: false, message: "That code is invalid or has expired.", authorization: null } },
   { id: "link-authorization", path: "/app/link", routeId: "routes/app.link", data: { ...link, devices }, actionData: { ok: true, message: null, authorization } },
   { id: "link-pending", path: "/app/link", routeId: "routes/app.link", data: link, actionData: { ok: true, message: "TV linked. You can return to the device.", authorization: null }, delayMs: 1800 },
-  { id: "notifications-empty", path: "/app/notifications", routeId: "routes/app.notifications", data: { notifications: [], error: null, limited: false } },
-  { id: "notifications-long", path: "/app/notifications", routeId: "routes/app.notifications", data: { notifications: [notification, { ...notification, id: "read", title: "Normal Movie Title", read: true }], error: null, limited: true }, actionData: { unread: 0 }, delayMs: 1200 },
-  { id: "notifications-error", path: "/app/notifications", routeId: "routes/app.notifications", data: { notifications: [], error: "Couldn't refresh requests. Check Seerr and your account access. Your saved notifications are still available.", limited: false } },
+  { id: "notifications-empty", path: "/app/notifications", routeId: "routes/app.notifications", data: { ...inbox, notifications: [] } },
+  { id: "notifications-long", path: "/app/notifications", routeId: "routes/app.notifications", data: { ...inbox, notifications: [notification, { ...notification, id: "read", title: "Normal Movie Title", posterUrl: null, createdAt: notification.createdAt - 2 * 86_400_000, read: true }], limited: true }, actionData: { unread: 0 }, delayMs: 1200 },
+  { id: "notifications-error", path: "/app/notifications", routeId: "routes/app.notifications", data: { ...inbox, notifications: [], error: "Couldn't refresh requests. Check Seerr and your account access. Your saved notifications are still available." } },
   { id: "requests-empty", path: "/app/requests", routeId: "routes/app.requests", data: requests },
   { id: "requests-error", path: "/app/requests", routeId: "routes/app.requests", data: { ...requests, error: "Requests are not configured. Ask your server administrator to configure Seerr." } },
   { id: "requests-statuses", path: "/app/requests", routeId: "routes/app.requests", data: { ...requests, pages: 3, items: [{ ...request, media: { ...media, status: 2 } }, { ...request, id: 2, status: 2, media: { ...media, status: 3 } }, { ...request, id: 3, status: 2, media }, { ...request, id: 4, status: 4, title: "A Failed Request" }, { ...request, id: 5, status: 3, title: "A Declined Request" }, { ...request, id: 6, media: { ...media, mediaType: "tv", status: 4 }, seasons: [{ seasonNumber: 1 }, { seasonNumber: 2 }] }] }, actionData: { error: "Could not cancel this request. Try again." }, delayMs: 1200 },

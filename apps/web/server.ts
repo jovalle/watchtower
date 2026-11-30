@@ -90,7 +90,10 @@ async function start() {
   // Request logging
   app.use(requestLogger);
 
-  // Silently reject Chrome DevTools well-known probes
+  app.get("/.well-known/assetlinks.json", (_req, res) => {
+    res.sendFile("assetlinks.json", { root: "public/.well-known", maxAge: "1h" });
+  });
+  // Silently reject unhandled well-known probes, including Chrome DevTools.
   app.use("/.well-known", (_req, res) => res.status(404).end());
 
   // Serve static files from public directory

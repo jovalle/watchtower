@@ -69,6 +69,7 @@ export function MobileMenu({
             { label: "Notifications", to: "/app/notifications" },
             { label: "Requests", to: "/app/requests" },
             { label: "Issues", to: "/app/issues" },
+            { label: "Watch Together History", to: "/app/rooms/history" },
             { label: "Settings", to: "/app/settings" },
           ].map((item) => (
             <NavLink
@@ -100,8 +101,8 @@ export function MobileMenu({
             {user.thumb ? (
               <img
                 src={user.thumb}
-                alt={user.username}
-                className="h-10 w-10 shrink-0 rounded-full"
+                alt={user.title || user.username}
+                className="h-10 w-10 shrink-0 rounded-full object-cover"
               />
             ) : (
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-background-elevated">

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Download, X } from "lucide-react";
 import { Button } from "~/components/ui/Button";
+import { useBrand } from "~/lib/brand";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -8,6 +9,7 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 export function InstallPrompt() {
+  const brand = useBrand();
   const [mounted, setMounted] = useState(false);
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
@@ -55,7 +57,7 @@ export function InstallPrompt() {
       <div className="flex min-w-0 flex-auto items-center gap-3">
         <Download aria-hidden="true" className="h-5 w-5 shrink-0 text-accent-primary" />
         <span className="text-sm text-foreground-primary">
-          Install Watchtower for quick access
+          Install {brand.name} for quick access
         </span>
       </div>
       <div className="ml-auto flex items-center gap-2">

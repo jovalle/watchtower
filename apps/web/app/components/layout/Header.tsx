@@ -11,6 +11,7 @@ import { Bell, Menu, Search } from "lucide-react";
 import { UserMenu } from "~/components/UserMenu";
 import { StreamingDashboard } from "~/components/StreamingDashboard";
 import { Logo } from "~/components/ui";
+import { useBrand } from "~/lib/brand";
 import { Container } from "./Container";
 import { MobileMenu } from "./MobileMenu";
 import type { PlexUser } from "~/lib/auth/plex.server";
@@ -54,6 +55,8 @@ function NavLinkItem({ item }: { item: NavItem }) {
 }
 
 export function Header({ user, discoveryDisabled = false }: HeaderProps) {
+  const brand = useBrand();
+  const { pathname } = useLocation();
   const items = discoveryDisabled ? navItems.filter((item) => item.to !== "/app/discover") : navItems;
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -64,15 +67,16 @@ export function Header({ user, discoveryDisabled = false }: HeaderProps) {
     if (open) setIsMobileMenuOpen(false);
     else if (!window.matchMedia("(min-width: 768px)").matches) menuButton.current?.focus();
   }, []);
+  const closeOverlays = useCallback(() => {
+    setIsMobileMenuOpen(false);
+    setActivityOpen(false);
+  }, []);
+  useEffect(() => { closeOverlays(); }, [pathname, closeOverlays]);
   useEffect(() => {
     const breakpoint = window.matchMedia("(min-width: 768px)");
-    const closeOverlays = () => {
-      setIsMobileMenuOpen(false);
-      setActivityOpen(false);
-    };
     breakpoint.addEventListener("change", closeOverlays);
     return () => breakpoint.removeEventListener("change", closeOverlays);
-  }, []);
+  }, [closeOverlays]);
   const inbox = useFetcher<{ unread: number }>();
   const loadInbox = inbox.load;
   useEffect(() => {
@@ -117,17 +121,18 @@ export function Header({ user, discoveryDisabled = false }: HeaderProps) {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        closeOverlays();
         navigate("/app/search");
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [navigate]);
+  }, [navigate, closeOverlays]);
 
   return (
     <>
       <header
-        className={`fixed left-0 right-0 top-0 z-50 h-[var(--app-header-offset)] pt-safe transition-colors duration-300 ${
+        className={`fixed left-0 right-[var(--page-scrollbar-gap,0px)] top-0 z-50 h-[var(--app-header-offset)] pt-safe transition-colors duration-300 ${
           isScrolled
             ? "bg-background-primary/95 backdrop-blur-sm"
             : "bg-gradient-to-b from-black/80 to-transparent"
@@ -138,7 +143,7 @@ export function Header({ user, discoveryDisabled = false }: HeaderProps) {
             {/* Left section: Logo + Navigation */}
             <div className="flex shrink-0 items-center gap-8">
               {/* Logo */}
-              <Link to="/app" aria-label="Watchtower Home" className="flex h-11 shrink-0 items-center">
+              <Link to="/app" aria-label={`${brand.name} Home`} className="flex h-11 shrink-0 items-center">
                 <Logo />
               </Link>
 

@@ -80,7 +80,8 @@ it("shows Seerr status 2 as resolved and submits a reopen action", async () => {
     { initialEntries: ["/app/issues/4"] }
   );
   render(<RouterProvider router={router} />);
-  expect(await screen.findByText("Issue #4 · Resolved")).toBeInTheDocument();
+  expect(await screen.findByText("Issue #4")).toBeInTheDocument();
+  expect(screen.getByText("Resolved")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Reopen Issue" }));
   await waitFor(() => expect(intent).toBe("open"));
 });

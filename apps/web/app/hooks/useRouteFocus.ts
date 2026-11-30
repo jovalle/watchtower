@@ -40,9 +40,10 @@ export function useRouteFocus(main: RefObject<HTMLElement | null>) {
     let deadline: ReturnType<typeof setTimeout> | undefined;
     const stop = () => { observer?.disconnect(); clearTimeout(deadline); };
     if (!existingFocus && !restore()) {
-      const heading = root.querySelector<HTMLElement>("h1") ?? root;
-      heading.tabIndex = -1;
-      heading.focus({ preventScroll: true });
+      const preferred = root.querySelector<HTMLElement>("[data-route-focus]");
+      const fallback = preferred ?? root.querySelector<HTMLElement>("h1") ?? root;
+      if (!preferred) fallback.tabIndex = -1;
+      fallback.focus({ preventScroll: true });
       if (target) {
         observer = new MutationObserver(() => { if (restore()) stop(); });
         observer.observe(root, { childList: true, subtree: true });

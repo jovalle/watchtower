@@ -13,6 +13,7 @@ type TypographyElement = "h1" | "h2" | "h3" | "h4" | "p" | "span";
 interface TypographyProps {
   variant: TypographyVariant;
   as?: TypographyElement;
+  id?: string;
   className?: string;
   children: ReactNode;
 }
@@ -44,6 +45,7 @@ const defaultElements: Record<TypographyVariant, TypographyElement> = {
 export function Typography({
   variant,
   as,
+  id,
   className = "",
   children,
 }: TypographyProps) {
@@ -51,7 +53,7 @@ export function Typography({
   const baseStyles = variantStyles[variant];
 
   return (
-    <Component className={`${baseStyles}${className ? ` ${className}` : ""}`}>
+    <Component id={id} className={`${baseStyles}${className ? ` ${className}` : ""}`}>
       {children}
     </Component>
   );

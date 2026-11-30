@@ -21,6 +21,7 @@ import { usePageScrollLock } from "~/hooks/usePageScrollLock";
 import { Logo, buttonStyles } from "~/components/ui";
 import { getPlexToken, getSession } from "~/lib/auth/session.server";
 import { getPlexUser, type PlexUser } from "~/lib/auth/plex.server";
+import { resolveUserWithProfile } from "~/lib/auth/user.server";
 
 export const meta: MetaFunction = () => {
   return [
@@ -44,7 +45,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
   const token = await getPlexToken(request);
   if (token) {
-    user = await getPlexUser(token);
+    const rawUser = await getPlexUser(token);
+    user = rawUser ? await resolveUserWithProfile(rawUser) : null;
     const session = await getSession(request);
     isOwner = session.get("isOwner") === true;
   }
@@ -147,20 +149,20 @@ export default function VoteLayout() {
   }, [newName, createFetcher]);
 
   return (
-    <div className="min-h-screen bg-background-primary overflow-x-hidden">
+    <div className="min-h-screen bg-background-primary">
       {/* Minimal header */}
       <header className="sticky top-0 z-40 pt-safe shadow-[inset_0_-1px_var(--color-border-subtle)] bg-background-primary/80 backdrop-blur-xl">
         <Container size="wide" className="flex h-[var(--app-header-height)] items-center justify-between">
           <div className="flex items-center shrink-0">
             <Link to="/private" className="flex min-h-11 items-center">
-              <Logo />
+              <Logo className="h-5 sm:h-7" />
             </Link>
           </div>
 
           {/* Centered title */}
           <Link
             to="/private"
-            className="flex-1 text-center text-sm sm:text-xl font-black text-amber-50 tracking-widest hover:text-amber-300 transition-colors truncate mx-2"
+            className="mx-2 min-w-0 flex-1 text-center text-sm font-black leading-tight tracking-wide text-amber-50 transition-colors hover:text-amber-300 sm:text-xl sm:tracking-widest"
             style={{ fontFamily: "'Playfair Display', serif" }}
           >
             Private Cinema
@@ -338,14 +340,14 @@ function AuthUserMenu({ user }: { user: PlexUser }) {
         className={buttonStyles({ variant: "ghost", size: "sm", className: "gap-2 px-2" })}
       >
         {user.thumb ? (
-          <img src={user.thumb} alt="" className="h-7 w-7 rounded-full" />
+          <img src={user.thumb} alt="" className="h-7 w-7 rounded-full object-cover" />
         ) : (
           <div className="flex h-7 w-7 items-center justify-center rounded-full bg-accent-primary text-xs font-bold text-accent-foreground">
-            {user.username.charAt(0).toUpperCase()}
+            {(user.title || user.username).charAt(0).toUpperCase()}
           </div>
         )}
         <span className="hidden max-w-28 truncate sm:inline text-sm font-medium text-foreground-secondary">
-          {user.username}
+          {user.title || user.username}
         </span>
         <svg
           className="h-3.5 w-3.5 text-foreground-muted hidden sm:block"

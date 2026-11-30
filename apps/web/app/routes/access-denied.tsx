@@ -72,7 +72,7 @@ export default function AccessDenied() {
               <HelpCircle className="mt-0.5 h-5 w-5 flex-shrink-0 text-foreground-muted" />
               <div className="text-sm text-foreground-secondary">
                 <p className="mb-2">
-                  <strong className="text-foreground-primary">Why am I seeing this?</strong>
+                  <strong className="text-foreground-primary">Why Am I Seeing This?</strong>
                 </p>
                 <p>
                   Watchtower is a private streaming service. To access the content,

@@ -38,11 +38,11 @@ export function MediaRow<T>(props: MediaRowProps<T>) {
     <div className="mb-2 flex items-center justify-between gap-4">
       <div id={id} className="min-w-0"><Typography variant="title">{props.title}</Typography></div>
       <div className="flex shrink-0 gap-2">
-        <button disabled={!edges.left} onClick={() => scroll(-1)} aria-label={`Scroll ${props.title} left`} className="flex h-11 w-11 items-center justify-center rounded-full bg-background-elevated disabled:opacity-40"><ChevronLeft className="h-5 w-5" /></button>
-        <button disabled={!edges.right} onClick={() => scroll(1)} aria-label={`Scroll ${props.title} right`} className="flex h-11 w-11 items-center justify-center rounded-full bg-background-elevated disabled:opacity-40"><ChevronRight className="h-5 w-5" /></button>
+        <button disabled={!edges.left} onClick={() => scroll(-1)} aria-label={`Scroll ${props.title} Left`} className="flex h-11 w-11 items-center justify-center rounded-full bg-background-elevated disabled:opacity-40"><ChevronLeft className="h-5 w-5" /></button>
+        <button disabled={!edges.right} onClick={() => scroll(1)} aria-label={`Scroll ${props.title} Right`} className="flex h-11 w-11 items-center justify-center rounded-full bg-background-elevated disabled:opacity-40"><ChevronRight className="h-5 w-5" /></button>
       </div>
     </div>
-    <div ref={row} className="-mx-4 flex snap-x gap-4 overflow-x-auto px-4 py-5 scrollbar-hide sm:-mx-5 sm:px-5 md:gap-6">
+    <div ref={row} className="-mx-4 flex snap-x scroll-px-4 gap-4 overflow-x-auto px-4 py-5 scrollbar-hide sm:-mx-5 sm:scroll-px-5 sm:px-5 md:gap-6">
       {props.items ? props.items.map((item, index) => <div className="shrink-0 snap-start" key={props.getKey(item)}>{props.renderItem(item, index)}</div>) : props.children}
     </div>
   </section>;

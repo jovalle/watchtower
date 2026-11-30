@@ -130,7 +130,7 @@ export function RequestModal({ item, onClose }: RequestModalProps) {
           </p>
           {requests.map((request) => <p className="mt-2 text-sm" key={request.id}>Your {request.is4k ? "4K " : ""}request: {request.state}</p>)}
           {status4k && <p className="text-sm text-foreground-secondary">4K: {STATUS_LABEL[status4k]}</p>}
-          {seasons.length > 0 && <ul className="mt-3 max-h-40 overflow-y-auto text-sm">{seasons.map((season) => <li key={season.number}>Season {season.number}: {STATUS_LABEL[season.status]}{season.status4k !== "unknown" ? ` · 4K: ${STATUS_LABEL[season.status4k]}` : ""}</li>)}</ul>}
+          {seasons.length > 0 && <ul className="mt-3 max-h-40 overflow-y-auto text-sm">{seasons.map((season) => <li key={season.number}>Season {season.number}: {STATUS_LABEL[season.status]}{season.status4k !== "unknown" ? ` (4K: ${STATUS_LABEL[season.status4k]})` : ""}</li>)}</ul>}
           {status === "partially_available" && item.type === "show" && <p className="mt-3 text-sm">Some episodes are available. Seerr checks which remaining seasons can be requested.</p>}
           {error && <p role="alert" className="mt-1 text-sm text-red-400">{error}</p>}
           <div role="group" aria-label="Request Actions" className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">

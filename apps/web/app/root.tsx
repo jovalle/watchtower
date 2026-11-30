@@ -6,6 +6,7 @@ import {
   Scripts,
   ScrollRestoration,
   useRouteError,
+  useRouteLoaderData,
 } from "@remix-run/react";
 import type { LinksFunction, MetaFunction } from "@remix-run/node";
 import { json } from "@remix-run/node";
@@ -14,11 +15,20 @@ import "./tailwind.css";
 import { Shell } from "~/components/layout";
 import { buttonStyles } from "~/components/ui/Button";
 import { InstallPrompt } from "~/components/pwa";
+import { BrandProvider, getBrandConfig } from "~/lib/brand";
 import { runStartupChecks } from "~/lib/startup.server";
 
-export const meta: MetaFunction = () => {
+function isOfficialReleaseBuild(): boolean {
+  return (
+    process.env.NODE_ENV === "production" &&
+    process.env.WATCHTOWER_RELEASE_CHANNEL === "official"
+  );
+}
+
+export const meta: MetaFunction<typeof loader> = ({ data }) => {
+  const brand = getBrandConfig(Boolean(data?.isOfficialRelease));
   return [
-    { title: "Watchtower" },
+    { title: brand.name },
     { name: "description", content: "Your personal streaming experience" },
   ];
 };
@@ -26,24 +36,10 @@ export const meta: MetaFunction = () => {
 export async function loader() {
   // Run startup checks on first request
   await runStartupChecks();
-  return json({});
+  return json({ isOfficialRelease: isOfficialReleaseBuild() });
 }
 
 export const links: LinksFunction = () => [
-  { rel: "icon", type: "image/x-icon", href: "/favicon.ico" },
-  {
-    rel: "icon",
-    type: "image/png",
-    sizes: "32x32",
-    href: "/favicon-32x32.png",
-  },
-  {
-    rel: "icon",
-    type: "image/png",
-    sizes: "16x16",
-    href: "/favicon-16x16.png",
-  },
-  { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png" },
   { rel: "manifest", href: "/manifest.json" },
   { rel: "preconnect", href: "https://fonts.googleapis.com" },
   {
@@ -58,6 +54,9 @@ export const links: LinksFunction = () => [
 ];
 
 export function Layout({ children }: { children: React.ReactNode }) {
+  const rootData = useRouteLoaderData<typeof loader>("root");
+  const brand = getBrandConfig(Boolean(rootData?.isOfficialRelease));
+
   return (
     <html lang="en" className="dark bg-background-primary">
       <head>
@@ -67,13 +66,28 @@ export function Layout({ children }: { children: React.ReactNode }) {
           content="width=device-width, initial-scale=1, viewport-fit=cover"
         />
         <Meta />
+        {brand.isOfficialRelease ? (
+          <>
+            <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+            <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+            <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+            <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+          </>
+        ) : (
+          <>
+            <link rel="icon" type="image/png" sizes="32x32" href="/favicon-starred-32.png" />
+            <link rel="apple-touch-icon" sizes="192x192" href="/icon-starred-192.png" />
+          </>
+        )}
         <Links />
       </head>
       <body className="antialiased bg-background-primary text-foreground-primary">
-        {children}
-        <ScrollRestoration />
-        <Scripts />
-        <InstallPrompt />
+        <BrandProvider value={brand}>
+          {children}
+          <InstallPrompt />
+          <ScrollRestoration />
+          <Scripts />
+        </BrandProvider>
       </body>
     </html>
   );

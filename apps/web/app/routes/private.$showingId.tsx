@@ -22,6 +22,7 @@ import {
 import { useState, useCallback, useEffect, useRef } from "react";
 import { getPlexToken, getSession } from "~/lib/auth/session.server";
 import { getPlexUser, type PlexUser } from "~/lib/auth/plex.server";
+import { resolveUserWithProfile } from "~/lib/auth/user.server";
 import { getShowing, getUserPickCount } from "~/lib/vote/storage.server";
 import { calculateBordaScores } from "~/lib/vote/tally";
 import { MAX_PICKS_PER_USER ,
@@ -36,6 +37,7 @@ import { MovieSelector } from "~/components/vote/MovieSelector";
 import { RankedChoiceVoter } from "~/components/vote/RankedChoiceVoter";
 import { GuestIdentity } from "~/components/vote/GuestIdentity";
 import type { VoteContext } from "~/routes/private";
+import { createRoomForRatingKey } from "~/lib/rooms/client";
 
 export const meta: MetaFunction<typeof loader> = ({ data }) => {
   const showingName = data?.showing?.name?.trim();
@@ -65,7 +67,8 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
 
   const token = await getPlexToken(request);
   if (token) {
-    user = await getPlexUser(token);
+    const rawUser = await getPlexUser(token);
+    user = rawUser ? await resolveUserWithProfile(rawUser) : null;
     const session = await getSession(request);
     isOwner = session.get("isOwner") === true;
   }
@@ -85,7 +88,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   if (user) {
     currentUserPicks = getUserPickCount(showing, {
       plexUserId: user.id,
-      name: user.username,
+      name: user.nickname || user.username,
     });
   }
 
@@ -110,11 +113,28 @@ export default function ShowingDetail() {
   const [copied, setCopied] = useState(false);
   const [isEditingName, setIsEditingName] = useState(false);
   const [editedName, setEditedName] = useState(showing.name);
+  const [startingRoomKey, setStartingRoomKey] = useState<string | null>(null);
+
+  const handleStartWatchTogether = useCallback(
+    async (ratingKey: string) => {
+      if (!user || startingRoomKey) return;
+      setStartingRoomKey(ratingKey);
+      try {
+        const envelope = await createRoomForRatingKey(ratingKey, {
+          privateShowingId: showing.id,
+        });
+        navigate(`/app/rooms/${encodeURIComponent(envelope.snapshot.roomId)}`);
+      } finally {
+        setStartingRoomKey(null);
+      }
+    },
+    [navigate, showing.id, startingRoomKey, user]
+  );
 
   // Determine if user has already voted to show results tab first
   const hasExistingVote = (() => {
     const voter = user
-      ? { plexUserId: user.id, name: user.username }
+      ? { plexUserId: user.id, name: user.nickname || user.username }
       : guestName
       ? { name: guestName }
       : null;
@@ -219,7 +239,7 @@ export default function ShowingDetail() {
 
   // Get current user's existing vote
   const currentVoter: VoterIdentity | null = user
-    ? { plexUserId: user.id, name: user.username }
+    ? { plexUserId: user.id, name: user.nickname || user.username }
     : guestName
     ? { name: guestName }
     : null;
@@ -533,9 +553,10 @@ export default function ShowingDetail() {
                 movie={movie}
                 rank={scoreMap.get(movie.ratingKey)?.rank}
                 canManage={canManage}
-                pending={movieFetcher.state !== "idle"}
+                pending={movieFetcher.state !== "idle" || startingRoomKey === movie.ratingKey}
                 onToggleWatched={handleToggleWatched}
                 onRemove={handleRemoveMovie}
+                onWatchTogether={user ? handleStartWatchTogether : undefined}
               />
             ))}
           </div>
@@ -786,8 +807,7 @@ export default function ShowingDetail() {
                                             {seg.voterName}
                                           </span>
                                           <span className="text-foreground-muted">
-                                            ranked #{seg.rank} · {seg.points}{" "}
-                                            pts
+                                            ranked #{seg.rank} ({seg.points} pts)
                                           </span>
                                         </div>
                                       ))}
@@ -795,7 +815,7 @@ export default function ShowingDetail() {
                                   </div>
                                 )}
                               </div>
-                              {sorted.length > 0 && <details className="mt-1 text-xs text-foreground-secondary"><summary className="min-h-11 cursor-pointer py-3">Score Breakdown</summary><ul>{sorted.map((seg) => <li key={seg.voterKey}>{seg.voterName}: ranked #{seg.rank} · {seg.points} pts</li>)}</ul></details>}
+                              {sorted.length > 0 && <details className="mt-1 text-xs text-foreground-secondary"><summary className="min-h-11 cursor-pointer py-3">Score Breakdown</summary><ul>{sorted.map((seg) => <li key={seg.voterKey}>{seg.voterName}: ranked #{seg.rank} ({seg.points} pts)</li>)}</ul></details>}
                             </div>
                           </div>
                         );
@@ -972,6 +992,7 @@ function MovieCard({
   pending,
   onToggleWatched,
   onRemove,
+  onWatchTogether,
 }: {
   movie: Showing["movies"][0];
   rank?: number;
@@ -979,6 +1000,7 @@ function MovieCard({
   pending: boolean;
   onToggleWatched: (ratingKey: string) => void;
   onRemove: (ratingKey: string) => void;
+  onWatchTogether?: (ratingKey: string) => void;
 }) {
   return (
     <div className="group relative">
@@ -1020,8 +1042,28 @@ function MovieCard({
         )}
 
         {/* Hover actions — icon-only, confined to poster */}
-        {canManage && (
+        {(canManage || onWatchTogether) && (
           <div className="absolute inset-0 bg-black/50 opacity-100 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex flex-wrap items-center justify-center gap-1">
+            {onWatchTogether && (
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => onWatchTogether(movie.ratingKey)}
+                className="flex h-11 w-11 items-center justify-center rounded-full bg-amber-400/90 text-black transition-colors hover:bg-amber-300 disabled:opacity-50"
+                title="Watch Together"
+                aria-label="Watch Together"
+              >
+                <svg
+                  className="h-4 w-4"
+                  fill="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path d="M8 5v14l11-7z" />
+                </svg>
+              </button>
+            )}
+            {canManage && (
+              <>
             <button
               disabled={pending}
               onClick={() => onToggleWatched(movie.ratingKey)}
@@ -1082,6 +1124,8 @@ function MovieCard({
                 />
               </svg>
             </button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -1090,9 +1134,9 @@ function MovieCard({
           <p className="text-xs font-medium text-foreground-primary truncate">
             {movie.title}
           </p>
-          <p className="text-xs text-foreground-muted">
-            {movie.year && `${movie.year} · `}
-            {movie.addedBy.name}
+          <p className="flex items-center gap-2 text-xs text-foreground-muted">
+            {movie.year && <span>{movie.year}</span>}
+            <span>{movie.addedBy.name}</span>
           </p>
         </div>
         {rank != null && !movie.watched && (

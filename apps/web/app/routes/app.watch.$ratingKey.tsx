@@ -31,6 +31,9 @@ import {
   getUserSettings,
   DEFAULT_PREFERENCES,
 } from "~/lib/settings/storage.server";
+import { getMemberPlaybackContext } from "~/lib/rooms/coordinator.server";
+import { getWebDevice, resolveRoomPrincipal } from "~/lib/rooms/principal.server";
+import { isUuid } from "~/lib/rooms/protocol";
 
 interface AudioTrack {
   id: number;
@@ -87,7 +90,10 @@ interface LoaderData {
   };
   audioTracks: AudioTrack[];
   subtitleTracks: SubtitleTrack[];
+  mediaId?: string;
   partId?: number;
+  roomId?: string | null;
+  roomAutoplay?: boolean;
   burnedSubtitleId: number | null;
   episodes?: EpisodeInfo[];
   markers: PlaybackMarker[];
@@ -135,8 +141,39 @@ function isMobileDevice(userAgent: string): boolean {
 export async function loader({ request, params }: LoaderFunctionArgs) {
   const token = await requireServerToken(request);
   const url = new URL(request.url);
-  if (url.searchParams.has("room") || url.searchParams.has("together")) {
-    throw new Response("Watch Together is unavailable on this server.", { status: 404 });
+  if (url.searchParams.has("together")) {
+    throw new Response("Watch Together is unavailable on this link.", { status: 404 });
+  }
+  const requestedRoomId = url.searchParams.get("room");
+  const roomAutoplay = url.searchParams.get("autoplay") === "1";
+  let activeRoomId: string | null = null;
+  let roomStartMs: number | null = null;
+  let roomHoldingPosition = false;
+  let roomDeviceScope = "";
+  let roomSetCookie: string | null = null;
+  if (requestedRoomId !== null) {
+    if (!isUuid(requestedRoomId)) {
+      throw new Response("This Watch Together room is unavailable or has ended.", { status: 404 });
+    }
+    const auth = await resolveRoomPrincipal(request);
+    if (!auth.ok) {
+      throw new Response("This Watch Together room is unavailable or has ended.", { status: 404 });
+    }
+    const ctx = getMemberPlaybackContext(requestedRoomId, auth.principal);
+    if (!ctx) {
+      throw new Response("This Watch Together room is unavailable or has ended.", { status: 404 });
+    }
+    activeRoomId = ctx.roomId;
+    roomStartMs = ctx.targetPositionMs;
+    roomHoldingPosition = ctx.holdingPosition === true;
+    roomDeviceScope = auth.principal.deviceSessionId;
+    roomSetCookie = auth.setCookie;
+  } else {
+    // Always scope web playback sessions to this browser's device cookie so
+    // mid-playback Watch Together conversion is recognized immediately without reloading.
+    const webDevice = await getWebDevice(request);
+    roomDeviceScope = webDevice.deviceSessionId;
+    roomSetCookie = webDevice.setCookie;
   }
 
   const { ratingKey } = params;
@@ -177,11 +214,16 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   const forceTranscodeParam = url.searchParams.get("transcode") === "1";
 
   // Determine resume position (milliseconds -> seconds)
-  // Priority: query param > metadata viewOffset > 0
+  // Shared alignment fixes the stream target. A replacement during a hold keeps its local position.
   let resumeMs = 0;
   let resumeSource = "none";
 
-  if (Number.isSafeInteger(queryTimeMs) && queryTimeMs >= 0) {
+  const hasQueryTime = Number.isSafeInteger(queryTimeMs) && queryTimeMs >= 0;
+  if (roomStartMs !== null && Number.isSafeInteger(roomStartMs) && roomStartMs >= 0 &&
+      (!roomHoldingPosition || !hasQueryTime)) {
+    resumeMs = roomStartMs;
+    resumeSource = "room";
+  } else if (hasQueryTime) {
     resumeMs = queryTimeMs;
     resumeSource = "query";
   } else if (metadata.viewOffset && metadata.viewOffset > 0) {
@@ -236,6 +278,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     quality: selectedQuality,
     forceTranscode,
     subtitles: trackNeeds.burnSubtitleId !== null ? "burn" : "none",
+    ...(roomDeviceScope ? { deviceScope: roomDeviceScope } : {}),
   });
 
   // Logging
@@ -345,38 +388,48 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     ? `/api/plex/stream/${ratingKey}?session=${plexUrl.searchParams.get("session")}`
     : `/api/plex/hls/${ratingKey}/start.m3u8${plexUrl.search}`;
 
-  return json<LoaderData>({
-    streamUrl: proxyStreamUrl,
-    title: displayTitle,
-    posterUrl: buildBackdropUrl(metadata.art || metadata.thumb),
-    durationMs: metadata.duration || null,
-    resumePositionSeconds: resumeSeconds,
-    type: metadata.type as "movie" | "show" | "episode",
-    ratingKey,
-    parentTitle: metadata.parentTitle,
-    grandparentTitle: metadata.grandparentTitle,
-    parentRatingKey: metadata.parentRatingKey,
-    parentIndex: metadata.parentIndex,
-    index: metadata.index,
-    quality: playbackInfo.quality,
-    availableQualities: playbackInfo.availableQualities,
-    playbackMethod: directFile ? "direct_play" : playbackInfo.method,
-    mediaInfo: {
-      videoCodec: media?.videoCodec,
-      audioCodec: media?.audioCodec,
-      resolution: media?.videoResolution,
-      bitrate: media?.bitrate,
+  const responseHeaders = roomSetCookie
+    ? { "Set-Cookie": roomSetCookie }
+    : undefined;
+
+  return json<LoaderData>(
+    {
+      streamUrl: proxyStreamUrl,
+      title: displayTitle,
+      posterUrl: buildBackdropUrl(metadata.art || metadata.thumb),
+      durationMs: metadata.duration || null,
+      resumePositionSeconds: roomHoldingPosition ? resumeMs / 1000 : resumeSeconds,
+      type: metadata.type as "movie" | "show" | "episode",
+      ratingKey,
+      parentTitle: metadata.parentTitle,
+      grandparentTitle: metadata.grandparentTitle,
+      parentRatingKey: metadata.parentRatingKey,
+      parentIndex: metadata.parentIndex,
+      index: metadata.index,
+      quality: playbackInfo.quality,
+      availableQualities: playbackInfo.availableQualities,
+      playbackMethod: directFile ? "direct_play" : playbackInfo.method,
+      mediaInfo: {
+        videoCodec: media?.videoCodec,
+        audioCodec: media?.audioCodec,
+        resolution: media?.videoResolution,
+        bitrate: media?.bitrate,
+      },
+      audioTracks,
+      subtitleTracks,
+      mediaId: media?.id !== undefined ? String(media.id) : undefined,
+      partId: part?.id,
+      roomId: activeRoomId,
+      roomAutoplay: activeRoomId ? roomAutoplay : false,
+      burnedSubtitleId: trackNeeds.burnSubtitleId,
+      episodes,
+      markers: toPlaybackMarkers(metadata.Marker),
+      nextEpisode,
+      autoSkipIntro: preferences.autoSkipIntro,
+      autoPlayNextEpisode: preferences.autoPlayNextEpisode,
     },
-    audioTracks,
-    subtitleTracks,
-    partId: part?.id,
-    burnedSubtitleId: trackNeeds.burnSubtitleId,
-    episodes,
-    markers: toPlaybackMarkers(metadata.Marker),
-    nextEpisode,
-    autoSkipIntro: preferences.autoSkipIntro,
-    autoPlayNextEpisode: preferences.autoPlayNextEpisode,
-  });
+    responseHeaders ? { headers: responseHeaders } : undefined
+  );
 }
 
 export default function WatchPage() {

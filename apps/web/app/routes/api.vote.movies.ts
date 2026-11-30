@@ -9,6 +9,7 @@ import type { ActionFunctionArgs } from "@remix-run/node";
 import { json } from "@remix-run/node";
 import { requirePlexToken, getSession } from "~/lib/auth/session.server";
 import { getPlexUser } from "~/lib/auth/plex.server";
+import { resolveUserWithProfile } from "~/lib/auth/user.server";
 import {
   addMovie,
   removeMovie,
@@ -19,13 +20,17 @@ import type { VoterIdentity } from "~/lib/vote/types";
 
 export async function action({ request }: ActionFunctionArgs) {
   const token = await requirePlexToken(request);
-  const user = await getPlexUser(token);
-  if (!user) return json({ error: "Invalid session" }, { status: 401 });
+  const rawUser = await getPlexUser(token);
+  if (!rawUser) return json({ error: "Invalid session" }, { status: 401 });
+  const user = await resolveUserWithProfile(rawUser);
 
   const session = await getSession(request);
   const isOwner = session.get("isOwner") === true;
 
-  const actor: VoterIdentity = { plexUserId: user.id, name: user.username };
+  const actor: VoterIdentity = {
+    plexUserId: user.id,
+    name: user.nickname || user.username,
+  };
   const body = await request.json();
   const { showingId } = body;
 

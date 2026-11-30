@@ -232,7 +232,7 @@ export function MediaCard({
                         setShowRemoveConfirm(false);
                       }}
                       className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-red-600 transition-transform duration-200 hover:scale-110 focus:scale-110"
-                      aria-label="Confirm removal"
+                      aria-label="Confirm Removal"
                     >
                       <Check className="h-5 w-5" />
                     </button>

@@ -19,7 +19,7 @@ export async function openFloatingPlayer(
   }
 
   const { document: doc } = popup;
-  doc.title = "Watchtower";
+  doc.title = document.title || "Watchtower";
   const style = doc.createElement("style");
   style.textContent = `
     :root { color-scheme: dark; }

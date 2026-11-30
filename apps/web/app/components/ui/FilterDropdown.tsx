@@ -125,9 +125,8 @@ export function FilterDropdown<T extends string = string>({
             : 'border-border-subtle !bg-background-elevated !text-foreground-secondary hover:!text-foreground-primary'
         }` })}
       >
-        <span>{label}</span>
-        <span className="text-foreground-muted">·</span>
-        <span className={hasActiveFilter ? 'text-accent-primary' : ''}>{getDisplayText()}</span>
+        <span className="text-foreground-muted">{label}</span>
+        <span className={hasActiveFilter ? 'font-medium text-accent-primary' : 'font-medium text-foreground-primary'}>{getDisplayText()}</span>
         <ChevronDown className={`h-3.5 w-3.5 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
       </button>
 

@@ -424,23 +424,17 @@ export function PosterCard({
               </div>
 
               {/* Metadata row - release date, runtime, content rating */}
-              <div className="mb-1 flex items-center gap-x-1.5 text-sm text-foreground-secondary">
+              <div className="mb-1 flex items-center gap-x-2.5 text-sm text-foreground-secondary">
                 {details.releaseDate && (
                   <span className="whitespace-nowrap">{details.releaseDate}</span>
                 )}
                 {details.runtime && (
-                  <>
-                    <span className="text-foreground-muted">•</span>
-                    <span className="whitespace-nowrap">{details.runtime}</span>
-                  </>
+                  <span className="whitespace-nowrap">{details.runtime}</span>
                 )}
                 {details.rating && (
-                  <>
-                    <span className="text-foreground-muted">•</span>
-                    <span className="whitespace-nowrap rounded bg-white/10 px-1 py-0.5 text-xs">
-                      {abbreviateRating(details.rating)}
-                    </span>
-                  </>
+                  <span className="whitespace-nowrap rounded bg-white/10 px-1.5 py-0.5 text-xs">
+                    {abbreviateRating(details.rating)}
+                  </span>
                 )}
               </div>
 

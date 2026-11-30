@@ -29,6 +29,7 @@ it("opens activity from navigation after closing the menu and restores focus", a
   fireEvent.click(menu);
   const dialog = screen.getByRole("dialog", { name: "Navigation Menu" });
   expect(within(dialog).getByRole("link", { name: "Notifications" })).toHaveAttribute("href", "/app/notifications");
+  expect(within(dialog).getByRole("link", { name: "Watch Together History" })).toHaveAttribute("href", "/app/rooms/history");
   fireEvent.click(within(dialog).getByRole("button", { name: "Streaming Activity" }));
   await waitFor(() => expect(dialog).not.toHaveAttribute("open"));
   expect(screen.getByRole("dialog", { name: "Streaming Activity" })).toBeVisible();
@@ -61,4 +62,16 @@ it("closes overlays when switching between compact and desktop navigation", asyn
   await act(async () => { breakpoint.matches = true; breakpoint.dispatchEvent(new Event("change")); });
   expect(activity).not.toHaveAttribute("open");
   expect(menu).not.toHaveAttribute("open");
+});
+
+it("releases the mobile scroll lock when navigation changes the page", async () => {
+  const router = mount();
+  fireEvent.click(screen.getByRole("button", { name: "Open Menu" }));
+  const menu = screen.getByRole("dialog", { name: "Navigation Menu" });
+  expect(document.documentElement.style.overflowY).toBe("hidden");
+
+  await act(async () => { await router.navigate("/app/search"); });
+
+  expect(menu).not.toHaveAttribute("open");
+  expect(document.documentElement.style.overflowY).toBe("");
 });

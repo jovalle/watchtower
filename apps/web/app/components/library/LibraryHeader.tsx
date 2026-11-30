@@ -353,7 +353,7 @@ function FilterDropdown({
               {(genres.length > 0 || years.length > 0) && (
                 <>
                   <div className="my-1 border-t border-white/10" />
-                  <div className="px-3 py-1.5 text-xs font-semibold uppercase text-foreground-muted">
+                  <div className="px-3 py-1.5 text-xs font-semibold text-foreground-muted">
                     Filter By
                   </div>
                 </>

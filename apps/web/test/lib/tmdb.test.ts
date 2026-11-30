@@ -27,4 +27,14 @@ describe("pickTrailerKey", () => {
       ])
     ).toBeNull();
   });
+
+  it("excludes signed cuts from trailer-only results, even when no standard trailer is available", () => {
+    expect(
+      pickTrailerKey([
+        { key: "l2h2lC0vlX4", name: "Official Trailer (ASL)", site: "YouTube", type: "Trailer", official: true },
+        { key: "7joulECTx_U", name: "Official Trailer (BASL)", site: "YouTube", type: "Trailer", official: true },
+        { key: "ABCDEFGHIJK", name: "Official Teaser", site: "YouTube", type: "Teaser", official: true },
+      ], true)
+    ).toBeNull();
+  });
 });

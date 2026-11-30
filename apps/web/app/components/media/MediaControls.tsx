@@ -71,7 +71,7 @@ export function MediaControls({
                 key={star}
                 onClick={() => onRatingChange(ratingValue)}
                 className="group p-0.5 transition-transform hover:scale-110"
-                aria-label={`Rate ${star} stars`}
+                aria-label={`Rate ${star} Stars`}
               >
                 <Star
                   className={`h-5 w-5 transition-colors ${
@@ -140,8 +140,8 @@ export function MediaControls({
           <button
             onClick={onMore}
             className={iconButtonClass}
-            aria-label="More options"
-            title="More options"
+            aria-label="More Options"
+            title="More Options"
           >
             <MoreHorizontal className="h-5 w-5" />
           </button>

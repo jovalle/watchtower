@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { loader, action } from "~/routes/api.seerr";
+import { loader as issuesLoader } from "~/routes/app.issues";
 vi.mock("~/lib/auth/user.server", () => ({ requireUser: async () => ({ id: 456 }) }));
 vi.mock("~/lib/integrations/storage.server", () => ({ getIntegrations: async () => ({ seerr: { url: "http://seerr-permissions.test", apiKey: "fixture-key" } }) }));
 afterEach(() => vi.unstubAllGlobals());
@@ -42,4 +43,16 @@ it("shows the viewer's request decisions without leaking another user's requests
   expect(await (await status("123")).json()).toMatchObject({ requests: [
     { id: 2, is4k: true, state: "Failed" }, { id: 1, is4k: false, state: "Declined" },
   ] });
+});
+
+it("keeps the report form usable when the already selected title no longer appears in search", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (input) => {
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith("/user")) return Response.json({ results: [{ id: 23, plexId: 456 }] });
+    if (path.endsWith("/tv/123")) return Response.json({ id: 123, name: "Example Series", mediaInfo: { id: 19 } });
+    if (path.endsWith("/issue")) return Response.json({ results: [], pageInfo: { pages: 1 } });
+    return new Response(null, { status: 503 });
+  }));
+  const response = await issuesLoader({ request: new Request("http://watchtower.test/app/issues?q=example&type=tv&tmdbId=123"), params: {}, context: {} });
+  expect(await response.json()).toMatchObject({ selected: { mediaInfo: { id: 19 } }, error: null });
 });

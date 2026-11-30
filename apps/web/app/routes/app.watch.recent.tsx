@@ -8,14 +8,14 @@ import { PlexClient } from "~/lib/plex/client.server";
 import { buildPosterUrl } from "~/lib/plex/images";
 import { env } from "~/lib/env.server";
 
-export const meta = () => [{ title: "New in library | Watchtower" }];
+export const meta = () => [{ title: "New in Library | Watchtower" }];
 export async function loader({ request }: LoaderFunctionArgs) {
   const token = await requireServerToken(request);
   const client = new PlexClient({ serverUrl: env.PLEX_SERVER_URL, token, clientId: env.PLEX_CLIENT_ID });
   const result = await client.getRecentlyAdded(undefined, 100);
   const items = result.success ? result.data.filter((item) => ["movie", "show", "episode"].includes(item.type)) : [];
   return json({
-    items: items.map((item) => ({ ratingKey: item.ratingKey, type: item.type, title: item.type === "episode" ? `${item.grandparentTitle} · S${item.parentIndex}:E${item.index}` : item.title, poster: buildPosterUrl(item.type === "episode" ? item.grandparentThumb : item.thumb), score: item.audienceRating ?? 0 })),
+    items: items.map((item) => ({ ratingKey: item.ratingKey, type: item.type, title: item.type === "episode" ? `${item.grandparentTitle} (S${item.parentIndex} E${item.index})` : item.title, poster: buildPosterUrl(item.type === "episode" ? item.grandparentThumb : item.thumb), score: item.audienceRating ?? 0 })),
     error: result.success ? null : "Couldn't load recently added titles. Try refreshing this page.",
   });
 }

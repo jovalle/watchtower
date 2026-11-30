@@ -17,8 +17,14 @@ import {
   getValidationCache,
   getDefaultValidationCache,
   DEFAULT_PREFERENCES,
+  DEFAULT_PROFILE,
 } from "~/lib/settings/storage.server";
-import type { UserPreferences, UserSettings } from "~/lib/settings/types";
+import type {
+  UserPreferences,
+  UserProfileSettings,
+  UserSettings,
+} from "~/lib/settings/types";
+import { normalizeAvatarId, normalizeNickname } from "~/lib/profile";
 
 /**
  * GET /api/settings
@@ -62,7 +68,7 @@ export async function action({
     return json({ error: "Request body must be an object" }, { status: 400 });
   }
 
-  const { traktUsername, imdbWatchlistIds, preferences } = body as Record<
+  const { traktUsername, imdbWatchlistIds, preferences, profile } = body as Record<
     string,
     unknown
   >;
@@ -97,7 +103,10 @@ export async function action({
 
   // Build update object with only provided fields
   const updates: Partial<
-    Pick<UserSettings, "traktUsername" | "imdbWatchlistIds" | "preferences">
+    Pick<
+      UserSettings,
+      "traktUsername" | "imdbWatchlistIds" | "preferences" | "profile"
+    >
   > = {};
   if (traktUsername !== undefined) {
     updates.traktUsername = traktUsername as string | null;
@@ -120,6 +129,41 @@ export async function action({
       next[key as keyof UserPreferences] = value;
     }
     updates.preferences = next;
+  }
+
+  if (profile !== undefined) {
+    if (
+      typeof profile !== "object" ||
+      profile === null ||
+      Array.isArray(profile)
+    ) {
+      return json({ error: "profile must be an object" }, { status: 400 });
+    }
+    const entries = profile as Record<string, unknown>;
+    const allowedKeys = new Set(["nickname", "avatarId"]);
+    for (const key of Object.keys(entries)) {
+      if (!allowedKeys.has(key)) {
+        return json({ error: `Invalid profile field: ${key}` }, { status: 400 });
+      }
+    }
+    const current =
+      (await getUserSettings(user.id))?.profile ?? { ...DEFAULT_PROFILE };
+    const next: UserProfileSettings = { ...current };
+    if ("nickname" in entries) {
+      const normalized = normalizeNickname(entries.nickname);
+      if (!normalized.ok) {
+        return json({ error: normalized.error }, { status: 400 });
+      }
+      next.nickname = normalized.value;
+    }
+    if ("avatarId" in entries) {
+      const normalized = normalizeAvatarId(entries.avatarId);
+      if (!normalized.ok) {
+        return json({ error: normalized.error }, { status: 400 });
+      }
+      next.avatarId = normalized.value;
+    }
+    updates.profile = next;
   }
 
   await setUserSettings(user.id, updates);

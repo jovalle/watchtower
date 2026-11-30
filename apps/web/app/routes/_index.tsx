@@ -65,9 +65,11 @@ function FAQItem({ question, answer }: { question: string; answer: string }) {
   );
 }
 
-export const meta: MetaFunction = () => {
+export const meta: MetaFunction = ({ matches }) => {
+  const rootData = matches.find((m) => m.id === "root")?.data as { isOfficialRelease?: boolean } | undefined;
+  const title = rootData?.isOfficialRelease ? "Watchtower" : "Watchtower*";
   return [
-    { title: "Watchtower" },
+    { title },
     { name: "description", content: "Your personal streaming experience" },
   ];
 };
@@ -271,7 +273,7 @@ export default function Index() {
       {/* Simple Footer */}
       <footer className="border-t border-background-elevated bg-background-primary py-8">
         <div className="mx-auto max-w-6xl px-6 text-center text-sm text-foreground-muted">
-          <p>Netflix raised the price. We raised the bar. Powered by Plex.</p>
+          <p>Netflix raised the price. We raised the bar.</p>
         </div>
       </footer>
     </div>

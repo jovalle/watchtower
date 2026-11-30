@@ -10,6 +10,7 @@ import type { ActionFunctionArgs } from "@remix-run/node";
 import { json } from "@remix-run/node";
 import { getPlexToken } from "~/lib/auth/session.server";
 import { getPlexUser } from "~/lib/auth/plex.server";
+import { resolveUserWithProfile } from "~/lib/auth/user.server";
 import { submitVote } from "~/lib/vote/storage.server";
 import type { VoterIdentity } from "~/lib/vote/types";
 
@@ -31,9 +32,10 @@ export async function action({ request }: ActionFunctionArgs) {
 
   const token = await getPlexToken(request);
   if (token) {
-    const user = await getPlexUser(token);
-    if (user) {
-      voter = { plexUserId: user.id, name: user.username };
+    const rawUser = await getPlexUser(token);
+    if (rawUser) {
+      const user = await resolveUserWithProfile(rawUser);
+      voter = { plexUserId: user.id, name: user.nickname || user.username };
     } else {
       return json({ error: "Invalid session" }, { status: 401 });
     }

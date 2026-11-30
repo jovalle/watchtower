@@ -13,6 +13,7 @@ import {
 import { requireUser } from "~/lib/auth/user.server";
 import { seerrForUser } from "~/lib/integrations/seerr.server";
 import { mediaTitles, positiveId } from "~/lib/integrations/seerr-pages.server";
+import { MediaPoster, MediaStatus, mediaRowClass } from "~/components/seerr/media";
 import {
   actionClass,
   controlClass,
@@ -79,41 +80,46 @@ export default function IssuePage() {
   return (
     <SeerrPage
       title={item?.title || "Issue"}
-      description={
-        item
-          ? `Issue #${item.id} · ${item.status === 2 ? "Resolved" : "Open"}`
-          : "Issue details"
-      }
+      actions={<Link to="/app/issues" className={controlClass}>All Issues</Link>}
     >
-      <Link to="/app/issues" className={controlClass}>
-        All Issues
-      </Link>
       {error && <SeerrError error={error} />}
       {item && (
-        <div className="mt-6 max-w-3xl">
-          {item.canEdit && (
-            <Form method="post" className="mb-6">
-              <button
-                name="intent"
-                value={item.status === 2 ? "open" : "resolved"}
-                disabled={navigation.state !== "idle"}
-                className={controlClass}
-              >
-                {item.status === 2 ? "Reopen Issue" : "Mark Resolved"}
-              </button>
-            </Form>
-          )}
-          <ol className="space-y-4">
+        <div className="max-w-3xl">
+          <div className={`${mediaRowClass} flex flex-wrap items-center gap-3 bg-background-secondary p-3 sm:gap-4`}>
+            <MediaPoster src={item.posterUrl} />
+            <div className="min-w-0 flex-1">
+              <p className="mb-1 text-sm text-foreground-secondary">Issue #{item.id}</p>
+              <MediaStatus state={item.status === 2 ? "Resolved" : "Open"} />
+            </div>
+            {item.canEdit && (
+              <Form method="post" className="ml-auto">
+                <button
+                  name="intent"
+                  value={item.status === 2 ? "open" : "resolved"}
+                  disabled={navigation.state !== "idle"}
+                  className={controlClass}
+                >
+                  {item.status === 2 ? "Reopen Issue" : "Mark Resolved"}
+                </button>
+              </Form>
+            )}
+          </div>
+          <h2 className="mb-3 mt-8 text-lg font-semibold">Conversation</h2>
+          <ol className="divide-y divide-border-subtle rounded-xl border border-border-subtle bg-background-secondary">
             {item.comments.map((comment) => (
               <li
                 key={comment.id}
-                className="rounded-lg border border-border-subtle bg-background-secondary p-5"
+                className="p-4 sm:p-5"
               >
-                <p className="mb-2 break-words text-sm text-foreground-secondary">
-                  {comment.user?.displayName ||
-                    comment.user?.username ||
-                    "Member"}{" "}
-                  · {comment.createdAt.slice(0, 10)}
+                <p className="mb-2 flex items-center gap-2.5 break-words text-sm text-foreground-secondary">
+                  <span className="font-medium text-foreground-primary">
+                    {comment.user?.displayName ||
+                      comment.user?.username ||
+                      "Member"}
+                  </span>
+                  <time className="text-foreground-muted" dateTime={comment.createdAt}>
+                    {comment.createdAt.slice(0, 10)}
+                  </time>
                 </p>
                 <p className="whitespace-pre-wrap break-words">
                   {comment.message}

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Container } from "~/components/layout/Container";
 import { Play, Info } from "lucide-react";
 import { Typography, Button } from "~/components/ui";
@@ -12,6 +13,7 @@ interface BillboardProps {
   logoUrl?: string;
   onPlay?: () => void;
   onMoreInfo?: () => void;
+  actions?: ReactNode;
   /** Handler when mouse enters billboard (for pausing transitions) */
   onMouseEnter?: () => void;
   /** Handler when mouse leaves billboard (for resuming transitions) */
@@ -29,6 +31,7 @@ export function Billboard({
   logoUrl,
   onPlay,
   onMoreInfo,
+  actions,
   onMouseEnter,
   onMouseLeave,
   onFocusChange,
@@ -47,7 +50,7 @@ export function Billboard({
       <div className="absolute inset-0 animate-fadeIn">
         <img
           src={backdropUrl}
-          alt={title}
+          alt=""
           className="h-full w-full object-cover object-center"
         />
       </div>
@@ -65,17 +68,15 @@ export function Billboard({
         <Container size="wide">
           <div className="max-w-xl animate-slideUp">
         {/* Logo or title */}
-        {logoUrl ? (
-          <img
-            src={logoUrl}
-            alt={title}
-            className="mb-4 max-h-36 w-auto max-w-[min(100%,400px)] object-contain object-left"
-          />
-        ) : (
-          <Typography variant="hero" className="mb-4 break-words">
-            {title}
-          </Typography>
-        )}
+        <Typography variant="hero" className="mb-4 break-words">
+          {logoUrl ? (
+            <img
+              src={logoUrl}
+              alt={title}
+              className="max-h-36 w-auto max-w-[min(100%,400px)] object-contain object-left"
+            />
+          ) : title}
+        </Typography>
 
         {/* Metadata row */}
         {hasMetadata && (
@@ -107,14 +108,18 @@ export function Billboard({
 
         {/* Action buttons */}
         <div className="flex items-center gap-3">
-          <Button variant="primary" size="lg" onClick={onPlay}>
-            <Play className="mr-2 h-5 w-5 fill-current" />
-            Play
-          </Button>
-          <Button variant="secondary-light" size="lg" onClick={onMoreInfo}>
-            <Info className="mr-2 h-5 w-5" />
-            More Info
-          </Button>
+          {actions ?? (
+            <>
+              <Button variant="primary" size="lg" onClick={onPlay}>
+                <Play className="mr-2 h-5 w-5 fill-current" />
+                Play
+              </Button>
+              <Button variant="secondary-light" size="lg" onClick={onMoreInfo}>
+                <Info className="mr-2 h-5 w-5" />
+                More Info
+              </Button>
+            </>
+          )}
         </div>
           </div>
         </Container>

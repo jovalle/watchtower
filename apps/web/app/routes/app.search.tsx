@@ -128,8 +128,7 @@ export default function SearchPage() {
           onChange={(e) => changeQuery(e.target.value)}
           placeholder="Search movies and shows"
           aria-label="Search movies and shows"
-          // eslint-disable-next-line jsx-a11y/no-autofocus
-          autoFocus
+          data-route-focus
           className="w-full rounded-md border border-border-subtle bg-background-elevated py-3 pl-12 pr-12 text-lg text-foreground-primary placeholder:text-foreground-muted focus:border-accent-primary focus:outline-none focus:ring-1 focus:ring-accent-primary"
         />
         {isSearching && (

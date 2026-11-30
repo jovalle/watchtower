@@ -38,7 +38,9 @@ RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 remix
 
 # Set production environment
+ARG WATCHTOWER_RELEASE_CHANNEL=iterative
 ENV NODE_ENV=production
+ENV WATCHTOWER_RELEASE_CHANNEL=${WATCHTOWER_RELEASE_CHANNEL}
 ENV PORT=9001
 ENV HOST=0.0.0.0
 

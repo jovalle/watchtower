@@ -25,12 +25,19 @@ import {
   ChevronRight,
   PictureInPicture2,
   Cast,
+  MessageSquare,
+  Users,
 } from "lucide-react";
 import type { QualityProfile, PlaybackMethod } from "~/lib/plex/types";
 import { setClientPlaybackPref } from "~/lib/playback-prefs";
 import { findActiveMarker, type PlaybackMarker } from "~/lib/plex/markers";
 import { NextEpisodeCard, type NextEpisode } from "./NextEpisodeCard";
 import { documentPictureInPicture, openFloatingPlayer } from "./pip";
+import { FloatingReactions } from "~/components/rooms/FloatingReactions";
+import { PlayerWatchTogetherSidebar, WatchTogetherPlaybackStatus } from "~/components/rooms/PlayerWatchTogether";
+import { useWatchTogether } from "~/hooks/useWatchTogether";
+import { createRoomForRatingKey } from "~/lib/rooms/client";
+import { ROOM_POLICY } from "~/lib/rooms/protocol";
 
 interface AudioTrack {
   id: number;
@@ -77,12 +84,15 @@ interface WebkitDocument extends Document {
 }
 
 interface WebkitHTMLVideoElement extends HTMLVideoElement {
+  webkitDisplayingFullscreen?: boolean;
   webkitEnterFullscreen?: () => void;
   webkitExitFullscreen?: () => void;
   webkitSupportsFullscreen?: boolean;
   webkitShowPlaybackTargetPicker?: () => void;
   webkitCurrentPlaybackTargetIsWireless?: boolean;
 }
+
+type MediaEffect = "play" | "pause" | "seek";
 
 export interface VideoPlayerProps {
   backTo?: string;
@@ -104,7 +114,10 @@ export interface VideoPlayerProps {
   };
   audioTracks?: AudioTrack[];
   subtitleTracks?: SubtitleTrack[];
+  mediaId?: string;
   partId?: number;
+  roomId?: string | null;
+  roomAutoplay?: boolean;
   /** Subtitle stream Plex is burning into the current stream, if any. */
   burnedSubtitleId?: number | null;
   episodes?: EpisodeInfo[];
@@ -148,7 +161,10 @@ export function VideoPlayer({
   mediaInfo,
   audioTracks = [],
   subtitleTracks = [],
+  mediaId,
   partId,
+  roomId = null,
+  roomAutoplay = false,
   burnedSubtitleId = null,
   episodes = [],
   seasonTitle,
@@ -162,7 +178,6 @@ export function VideoPlayer({
   onBack,
 }: VideoPlayerProps) {
   const navigate = useNavigate();
-  const goBack = onBack ?? (() => navigate(backTo, { replace: true }));
   const streamParams = new URL(src, "http://localhost").searchParams;
   const playbackSession = streamParams.get("session");
   const hasServerOffset = streamParams.has("offset");
@@ -246,6 +261,108 @@ export function VideoPlayer({
   const [castError, setCastError] = useState<string | null>(null);
   const autoSkippedRef = useRef(new Set<number>());
 
+  // Watch Together (room mode + mid-playback Teleparty conversion)
+  const [activeRoomId, setActiveRoomId] = useState<string | null>(roomId ?? null);
+  const goBack = () => {
+    if (activeRoomId) {
+      navigate(`/app/rooms/${encodeURIComponent(activeRoomId)}`, { replace: true });
+    } else if (onBack) {
+      onBack();
+    } else {
+      navigate(backTo, { replace: true });
+    }
+  };
+  const backLabel = activeRoomId ? "Return to Lobby" : "Back";
+  const [showChatSidebar, setShowChatSidebar] = useState<boolean>(Boolean(roomId));
+  const [hideReactions, setHideReactions] = useState(false);
+  const [startingRoom, setStartingRoom] = useState(false);
+  const [roomBannerError, setRoomBannerError] = useState<string | null>(null);
+  const syncSeekHandlerRef = useRef<((targetSeconds: number) => void) | null>(null);
+  const localMediaEffectsRef = useRef<Partial<Record<MediaEffect, { expiresAt: number; position?: number }>>>({});
+  const expectMediaEffect = useCallback((effect: MediaEffect, position?: number) => {
+    localMediaEffectsRef.current[effect] = { expiresAt: performance.now() + 1000, position };
+  }, []);
+  const consumeMediaEffect = useCallback((effect: MediaEffect, position?: number) => {
+    const expected = localMediaEffectsRef.current[effect];
+    delete localMediaEffectsRef.current[effect];
+    return !!expected && performance.now() <= expected.expiresAt &&
+      (effect !== "seek" || (expected.position !== undefined && position !== undefined &&
+        Math.abs(expected.position - position) * 1000 <= ROOM_POLICY.alignmentToleranceMs));
+  }, []);
+
+  useEffect(() => {
+    setActiveRoomId(roomId ?? null);
+    if (roomId) setShowChatSidebar(true);
+  }, [roomId]);
+
+  const wt = useWatchTogether({
+    roomId: activeRoomId,
+    videoRef,
+    playbackSessionId: playbackSession,
+    isSourceReady: () => hasInitializedRef.current && !isNavigatingRef.current,
+    autoStart: roomAutoplay,
+    chatOpen: showChatSidebar,
+    onSyncSeek: (targetSeconds) => {
+      syncSeekHandlerRef.current?.(targetSeconds);
+    },
+    onSyncPlaybackEffect: expectMediaEffect,
+    onMediaChange: (nextKey, nextRoomId) => {
+      navigate(`/app/watch/${encodeURIComponent(nextKey)}?room=${encodeURIComponent(nextRoomId)}`, {
+        replace: true,
+      });
+    },
+    onEnded: () => {
+      setActiveRoomId(null);
+      setShowChatSidebar(false);
+      navigate("/app", { replace: true });
+    },
+  });
+
+  const wtRef = useRef(wt);
+  wtRef.current = wt;
+
+  const sendRoomPlaybackIntent = useCallback((action: "play" | "pause") => {
+    const room = wtRef.current;
+    const snapshot = room.snapshot;
+    if (!snapshot) return;
+    if (action === "play" && room.autoplayBlocked && snapshot.phase === "playing") {
+      void room.resumeAfterAutoplayBlock();
+      return;
+    }
+    if (!room.canControlPlayback) return;
+    const playRequested = snapshot.phase === "playing" || snapshot.resumeAfterPrepare;
+    if (action === "pause" && playRequested) void room.pause().catch(() => {});
+    if (action === "play" && !playRequested && !snapshot.sync?.needsPosition &&
+        (snapshot.sync?.stage !== "decision" || room.isHost)) void room.play().catch(() => {});
+  }, []);
+
+  // Keep local play-intent UI state aligned with authoritative room phase.
+  useEffect(() => {
+    if (!activeRoomId || !wt.snapshot) return;
+    setWantsToPlay(wt.snapshot.phase === "playing" || wt.snapshot.resumeAfterPrepare);
+  }, [activeRoomId, wt.snapshot]);
+
+  const handleStartWatchTogetherMidPlayback = async () => {
+    if (startingRoom || activeRoomId) return;
+    setStartingRoom(true);
+    setRoomBannerError(null);
+    try {
+      const currentPosMs = Math.max(0, Math.round((videoRef.current?.currentTime ?? 0) * 1000));
+      const envelope = await createRoomForRatingKey(ratingKey, {
+        mediaId,
+        partId: partId !== undefined ? String(partId) : undefined,
+        startPositionMs: currentPosMs,
+      });
+      navigate(`/app/rooms/${encodeURIComponent(envelope.snapshot.roomId)}`);
+    } catch (err) {
+      setRoomBannerError(
+        err instanceof Error ? err.message : "Could not start Watch Together."
+      );
+    } finally {
+      setStartingRoom(false);
+    }
+  };
+
   useEffect(() => {
     setHasEnded(false);
     setNextUpDismissed(false);
@@ -262,25 +379,6 @@ export function VideoPlayer({
       }
     };
   }, []);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    const session = navigator.mediaSession;
-    if (!isPip || !video || !session) return;
-
-    session.setActionHandler("play", () => {
-      setWantsToPlay(true);
-      void video.play().catch(() => {});
-    });
-    session.setActionHandler("pause", () => {
-      setWantsToPlay(false);
-      video.pause();
-    });
-    return () => {
-      session.setActionHandler("play", null);
-      session.setActionHandler("pause", null);
-    };
-  }, [isPip]);
 
   useEffect(() => {
     const video = videoRef.current as WebkitHTMLVideoElement | null;
@@ -384,7 +482,11 @@ export function VideoPlayer({
         pendingSeekRef.current = null;
         hlsRef.current?.destroy();
         hlsRef.current = null;
-        videoRef.current?.pause();
+        const video = videoRef.current;
+        if (video && !video.paused) {
+          if (activeRoomId) expectMediaEffect("pause");
+          video.pause();
+        }
         setError("Loading is taking too long. The stream may be unavailable.");
         setIsLoading(false);
       }, timeout);
@@ -400,7 +502,7 @@ export function VideoPlayer({
         clearTimeout(loadingTimeoutRef.current);
       }
     };
-  }, [isLoading, error, playbackMethod]);
+  }, [isLoading, error, playbackMethod, activeRoomId, expectMediaEffect]);
 
   /**
    * Report progress to Plex
@@ -408,7 +510,7 @@ export function VideoPlayer({
   const reportProgress = useCallback(
     async (state: "playing" | "paused" | "stopped") => {
       const video = videoRef.current;
-      if (!video || !ratingKey || isNavigatingRef.current) return;
+      if (!video || !ratingKey || isNavigatingRef.current || (activeRoomId && video.seeking)) return;
       lastPositionRef.current = video.currentTime;
 
       const time = Math.round(video.currentTime * 1000);
@@ -436,7 +538,7 @@ export function VideoPlayer({
         console.error("Failed to report progress:", e);
       }
     },
-    [ratingKey, playbackSession, durationMs]
+    [activeRoomId, ratingKey, playbackSession, durationMs]
   );
 
   /**
@@ -484,6 +586,7 @@ export function VideoPlayer({
         video && hasInitializedRef.current && Number.isFinite(video.currentTime) && video.currentTime >= 0
           ? Math.floor(video.currentTime * 1000)
           : Math.floor(resumePositionSeconds * 1000);
+      if (activeRoomId) void wtRef.current.prepareSourceReplacement(currentPos).catch(() => {});
 
       // Stop all media loading before navigation
       lastPositionRef.current = currentPos / 1000;
@@ -502,18 +605,19 @@ export function VideoPlayer({
       params.set("t", currentPos.toString());
       params.set("quality", newQuality.id);
       if (!newQuality.isOriginal) params.set("transcode", "1");
+      if (activeRoomId) params.set("room", activeRoomId);
 
       navigate(`/app/watch/${ratingKey}?${params.toString()}`, {
         replace: true,
       });
     },
-    [navigate, ratingKey, resumePositionSeconds]
+    [activeRoomId, navigate, ratingKey, resumePositionSeconds]
   );
 
   /**
    * Retry with transcoding
    */
-  const retryWithTranscode = useCallback(() => {
+  const retryWithTranscode = useCallback((failure?: "media_error") => {
     if (hasTriedTranscode) return;
     setHasTriedTranscode(true);
     setError(null);
@@ -524,6 +628,7 @@ export function VideoPlayer({
       video && hasInitializedRef.current && Number.isFinite(video.currentTime) && video.currentTime >= 0
         ? Math.floor(video.currentTime * 1000)
         : Math.floor(resumePositionSeconds * 1000);
+    if (activeRoomId) void wtRef.current.prepareSourceReplacement(currentPos, true, failure).catch(() => {});
 
     // Stop all media loading before navigation
     lastPositionRef.current = currentPos / 1000;
@@ -542,10 +647,16 @@ export function VideoPlayer({
     params.set("t", currentPos.toString());
     params.set("quality", "1080p-20");
     params.set("transcode", "1");
+    if (activeRoomId) {
+      params.set("room", activeRoomId);
+    }
 
     console.log(`[VideoPlayer] Switching to transcode at ${currentPos}ms`);
     navigate(`/app/watch/${ratingKey}?${params.toString()}`, { replace: true });
-  }, [hasTriedTranscode, navigate, ratingKey, resumePositionSeconds]);
+  }, [activeRoomId, hasTriedTranscode, navigate, ratingKey, resumePositionSeconds]);
+
+  const transcodeRecoveryRef = useRef({ hasTriedTranscode, retryWithTranscode });
+  transcodeRecoveryRef.current = { hasTriedTranscode, retryWithTranscode };
 
   /**
    * Reload stream at a specific position (in seconds).
@@ -567,6 +678,9 @@ export function VideoPlayer({
         if (isNavigatingRef.current) return;
         isNavigatingRef.current = true;
         lastPositionRef.current = finalTargetSeconds;
+        if (activeRoomId) {
+          void wtRef.current.prepareSourceReplacement(Math.floor(finalTargetSeconds * 1000)).catch(() => {});
+        }
 
         // Lock scrubber until new stream is ready
         setScrubberReady(false);
@@ -595,6 +709,9 @@ export function VideoPlayer({
           if (!quality.isOriginal) {
             params.set("transcode", "1");
           }
+        }
+        if (activeRoomId) {
+          params.set("room", activeRoomId);
         }
 
         navigate(`/app/watch/${ratingKey}?${params.toString()}`, {
@@ -625,7 +742,7 @@ export function VideoPlayer({
         }, 500);
       }
     },
-    [navigate, quality, ratingKey]
+    [activeRoomId, navigate, quality, ratingKey]
   );
 
   /** Saves the pick on Plex, then restarts the stream unless a sidecar subtitle can switch in place. */
@@ -712,8 +829,39 @@ export function VideoPlayer({
   }, []);
 
   /**
+   * Apply a local media seek (buffered native seek or out-of-buffer stream reload).
+   */
+  const applyLocalSeek = useCallback(
+    (targetTime: number, immediate = false) => {
+      const video = videoRef.current;
+      if (!video) return;
+
+      const clampedTime = Math.max(
+        0,
+        Math.min(targetTime, duration || video.duration || targetTime)
+      );
+
+      const isTranscoding =
+        playbackMethod === "transcode" || playbackMethod === "direct_stream";
+
+      if (!isTranscoding || isTimeBuffered(clampedTime)) {
+        if (activeRoomId) expectMediaEffect("seek", clampedTime);
+        video.currentTime = clampedTime;
+        setCurrentTime(clampedTime);
+      } else {
+        reloadStreamAtPosition(clampedTime, immediate);
+      }
+    },
+    [activeRoomId, duration, expectMediaEffect, playbackMethod, isTimeBuffered, reloadStreamAtPosition]
+  );
+
+  syncSeekHandlerRef.current = (targetSeconds: number) => {
+    applyLocalSeek(targetSeconds, true);
+  };
+
+  /**
    * Seek to position - handles both buffered and unbuffered seeks.
-   * For transcoded streams, seeking beyond buffer requires reloading with new offset.
+   * In Watch Together mode, routes user seeks through the room coordinator so all participants stay in sync.
    */
   const seekToPosition = useCallback(
     (targetTime: number, immediate = false) => {
@@ -725,6 +873,17 @@ export function VideoPlayer({
         0,
         Math.min(targetTime, duration || video.duration)
       );
+
+      if (activeRoomId) {
+        const room = wtRef.current;
+        if (!room.snapshot) return;
+        if (!room.canControlPlayback || (room.snapshot.sync?.stage === "decision" && !room.isHost)) {
+          wtRef.current.showToast("Only the host can control playback.");
+          return;
+        }
+        void room.seek(Math.round(clampedTime * 1000)).catch(() => {});
+        return;
+      }
 
       // For transcoded streams, check if we need to reload
       const isTranscoding =
@@ -738,24 +897,52 @@ export function VideoPlayer({
         return;
       }
 
-      // For direct play, always use native seeking (HLS segments are all available)
-      // For transcoded streams, only allow native seeking within buffer
-      if (!isTranscoding || isTimeBuffered(clampedTime)) {
-        video.currentTime = clampedTime;
-        setCurrentTime(clampedTime);
-      } else {
-        // Seek beyond buffer in transcode mode - use centralized reload
-        reloadStreamAtPosition(clampedTime, immediate);
-      }
+      applyLocalSeek(clampedTime, immediate);
     },
     [
+      activeRoomId,
+      applyLocalSeek,
       duration,
       playbackMethod,
       isTimeBuffered,
-      reloadStreamAtPosition,
       scrubberReady,
     ]
   );
+
+  useEffect(() => {
+    const video = videoRef.current;
+    const session = navigator.mediaSession;
+    if ((!activeRoomId && !isPip) || !video || !session) return;
+
+    const handlers: Array<[MediaSessionAction, MediaSessionActionHandler]> = [
+      ["play", () => {
+        if (activeRoomId) return sendRoomPlaybackIntent("play");
+        setWantsToPlay(true);
+        void video.play().catch(() => {});
+      }],
+      ["pause", () => {
+        if (activeRoomId) return sendRoomPlaybackIntent("pause");
+        setWantsToPlay(false);
+        video.pause();
+      }],
+    ];
+    if (activeRoomId) handlers.push(
+      ["seekto", ({ seekTime }) => { if (seekTime !== undefined) seekToPosition(seekTime); }],
+      ["seekbackward", ({ seekOffset }) => seekToPosition(video.currentTime - (seekOffset ?? SKIP_DURATION))],
+      ["seekforward", ({ seekOffset }) => seekToPosition(video.currentTime + (seekOffset ?? SKIP_DURATION))],
+    );
+    const registered = handlers.flatMap(([action, handler]) => {
+      try {
+        session.setActionHandler(action, handler);
+        return [action];
+      } catch {
+        return [];
+      }
+    });
+    return () => {
+      for (const action of registered) session.setActionHandler(action, null);
+    };
+  }, [activeRoomId, isPip, seekToPosition, sendRoomPlaybackIntent]);
 
   /**
    * Initialize HLS.js or native playback
@@ -778,15 +965,20 @@ export function VideoPlayer({
       return;
     }
 
-    // Set the native start position before canplay so seeking can't reload the stream.
-    if (video.canPlayType("application/vnd.apple.mpegurl")) {
+    const nativeHls = video.canPlayType("application/vnd.apple.mpegurl");
+    const startPosition = hasServerOffset ? resumePositionSeconds : -1;
+    // Chromium's native demuxer probes blank Plex segments before seeking to the offset.
+    const useHlsForOffset = startPosition > 0 && /\b(?:Chrome|Chromium)\//.test(navigator.userAgent);
+    const loadNativeHls = () => {
       console.log("[VideoPlayer] Using native HLS");
       video.src = src;
-      if (hasServerOffset) video.currentTime = resumePositionSeconds;
+      if (startPosition > 0) video.currentTime = startPosition;
+    };
+    if (nativeHls && !useHlsForOffset) {
+      loadNativeHls();
       return;
     }
 
-    // HLS.js for other browsers - dynamically import for code-splitting
     let cancelled = false;
 
     import("hls.js")
@@ -794,7 +986,8 @@ export function VideoPlayer({
         if (cancelled) return;
 
         if (!HlsClass.isSupported()) {
-          setError("HLS streaming not supported in this browser");
+          if (nativeHls) loadNativeHls();
+          else setError("HLS streaming not supported in this browser");
           return;
         }
 
@@ -802,7 +995,12 @@ export function VideoPlayer({
         const hls = new HlsClass({
           enableWorker: true,
           lowLatencyMode: false,
-          backBufferLength: 90,
+          // Leave room for new segments by trimming watched media and limiting read-ahead.
+          backBufferLength: 12,
+          maxBufferLength: 10,
+          maxBufferSize: 32_000_000,
+          maxMaxBufferLength: 24,
+          startPosition,
         });
 
         hlsRef.current = hls;
@@ -821,6 +1019,7 @@ export function VideoPlayer({
               !mediaRecoveryAttempted
             ) {
               mediaRecoveryAttempted = true;
+              void wtRef.current.prepareSourceReplacement(Math.round(video.currentTime * 1000), false, "media_error").catch(() => {});
               hls.recoverMediaError();
             } else {
               hls.destroy();
@@ -828,13 +1027,15 @@ export function VideoPlayer({
               if (
                 data.type === ErrorTypes.MEDIA_ERROR &&
                 playbackMethod !== "transcode" &&
-                !hasTriedTranscode
+                !transcodeRecoveryRef.current.hasTriedTranscode
               ) {
                 console.log(
                   "[VideoPlayer] Direct play failed, trying transcode"
                 );
-                retryWithTranscode();
+                transcodeRecoveryRef.current.retryWithTranscode("media_error");
               } else {
+                const failure = data.type === ErrorTypes.NETWORK_ERROR ? "network_error" : "media_error";
+                void wtRef.current.prepareSourceReplacement(null, false, failure).catch(() => {});
                 setError("Failed to load video. Try a different quality.");
                 setIsLoading(false);
               }
@@ -856,7 +1057,7 @@ export function VideoPlayer({
         hlsRef.current = null;
       }
     };
-  }, [src, playbackMethod, hasServerOffset, resumePositionSeconds, hasTriedTranscode, retryWithTranscode]);
+  }, [src, playbackMethod, hasServerOffset, resumePositionSeconds]);
 
   // A stopped timeline only reports progress; explicitly release the Plex transcoder.
   useEffect(() => {
@@ -895,6 +1096,10 @@ export function VideoPlayer({
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
+    const hasNativeControls = () => video.controls || isPip || document.fullscreenElement === video ||
+      document.pictureInPictureElement === video || Boolean((video as WebkitHTMLVideoElement).webkitDisplayingFullscreen);
+    const acceptsNativeIntent = () => activeRoomId && hasInitializedRef.current && !isNavigatingRef.current &&
+      !wtRef.current.isReplacingSource() && hasNativeControls();
 
     const updateDeliveredSize = () => setDeliveredSize(video.videoWidth > 0 && video.videoHeight > 0 ? `${video.videoWidth}×${video.videoHeight}` : null);
     const onLoadedMetadata = () => {
@@ -911,6 +1116,7 @@ export function VideoPlayer({
 
     const onCanPlay = () => {
       console.log("[VideoPlayer] Can play");
+      if (activeRoomId) wtRef.current.finishSourceRecovery();
       // Don't clear loading here - let onPlaying handle it
       // This ensures loading spinner shows until video actually starts playing
 
@@ -921,27 +1127,37 @@ export function VideoPlayer({
         // HLS already has a start position. Seeking again can restart the stream.
         if (
           !hasServerOffset &&
-          resumePositionSeconds > 0 &&
-          video.currentTime < resumePositionSeconds - 5
+          (activeRoomId
+            ? Math.abs(video.currentTime - resumePositionSeconds) * 1000 > ROOM_POLICY.alignmentToleranceMs
+            : resumePositionSeconds > 0 && video.currentTime < resumePositionSeconds - 5)
         ) {
           console.log(
             `[VideoPlayer] Seeking to resume position: ${resumePositionSeconds}s`
           );
+          if (activeRoomId) expectMediaEffect("seek", resumePositionSeconds);
           video.currentTime = resumePositionSeconds;
         }
 
-        video.play().catch((e) => {
-          console.log("[VideoPlayer] Autoplay blocked:", e.message);
-          video.muted = true;
-          setIsMuted(true);
-          video.play().catch(() => {
-            // Autoplay completely blocked - clear loading and show controls
-            setIsLoading(false);
-            setWantsToPlay(false);
-            setShowControls(true);
+        if (activeRoomId) {
+          // In Watch Together mode, let the room coordinator drive play/pause
+          // so we don't fight the room's lobby/paused/preparing barrier.
+          setIsLoading(false);
+          setScrubberReady(true);
+          setShowControls(true);
+        } else {
+          video.play().catch((e) => {
+            console.log("[VideoPlayer] Autoplay blocked:", e.message);
+            video.muted = true;
+            setIsMuted(true);
+            video.play().catch(() => {
+              // Autoplay completely blocked - clear loading and show controls
+              setIsLoading(false);
+              setWantsToPlay(false);
+              setShowControls(true);
+            });
           });
-        });
-      } else if (wantsToPlay && video.paused) {
+        }
+      } else if (!activeRoomId && wantsToPlay && video.paused) {
         // Resume playback after buffering if user intended to play
         video.play().catch(() => {});
       }
@@ -958,6 +1174,17 @@ export function VideoPlayer({
     const onSeeking = () => {
       // Don't handle seeking during initial load or if navigation is already in progress
       if (!hasInitializedRef.current || isNavigatingRef.current) return;
+      if (activeRoomId) {
+        const target = video.currentTime;
+        if (consumeMediaEffect("seek", target) || !acceptsNativeIntent() || !Number.isFinite(target)) return;
+        const previous = lastPositionRef.current;
+        if (target === previous) return;
+        // Native controls update currentTime before firing seeking. Restore the local frame until the room accepts the seek.
+        expectMediaEffect("seek", previous);
+        video.currentTime = previous;
+        seekToPosition(target);
+        return;
+      }
 
       const isTranscoding =
         playbackMethod === "transcode" || playbackMethod === "direct_stream";
@@ -995,6 +1222,7 @@ export function VideoPlayer({
     };
 
     const onTimeUpdate = () => {
+      if (activeRoomId && video.seeking) return;
       if (!isNavigatingRef.current) lastPositionRef.current = video.currentTime;
       if (Number.isFinite(video.duration) && video.duration > 0) lastDurationRef.current = durationMs ? durationMs / 1000 : video.duration;
       if (!isSeeking) {
@@ -1007,6 +1235,18 @@ export function VideoPlayer({
     };
 
     const onPlay = () => {
+      if (activeRoomId && !consumeMediaEffect("play") && acceptsNativeIntent()) {
+        const { snapshot, clock, status } = wtRef.current.roomState;
+        if (status !== "connected" || snapshot?.phase !== "playing" ||
+            !clock || performance.now() + clock.offsetMs < snapshot.anchor.effectiveAtMs) {
+          if (!video.paused) {
+            expectMediaEffect("pause");
+            video.pause();
+          }
+          sendRoomPlaybackIntent("play");
+          return;
+        }
+      }
       setIsPlaying(true);
       reportProgress("playing");
       // Save successful method preference
@@ -1014,8 +1254,11 @@ export function VideoPlayer({
     };
 
     const onPause = () => {
+      if (activeRoomId && !consumeMediaEffect("pause") && acceptsNativeIntent() && !video.seeking && !video.ended && !video.error) {
+        sendRoomPlaybackIntent("pause");
+      }
       setIsPlaying(false);
-      if (video.controls) setWantsToPlay(false);
+      if (video.controls && !activeRoomId) setWantsToPlay(false);
       reportProgress("paused");
       setShowControls(true);
     };
@@ -1053,7 +1296,7 @@ export function VideoPlayer({
 
       if (playbackMethod !== "transcode" && !hasTriedTranscode) {
         console.log("[VideoPlayer] Direct play failed, trying transcode");
-        retryWithTranscode();
+        retryWithTranscode("media_error");
         return;
       }
 
@@ -1119,6 +1362,12 @@ export function VideoPlayer({
     hasTriedTranscode,
     retryWithTranscode,
     wantsToPlay,
+    activeRoomId,
+    isPip,
+    consumeMediaEffect,
+    expectMediaEffect,
+    seekToPosition,
+    sendRoomPlaybackIntent,
     isTimeBuffered,
     reloadStreamAtPosition,
     onPictureInPictureChange,
@@ -1252,6 +1501,24 @@ export function VideoPlayer({
     }
   }, []);
 
+  const togglePlay = useCallback(() => {
+    if (activeRoomId) {
+      const room = wtRef.current;
+      const snapshot = room.snapshot;
+      if (snapshot) sendRoomPlaybackIntent(snapshot.phase === "playing" || snapshot.resumeAfterPrepare ? "pause" : "play");
+      return;
+    }
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused || !wantsToPlay) {
+      setWantsToPlay(true);
+      video.play().catch(() => {});
+    } else {
+      setWantsToPlay(false);
+      video.pause();
+    }
+  }, [activeRoomId, sendRoomPlaybackIntent, wantsToPlay]);
+
   // Keyboard shortcuts
   useEffect(() => {
     if (background) return;
@@ -1276,13 +1543,7 @@ export function VideoPlayer({
         case " ":
         case "k":
           e.preventDefault();
-          if (video.paused || !wantsToPlay) {
-            setWantsToPlay(true);
-            video.play().catch(() => {});
-          } else {
-            setWantsToPlay(false);
-            video.pause();
-          }
+          togglePlay();
           break;
         case "m":
           e.preventDefault();
@@ -1333,25 +1594,10 @@ export function VideoPlayer({
     showSettingsPanel,
     showQualityMenu,
     episodes.length,
-    wantsToPlay,
+    togglePlay,
   ]);
 
   // Control handlers
-  const togglePlay = () => {
-    const video = videoRef.current;
-    if (video) {
-      if (video.paused || !wantsToPlay) {
-        setWantsToPlay(true);
-        video.play().catch(() => {
-          // If play fails (e.g., not ready), intent is still set
-        });
-      } else {
-        setWantsToPlay(false);
-        video.pause();
-      }
-    }
-  };
-
   const toggleMute = () => {
     const video = videoRef.current;
     if (video) {
@@ -1401,6 +1647,7 @@ export function VideoPlayer({
   useEffect(() => {
     if (
       !autoSkipIntro ||
+      activeRoomId ||
       isLoading ||
       isSeeking ||
       activeMarker?.type !== "intro"
@@ -1410,7 +1657,7 @@ export function VideoPlayer({
     if (autoSkippedRef.current.has(activeMarker.start)) return;
     autoSkippedRef.current.add(activeMarker.start);
     seekToPosition(activeMarker.end, true);
-  }, [autoSkipIntro, isLoading, isSeeking, activeMarker, seekToPosition]);
+  }, [autoSkipIntro, activeRoomId, isLoading, isSeeking, activeMarker, seekToPosition]);
 
   const playNextEpisode = useCallback(() => {
     if (nextEpisode) handleEpisodeSelect(nextEpisode.ratingKey);
@@ -1575,11 +1822,60 @@ export function VideoPlayer({
   return (
     <div
       ref={containerRef}
-      className="group relative flex h-full w-full items-center justify-center bg-black [&_button]:min-h-11 [&_button]:min-w-11"
+      className="flex h-full w-full bg-black"
+    >
+    <div
+      className="group relative flex min-w-0 flex-1 items-center justify-center bg-black [&_button]:min-h-11 [&_button]:min-w-11"
       onFocusCapture={() => setShowControls(true)}
       onMouseMove={resetHideControlsTimer}
       onMouseLeave={() => wantsToPlay && !isSeeking && !containerRef.current?.contains(document.activeElement) && setShowControls(false)}
     >
+      {/* Floating Watch Together Reactions */}
+      {activeRoomId && !hideReactions && (
+        <FloatingReactions reactions={wt.floating} />
+      )}
+
+      {/* Watch Together Sync Action Toast */}
+      {activeRoomId && wt.actionToast && (
+        <div
+          role="status"
+          className="pointer-events-none absolute left-1/2 top-6 z-40 -translate-x-1/2 rounded-full bg-black/80 px-4 py-1.5 text-xs font-semibold text-white shadow-lg ring-1 ring-white/15 backdrop-blur-sm"
+        >
+          {wt.actionToast}
+        </div>
+      )}
+
+      {activeRoomId && <WatchTogetherPlaybackStatus room={wt} />}
+
+      {/* Autoplay-Blocked Sync Recovery */}
+      {activeRoomId && wt.autoplayBlocked && wt.snapshot?.phase === "playing" && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/60">
+          <button
+            type="button"
+            onClick={() => void wt.resumeAfterAutoplayBlock()}
+            className="rounded-lg bg-mango px-6 py-3 text-base font-semibold text-black shadow-xl hover:bg-mango-hover"
+          >
+            Click to Join Sync
+          </button>
+        </div>
+      )}
+
+      {roomBannerError && (
+        <div
+          role="alert"
+          className="absolute inset-x-4 top-20 z-40 flex items-center justify-between gap-3 rounded-md bg-black/90 px-4 py-2.5 text-sm text-red-300 ring-1 ring-red-500/40"
+        >
+          <span>{roomBannerError}</span>
+          <button
+            type="button"
+            onClick={() => setRoomBannerError(null)}
+            aria-label="Dismiss Error"
+            className="rounded p-1 text-white/70 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
       <video
         ref={videoRef}
@@ -1613,11 +1909,11 @@ export function VideoPlayer({
           <div className="absolute left-0 top-0 p-4">
             <button
               onClick={goBack}
-              aria-label="Back"
+              aria-label={backLabel}
               className="flex items-center gap-2 rounded-full bg-black/50 p-2 text-white transition-colors hover:bg-black/70"
             >
               <ArrowLeft className="h-6 w-6" />
-              <span className="hidden sm:inline">Back</span>
+              <span className="hidden sm:inline">{backLabel}</span>
             </button>
           </div>
           {/* Centered spinner - absolutely positioned for true center */}
@@ -1643,14 +1939,14 @@ export function VideoPlayer({
           <p role="alert" className="max-w-full break-words px-4 text-center text-lg text-white">{error}</p>
           <div className="flex flex-wrap items-center justify-center gap-3 px-3">
             <button
-              onClick={() => window.location.reload()}
+              onClick={() => activeRoomId ? reloadStreamAtPosition(lastPositionRef.current, true) : window.location.reload()}
               className="rounded bg-mango px-6 py-2 font-medium text-black transition-colors hover:bg-mango-hover"
             >
               Retry
             </button>
             {!hasTriedTranscode && playbackMethod !== "transcode" && (
               <button
-                onClick={retryWithTranscode}
+                onClick={() => retryWithTranscode()}
                 className="rounded bg-white/20 px-6 py-2 font-medium text-white transition-colors hover:bg-white/30"
               >
                 Try Transcoding
@@ -1679,11 +1975,11 @@ export function VideoPlayer({
         <div className="shrink-0 bg-gradient-to-b from-black/70 via-black/30 to-transparent p-4 pb-12 [@media(max-height:480px)]:p-2 [@media(max-height:480px)]:pb-4">
           <button
             onClick={goBack}
-            aria-label="Back"
+            aria-label={backLabel}
             className="flex items-center gap-2 rounded-full p-2 text-white transition-colors hover:bg-white/10"
           >
             <ArrowLeft className="h-6 w-6" />
-            <span className="hidden sm:inline">Back</span>
+            <span className="hidden sm:inline">{backLabel}</span>
           </button>
         </div>
 
@@ -1699,7 +1995,7 @@ export function VideoPlayer({
           }}
           role="button"
           tabIndex={0}
-          aria-label={wantsToPlay ? "Pause video" : "Play video"}
+          aria-label={wantsToPlay ? "Pause Video" : "Play Video"}
         />
 
         {/* Bottom controls */}
@@ -1828,7 +2124,7 @@ export function VideoPlayer({
           {/* Control buttons */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              {(castAvailable || isCasting) && <button onClick={chooseCastTarget} aria-label={isCasting ? "Manage casting" : "Cast"} className={`flex h-11 w-11 items-center justify-center rounded ${isCasting ? "text-accent-primary" : "text-white"}`}><Cast className="h-5 w-5" /></button>}
+              {(castAvailable || isCasting) && <button onClick={chooseCastTarget} aria-label={isCasting ? "Manage Casting" : "Cast"} className={`flex h-11 w-11 items-center justify-center rounded ${isCasting ? "text-accent-primary" : "text-white"}`}><Cast className="h-5 w-5" /></button>}
               {castError && <span role="alert" className="max-w-60 text-sm text-white">{castError}</span>}
               <button
                 onClick={togglePlay}
@@ -1845,7 +2141,7 @@ export function VideoPlayer({
               <button
                 onClick={skipBack}
                 className="rounded p-2 text-white transition-colors hover:bg-white/10"
-                aria-label={`Rewind ${BUTTON_SKIP_DURATION} seconds`}
+                aria-label={`Rewind ${BUTTON_SKIP_DURATION} Seconds`}
               >
                 <span className="relative flex h-6 w-6 items-center justify-center">
                   <RotateCcw className="h-6 w-6" />
@@ -1858,7 +2154,7 @@ export function VideoPlayer({
               <button
                 onClick={skipForward}
                 className="rounded p-2 text-white transition-colors hover:bg-white/10"
-                aria-label={`Forward ${BUTTON_SKIP_DURATION} seconds`}
+                aria-label={`Forward ${BUTTON_SKIP_DURATION} Seconds`}
               >
                 <span className="relative flex h-6 w-6 items-center justify-center">
                   <RotateCw className="h-6 w-6" />
@@ -1899,7 +2195,7 @@ export function VideoPlayer({
                 className="relative hidden min-h-11 min-w-11 items-center justify-center gap-1.5 rounded bg-black/60 px-2 py-1 text-xs text-white/70 sm:flex cursor-help"
                 tabIndex={0}
                 role="button"
-                aria-label="Stream information"
+                aria-label="Stream Information"
                 aria-expanded={showTooltip}
                 onClick={() => setShowTooltip((value) => !value)}
                 onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setShowTooltip((value) => !value); } }}
@@ -1915,14 +2211,14 @@ export function VideoPlayer({
                 )}
                 <span className="[@media(max-height:480px)]:hidden">{getMethodLabel()}</span>
                 {quality && (
-                  <span className="text-white/50 [@media(max-height:480px)]:hidden">• Requested: {quality.label}</span>
+                  <span className="ml-2 text-white/50 [@media(max-height:480px)]:hidden">Requested: {quality.label}</span>
                 )}
 
-                {deliveredSize && <span className="[@media(max-height:480px)]:hidden">• Delivered: {deliveredSize}</span>}
+                {deliveredSize && <span className="ml-2 [@media(max-height:480px)]:hidden">Delivered: {deliveredSize}</span>}
 
                 {showTooltip && mediaInfo && (
                   <div className="absolute bottom-full right-0 mb-2 w-56 rounded-lg bg-black/95 p-3 shadow-2xl ring-1 ring-white/20 text-left">
-                    <div className="mb-2 text-xs font-semibold text-white/90 uppercase tracking-wide">
+                    <div className="mb-2 text-xs font-semibold text-white/90 tracking-wide">
                       Stream Info
                     </div>
                     <div className="space-y-1 text-xs">
@@ -1958,6 +2254,38 @@ export function VideoPlayer({
                   </div>
                 )}
               </div>
+
+              {/* Watch Together / Chat Button */}
+              {activeRoomId ? (
+                <button
+                  type="button"
+                  onClick={() => setShowChatSidebar((v) => !v)}
+                  className={`relative rounded p-2 transition-colors hover:bg-white/10 ${
+                    showChatSidebar ? "text-mango" : "text-white"
+                  }`}
+                  aria-expanded={showChatSidebar}
+                  aria-label={showChatSidebar ? "Hide Chat" : "Show Chat"}
+                  title={showChatSidebar ? "Hide Chat" : "Show Chat"}
+                >
+                  <MessageSquare className="h-5 w-5" />
+                  {!showChatSidebar && wt.unreadCount > 0 && (
+                    <span className="absolute right-0.5 top-0.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-mango px-1 text-[10px] font-bold text-black">
+                      {wt.unreadCount > 9 ? "9+" : wt.unreadCount}
+                    </span>
+                  )}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={startingRoom}
+                  onClick={() => void handleStartWatchTogetherMidPlayback()}
+                  className="rounded p-2 text-white transition-colors hover:bg-white/10 disabled:opacity-50"
+                  aria-label="Watch Together"
+                  title="Watch Together"
+                >
+                  <Users className="h-5 w-5" />
+                </button>
+              )}
 
               {/* Episode list button - only for TV shows */}
               {episodes.length > 0 && (
@@ -2007,7 +2335,7 @@ export function VideoPlayer({
               <button
                 onClick={toggleFullscreen}
                 className="rounded p-2 text-white transition-colors hover:bg-white/10"
-                aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                aria-label={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
               >
                 {isFullscreen ? (
                   <Minimize className="h-5 w-5" />
@@ -2053,7 +2381,7 @@ export function VideoPlayer({
               <button
                 aria-pressed={settingsTab === "quality"}
                 onClick={() => setSettingsTab("quality")}
-                className={`flex-1 px-3 py-2 text-xs font-semibold uppercase tracking-wide transition-colors ${
+                className={`flex-1 px-3 py-2 text-xs font-semibold tracking-wide transition-colors ${
                   settingsTab === "quality"
                     ? "bg-white/10 text-white"
                     : "text-white/50 hover:text-white/70"
@@ -2066,7 +2394,7 @@ export function VideoPlayer({
               <button
                 aria-pressed={settingsTab === "audio"}
                 onClick={() => setSettingsTab("audio")}
-                className={`flex-1 px-3 py-2 text-xs font-semibold uppercase tracking-wide transition-colors ${
+                className={`flex-1 px-3 py-2 text-xs font-semibold tracking-wide transition-colors ${
                   settingsTab === "audio"
                     ? "bg-white/10 text-white"
                     : "text-white/50 hover:text-white/70"
@@ -2079,7 +2407,7 @@ export function VideoPlayer({
               <button
                 aria-pressed={settingsTab === "subtitles"}
                 onClick={() => setSettingsTab("subtitles")}
-                className={`flex-1 px-3 py-2 text-xs font-semibold uppercase tracking-wide transition-colors ${
+                className={`flex-1 px-3 py-2 text-xs font-semibold tracking-wide transition-colors ${
                   settingsTab === "subtitles"
                     ? "bg-white/10 text-white"
                     : "text-white/50 hover:text-white/70"
@@ -2135,7 +2463,7 @@ export function VideoPlayer({
                       {track.codec && (
                         <span className="text-xs text-white/40">
                           {track.codec.toUpperCase()}
-                          {track.channels && ` • ${track.channels}ch`}
+                          {track.channels && ` ${track.channels === 6 ? "5.1" : track.channels === 8 ? "7.1" : `${track.channels}ch`}`}
                         </span>
                       )}
                     </div>
@@ -2333,9 +2661,60 @@ export function VideoPlayer({
           }}
           role="button"
           tabIndex={0}
-          aria-label="Close episode panel"
+          aria-label="Close Episode Panel"
         />
       )}
+    </div>
+
+    {/* Side-by-side Teleparty-style Chat Sidebar */}
+    {activeRoomId && showChatSidebar && (
+      <PlayerWatchTogetherSidebar
+        snapshot={wt.snapshot}
+        invitation={wt.invitation}
+        isHost={wt.isHost}
+        connected={wt.connected}
+        chatSelf={wt.chatSelf}
+        messages={wt.messages}
+        roster={wt.roster}
+        chatError={wt.chatError}
+        hideReactions={hideReactions}
+        onToggleHideReactions={() => setHideReactions((v) => !v)}
+        onSendMessage={wt.sendMessage}
+        onToggleReaction={wt.toggleReaction}
+        onFloatingReaction={wt.sendFloatingReaction}
+        onUpdateProfile={wt.updateProfile}
+        onDeleteMessage={wt.deleteMessage}
+        onKickChatter={wt.isHost ? wt.kickChatter : undefined}
+        onResync={wt.resync}
+        onToggleControlMode={
+          wt.isHost && wt.snapshot
+            ? () =>
+                wt.setPolicy(
+                  wt.snapshot!.policy.autoAdvance,
+                  wt.snapshot!.policy.controlMode === "host_only"
+                    ? "everyone"
+                    : "host_only"
+                )
+            : undefined
+        }
+        onLeave={async () => {
+          try {
+            await wt.leaveRoom();
+            navigate("/app", { replace: true });
+          } catch (error) {
+            wt.showToast(error instanceof Error ? error.message : "Unable to leave the room.");
+          }
+        }}
+        onEnd={wt.isHost ? async () => {
+          try {
+            if (await wt.endRoom()) navigate("/app", { replace: true });
+          } catch (error) {
+            wt.showToast(error instanceof Error ? error.message : "Unable to end the room.");
+          }
+        } : undefined}
+        onClose={() => setShowChatSidebar(false)}
+      />
+    )}
     </div>
   );
 }

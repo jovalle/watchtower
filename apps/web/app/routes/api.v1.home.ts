@@ -2,7 +2,6 @@ import type { LoaderFunctionArgs } from "@remix-run/node";
 import {
   personalRecommendations,
   resolveTrendingLibraryMatches,
-  splitContinueWatching,
 } from "~/lib/home.server";
 import { getUserSettings, DEFAULT_PREFERENCES } from "~/lib/settings/storage.server";
 import type { HomeResponse } from "~/lib/native/contract";
@@ -32,18 +31,22 @@ export async function loader({ request }: LoaderFunctionArgs) {
     if (recent && !recent.success) errors.push("Recently Added could not be loaded.");
     if (promoted && !promoted.success) errors.push("Collections could not be loaded.");
     if (trending && !trending.success) errors.push("Trending could not be loaded.");
-    const split = splitContinueWatching(
-      continuing?.success ? continuing.data : [],
-    );
-    const continueItems = split.continuing;
-    const nextEpisodes = split.nextEpisodes;
+    const continuingRaw = continuing?.success ? continuing.data : [];
+    const seenContinue = new Set<string>();
+    const unifiedContinue = continuingRaw.filter((item) => {
+      const key = item.grandparentRatingKey && item.type === "episode"
+        ? `show:${item.grandparentRatingKey}`
+        : `item:${item.ratingKey}`;
+      if (seenContinue.has(key)) return false;
+      seenContinue.add(key);
+      return true;
+    });
     const recentItems = recent?.success ? recent.data.filter((item) => item.type === "movie" || item.type === "show") : [];
     const resolvedTrending = trending?.success
       ? await resolveTrendingLibraryMatches(client, trending.data.slice(0, 20))
       : [];
     const rows: HomeResponse["rows"] = [];
-    if (continueItems.length) rows.push({ id: "continue-watching", kind: "continue_watching", title: "Continue Watching", items: continueItems.map(mediaSummary) });
-    if (nextEpisodes.length) rows.push({ id: "next-episodes", kind: "next_episodes", title: "Next episodes for you", items: nextEpisodes.map(mediaSummary) });
+    if (unifiedContinue.length) rows.push({ id: "continue-watching", kind: "continue_watching", title: "Continue Watching", items: unifiedContinue.map(mediaSummary) });
     if (recentItems.length) rows.push({ id: "recently-added", kind: "recently_added", title: "Recently Added", items: recentItems.map(mediaSummary) });
     if (recommended?.items.length) rows.push({ id: "recommendations", kind: "recommendations", title: recommended.title, items: recommended.items.map(mediaSummary) });
     if (resolvedTrending.length) rows.push({
@@ -51,7 +54,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
       kind: "trending",
       title: "Trending Now",
       items: resolvedTrending.map(({ recommendation, match }) => match
-        ? mediaSummary(match)
+        ? {
+            ...mediaSummary(match),
+            external: { provider: "tmdb" as const, id: String(recommendation.id), type: recommendation.type },
+          }
         : {
             ratingKey: null,
             type: recommendation.type,

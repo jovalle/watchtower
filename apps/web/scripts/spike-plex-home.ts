@@ -1,6 +1,7 @@
 /** Operator-only Plex Home API shape probe. Output contains keys and value types only. */
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { getPlexClientId } from "~/lib/auth/plex.server";
 
 const token = process.env.PLEX_TOKEN;
 if (!token) throw new Error("PLEX_TOKEN is required; no request was sent.");
@@ -11,7 +12,12 @@ function shape(value: unknown): unknown {
   return value === null ? "null" : typeof value;
 }
 
-const headers = { Accept: "application/json", "X-Plex-Token": token, "X-Plex-Product": "Watchtower" };
+const headers = {
+  Accept: "application/json",
+  "X-Plex-Token": token,
+  "X-Plex-Product": "Watchtower",
+  "X-Plex-Client-Identifier": getPlexClientId(),
+};
 const usersResponse = await fetch("https://plex.tv/api/v2/home/users", { headers });
 if (!usersResponse.ok) throw new Error(`Plex Home list failed with HTTP ${usersResponse.status}`);
 const users = await usersResponse.json();

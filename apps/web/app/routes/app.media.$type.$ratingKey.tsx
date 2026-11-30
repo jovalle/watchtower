@@ -28,7 +28,9 @@ import {
   Subtitles,
   RotateCcw,
   Film,
+  Users,
 } from "lucide-react";
+import { createRoomForRatingKey } from "~/lib/rooms/client";
 import { Container } from "~/components/layout";
 import { CastRow, MediaCard, MediaRow } from "~/components/media";
 import { TrailerModal } from "~/components/media/TrailerModal";
@@ -1292,6 +1294,35 @@ function LibraryDetail({ data }: { data: LoaderData }) {
     navigate(`/app/watch/${metadata.ratingKey}`);
   };
 
+  const [startingWatchTogether, setStartingWatchTogether] = useState(false);
+  const [watchTogetherError, setWatchTogetherError] = useState<string | null>(null);
+
+  const handleWatchTogether = async () => {
+    if (startingWatchTogether) return;
+    const targetRatingKey =
+      (type === "show" || type === "season") && onDeck
+        ? onDeck.episodeRatingKey
+        : metadata.ratingKey;
+    const targetOffset =
+      (type === "show" || type === "season") && onDeck
+        ? onDeck.viewOffset ?? 0
+        : viewOffset ?? 0;
+    setStartingWatchTogether(true);
+    setWatchTogetherError(null);
+    try {
+      const envelope = await createRoomForRatingKey(targetRatingKey, {
+        startPositionMs: targetOffset,
+      });
+      navigate(`/app/rooms/${encodeURIComponent(envelope.snapshot.roomId)}`);
+    } catch (err) {
+      setWatchTogetherError(
+        err instanceof Error ? err.message : "Could not start Watch Together."
+      );
+    } finally {
+      setStartingWatchTogether(false);
+    }
+  };
+
   const [isInList, setIsInList] = useState(initialIsInWatchlist);
   const [isAddingToList, setIsAddingToList] = useState(false);
   const [showTrailer, setShowTrailer] = useState(false);
@@ -1425,7 +1456,7 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                     {/* On Deck indicator */}
                     {onDeck && (
                       <div className="mt-2 text-center text-xs text-foreground-secondary sm:mt-3 sm:text-sm">
-                        On Deck — S{onDeck.seasonIndex} · E{onDeck.episodeIndex}
+                        On Deck — S{onDeck.seasonIndex} E{onDeck.episodeIndex}
                       </div>
                     )}
                   </div>
@@ -1491,6 +1522,11 @@ function LibraryDetail({ data }: { data: LoaderData }) {
 
                   {/* Action buttons - full width on mobile, inline on desktop */}
                   <div role="group" aria-label="Media Actions" className="mb-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+                    {watchTogetherError && (
+                      <p role="alert" className="w-full text-sm text-red-400">
+                        {watchTogetherError}
+                      </p>
+                    )}
                     <Button
                       variant="primary"
                       size="lg"
@@ -1500,6 +1536,18 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                       <Play className="mr-2 h-5 w-5 fill-current" />
                       {playButtonLabel()}
                     </Button>
+                    {((type === "show" || type === "season") ? Boolean(onDeck) : true) && (
+                      <Button
+                        variant="secondary"
+                        size="lg"
+                        disabled={startingWatchTogether}
+                        onClick={() => void handleWatchTogether()}
+                        className="w-full sm:w-auto"
+                      >
+                        <Users className="mr-2 h-5 w-5" />
+                        {startingWatchTogether ? "Starting Lobby…" : "Watch Together"}
+                      </Button>
+                    )}
                     {watchlistButton}
                     {trailerButton}
                     {requestButton}
@@ -1668,10 +1716,10 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                         </Typography>
                         <Typography
                           variant="caption"
-                          className="text-foreground-muted"
+                          className="flex items-center gap-2.5 text-foreground-muted"
                         >
-                          Episode {episode.index}
-                          {episode.duration && ` · ${episode.duration}`}
+                          <span>Episode {episode.index}</span>
+                          {episode.duration && <span>{episode.duration}</span>}
                         </Typography>
                       </div>
                     </Link>
@@ -1911,6 +1959,16 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                           : isWatched
                           ? "Play Again"
                           : "Play"}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="lg"
+                        disabled={startingWatchTogether}
+                        onClick={() => void handleWatchTogether()}
+                        className="w-full sm:w-auto"
+                      >
+                        <Users className="mr-2 h-5 w-5" />
+                        {startingWatchTogether ? "Starting Lobby…" : "Watch Together"}
                       </Button>
                       {viewOffset && (
                         <Button

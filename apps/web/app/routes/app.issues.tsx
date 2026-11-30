@@ -10,9 +10,13 @@ import {
   useActionData,
   useLoaderData,
   useNavigation,
+  useSearchParams,
 } from "@remix-run/react";
+import { ChevronRight, MessageSquare } from "lucide-react";
 import { requireUser } from "~/lib/auth/user.server";
 import { seerrForUser, type SeerrTitle } from "~/lib/integrations/seerr.server";
+import { seerrPosterUrl } from "~/lib/integrations/artwork";
+import { MediaPoster, MediaStatus, mediaLinkClass, mediaRowClass } from "~/components/seerr/media";
 import {
   listParams,
   mediaTitles,
@@ -51,7 +55,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
         : null;
     const [data, search] = await Promise.all([
       client.getIssues(userId, page, filter),
-      q
+      q && !selected
         ? client.search(q, userId)
         : Promise.resolve({ results: [] as SeerrTitle[] }),
     ]);
@@ -121,6 +125,7 @@ export default function IssuesPage() {
     useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const navigation = useNavigation();
+  const [params] = useSearchParams();
   return (
     <SeerrPage
       title="Issues"
@@ -129,9 +134,10 @@ export default function IssuesPage() {
       {error && <SeerrError error={error} />}
       {!error && (
         <>
-          <section className="mb-8 rounded-lg border border-border-subtle bg-background-secondary p-5">
+          <section className="mb-9 rounded-xl border border-border-subtle bg-background-secondary p-4 sm:p-5">
             <h2 className="mb-4 text-lg font-semibold">Report an Issue</h2>
             <Form method="get" className="flex flex-wrap items-end gap-3">
+              {filter !== "all" && <input type="hidden" name="filter" value={filter} />}
               <label className="flex min-w-0 flex-1 flex-col gap-2 text-sm">
                 Find a Movie or Series
                 <input
@@ -144,27 +150,41 @@ export default function IssuesPage() {
               </label>
               <button className={controlClass}>Search</button>
             </Form>
-            {q && !matches.length && (
+            {q && !selected && !matches.length && (
               <p className="mt-4 text-sm text-foreground-secondary">
                 No tracked titles found. Try another title.
               </p>
             )}
-            <div className="mt-3 flex flex-wrap gap-2">
-              {matches.map((item) => (
-                <Link
-                  key={`${item.mediaType}-${item.id}`}
-                  to={`?type=${item.mediaType}&tmdbId=${item.id}`}
-                  className={`${controlClass} max-w-full break-words`}
-                >
-                  <span className="min-w-0 break-words">{item.title || item.name}</span>
-                </Link>
-              ))}
-            </div>
+            {!selected && !!matches.length && (
+              <ul aria-label="Matching Titles" className="mt-4 grid gap-2 sm:grid-cols-2">
+                {matches.map((item) => {
+                  const query = new URLSearchParams(params);
+                  query.set("type", item.mediaType);
+                  query.set("tmdbId", String(item.id));
+                  return (
+                    <li key={`${item.mediaType}-${item.id}`} className={`${mediaRowClass} min-w-0 bg-background-primary`}>
+                      <Link to={{ search: query.toString() }} className={mediaLinkClass}>
+                        <MediaPoster src={seerrPosterUrl(item.posterPath)} />
+                        <span className="min-w-0 flex-1">
+                          <span className="line-clamp-2 font-medium [overflow-wrap:anywhere] group-hover:underline">{item.title || item.name || `Title #${item.id}`}</span>
+                          <span className="text-xs text-foreground-muted">{item.mediaType === "tv" ? "Series" : "Movie"}</span>
+                        </span>
+                        <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-foreground-muted" />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
             {selected?.mediaInfo && (
-              <Form method="post" className="mt-5 space-y-4">
-                <h3 className="break-words font-medium">
-                  {selected.title || selected.name}
-                </h3>
+              <Form method="post" className="mt-5 space-y-4 border-t border-border-emphasis pt-5">
+                <div className="flex items-center gap-3">
+                  <MediaPoster src={seerrPosterUrl(selected.posterPath)} />
+                  <div className="min-w-0">
+                    <h3 className="font-semibold [overflow-wrap:anywhere]">{selected.title || selected.name || `Title #${selected.id}`}</h3>
+                    <p className="mt-1 text-xs text-foreground-muted">{selected.mediaInfo.mediaType === "tv" ? "Series" : "Movie"}</p>
+                  </div>
+                </div>
                 <input
                   type="hidden"
                   name="mediaId"
@@ -212,42 +232,36 @@ export default function IssuesPage() {
               </p>
             )}
           </section>
-          <ListFilter value={filter} options={filters} />
+          <h2 className="mb-2 text-xl font-semibold">Reported Issues</h2>
+          <ListFilter value={filter} options={filters} label="Issue Status" />
           {!items.length && (
-            <p className="py-8 text-foreground-secondary">
-              No issues match this filter.
-            </p>
+            <div className="rounded-xl border border-border-subtle bg-background-secondary px-5 py-10 text-center">
+              <MessageSquare aria-hidden="true" className="mx-auto mb-3 size-6 text-foreground-muted" />
+              <h3 className="text-lg font-semibold">{filter === "all" ? "No Issues Reported" : "No Matching Issues"}</h3>
+              <p className="mt-1 text-sm text-foreground-secondary">{filter === "all" ? "Issues you report will appear here." : "Choose another status to see more issues."}</p>
+            </div>
           )}
-          <div className="space-y-3">
+          <ul className="space-y-2">
             {items.map((item) => (
-              <Link
-                key={item.id}
-                to={`/app/issues/${item.id}`}
-                className="flex items-center gap-4 rounded-lg border border-border-subtle bg-background-secondary p-4 hover:border-border-emphasis"
-              >
-                {item.posterUrl && (
-                  <img
-                    src={item.posterUrl}
-                    alt=""
-                    className="h-24 w-16 rounded object-cover"
-                  />
-                )}
-                <div className="min-w-0 flex-1">
-                  <h2 className="break-words font-semibold">{item.title}</h2>
-                  <p className="mt-1 text-sm text-foreground-secondary">
-                    {issueTypes[item.issueType] || "Other"} ·{" "}
-                    {item.createdAt.slice(0, 10)}
-                  </p>
-                  <p className="mt-2 line-clamp-2 break-words text-sm text-foreground-secondary">
-                    {item.comments[0]?.message}
-                  </p>
-                </div>
-                <span className="shrink-0 text-sm text-accent-primary">
-                  {item.status === 2 ? "Resolved" : "Open"}
-                </span>
-              </Link>
+              <li key={item.id} className={`${mediaRowClass} bg-background-secondary`}>
+                <Link to={`/app/issues/${item.id}`} className={mediaLinkClass}>
+                  <MediaPoster src={item.posterUrl} />
+                  <div className="min-w-0 flex-1">
+                    <h3 title={item.title} className="line-clamp-2 font-semibold [overflow-wrap:anywhere] group-hover:underline">{item.title}</h3>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground-muted">
+                      <MediaStatus state={item.status === 2 ? "Resolved" : "Open"} />
+                      <span>{issueTypes[item.issueType] || "Other"}</span>
+                      <time dateTime={item.createdAt}>{item.createdAt.slice(0, 10)}</time>
+                    </div>
+                    {item.comments[0]?.message && (
+                      <p className="mt-1.5 line-clamp-2 text-sm text-foreground-secondary [overflow-wrap:anywhere]">{item.comments[0].message}</p>
+                    )}
+                  </div>
+                  <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-foreground-muted" />
+                </Link>
+              </li>
             ))}
-          </div>
+          </ul>
           <Pagination page={page} pages={pages} />
         </>
       )}

@@ -1,6 +1,7 @@
 # TV backend E2E harness
 
-This harness uses only isolated fake credentials and data under `./tmp/tv-e2e`.
+Run these commands from `apps/web/`. This harness uses only isolated fake credentials and data under `./tmp/tv-e2e`.
+Android release packaging and signing checks are in [`apps/android/scripts/release`](../../../android/scripts/release/).
 It provides movie and show libraries, Specials plus two regular seasons, episode
 markers and `allLeaves`, Continue Watching and next-episode data, multipart and
 subtitled media, collections, playlists, search, HLS, and mutation call auditing.
@@ -30,10 +31,10 @@ Forward the fixture port so the Mac browser and emulator can use the same addres
 
 ```sh
 adb -s emulator-5554 reverse tcp:9031 tcp:9031
-adb -s emulator-5554 install -r android-tv/app/build/outputs/apk/debug/app-debug.apk
+adb -s emulator-5554 install -r ../android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Launch Watchtower and enter `http://127.0.0.1:9031`. After typing, close the TV keyboard with Back, then press Down and Select on Continue. Approve the displayed code from the repository root:
+Launch Watchtower, select **Enter Server Address**, and enter `http://127.0.0.1:9031`. After typing, close the TV keyboard with Back, then press Down and Select on **Continue**. Approve the displayed code from `apps/web/`:
 
 ```sh
 bun scripts/tv-e2e/pair.ts BCDF-GHJK

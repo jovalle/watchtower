@@ -63,6 +63,26 @@
   }
 }
 
+.chat-viewport {
+  top: var(--chat-top, 0px);
+  height: var(--chat-height, 100dvh);
+  padding-bottom: max(0px, calc(env(safe-area-inset-bottom, 0px) + var(--chat-height, 100dvh) - 100dvh));
+  container: chat / size;
+}
+
+@container chat (max-height: 300px) {
+  .chat-room-playback {
+    display: none;
+  }
+}
+
+@container chat (max-height: 250px) {
+  .chat-viewport:has(input:focus) .chat-room-heading,
+  .chat-viewport:has(input:focus) .chat-panel-heading {
+    display: none;
+  }
+}
+
 @keyframes fadeSlideIn {
   from {
     opacity: 0;
@@ -71,6 +91,35 @@
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes wtFloatReaction {
+  0% {
+    opacity: 1;
+    transform: translateY(6px) scale(0.85);
+  }
+  10% {
+    opacity: 1;
+    transform: translateY(0) scale(1.08);
+  }
+  80% {
+    opacity: 0.95;
+    transform: translateY(-110px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-150px) scale(0.85);
+  }
+}
+
+.animate-wt-reaction {
+  animation: wtFloatReaction 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-wt-reaction {
+    animation: none !important;
   }
 }
 
@@ -120,16 +169,15 @@
 
   body {
     margin: 0;
+    margin-inline-end: var(--page-scrollbar-gap, 0px);
     padding: 0;
     font-feature-settings: "kern" 1, "liga" 1;
     background-color: var(--color-background-primary);
     color: var(--color-foreground-primary);
-    /* Ensure body fills viewport and prevents overflow artifacts */
+    /* Keep the document as the scroll container when clipping artwork. */
     min-height: 100vh;
     min-height: 100dvh; /* Dynamic viewport height for mobile */
-    overflow-x: hidden;
-    /* Prevent pull-to-refresh and overscroll on mobile */
-    overscroll-behavior: none;
+    overflow-x: clip;
     /* Safe area padding for notched devices */
     padding-bottom: env(safe-area-inset-bottom);
   }

@@ -118,6 +118,8 @@ jobs:
           context: apps/web
           platforms: linux/amd64,linux/arm64
           push: true
+          build-args: |
+            WATCHTOWER_RELEASE_CHANNEL=official
           tags: |
             ${{ env.IMAGE_NAME }}:${{ steps.version.outputs.version }}
             ${{ env.IMAGE_NAME }}:${{ steps.version.outputs.major }}

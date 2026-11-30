@@ -11,10 +11,10 @@ import { seerrForUser, type SeerrTitle } from "~/lib/integrations/seerr.server";
 export const meta = () => [{ title: "Discover | Watchtower" }];
 const feeds = [
   ["Trending", "trending"],
-  ["Popular movies", "movies"],
-  ["Popular series", "tv"],
-  ["Upcoming movies", "movies/upcoming"],
-  ["Upcoming series", "tv/upcoming"],
+  ["Popular Movies", "movies"],
+  ["Popular Series", "tv"],
+  ["Upcoming Movies", "movies/upcoming"],
+  ["Upcoming Series", "tv/upcoming"],
 ] as const;
 const statuses: Record<number, string> = {
   2: "Requested",
@@ -113,8 +113,9 @@ export default function DiscoverPage() {
                     <h3 className="mt-3 truncate text-sm font-medium">
                       {title}
                     </h3>
-                    <p className="mt-1 text-xs text-foreground-secondary">
-                      {year} · {item.mediaType === "tv" ? "Series" : "Movie"}
+                    <p className="mt-1 flex items-center gap-2 text-xs text-foreground-secondary">
+                      {year && <span>{year}</span>}
+                      <span>{item.mediaType === "tv" ? "Series" : "Movie"}</span>
                     </p>
                   </button>
                 );
