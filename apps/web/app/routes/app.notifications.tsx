@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import { requireUser } from "~/lib/auth/user.server";
 import { requireServerToken } from "~/lib/auth/session.server";
 import { requestInbox } from "~/lib/integrations/notifications.server";
+import { buildProxiedExternalImageUrl } from "~/lib/plex/images";
 import { MediaPoster, MediaStatus, mediaLinkClass, mediaRowClass } from "~/components/seerr/media";
 import { controlClass, ListFilter, SeerrError, SeerrPage } from "~/components/seerr/SeerrPage";
 import { Button } from "~/components/ui/Button";
@@ -16,7 +17,18 @@ export async function loader({ request }: LoaderFunctionArgs) {
   await requireServerToken(request);
   const user = await requireUser(request);
   const { notifications, error, limited } = await requestInbox(user.id, undefined, { backfillArtwork: true });
-  return json({ notifications, error, limited, asOf: Date.now() }, { headers: { "Cache-Control": "private, no-store" } });
+  return json(
+    {
+      notifications: notifications.map((item) => ({
+        ...item,
+        posterUrl: buildProxiedExternalImageUrl(item.posterUrl),
+      })),
+      error,
+      limited,
+      asOf: Date.now(),
+    },
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
 }
 
 const filters = ["all", "unread"];

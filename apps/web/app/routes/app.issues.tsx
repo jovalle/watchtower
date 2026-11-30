@@ -16,6 +16,7 @@ import { ChevronRight, MessageSquare } from "lucide-react";
 import { requireUser } from "~/lib/auth/user.server";
 import { seerrForUser, type SeerrTitle } from "~/lib/integrations/seerr.server";
 import { seerrPosterUrl } from "~/lib/integrations/artwork";
+import { buildProxiedExternalImageUrl } from "~/lib/plex/images";
 import { MediaPoster, MediaStatus, mediaLinkClass, mediaRowClass } from "~/components/seerr/media";
 import {
   listParams,
@@ -60,7 +61,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
         : Promise.resolve({ results: [] as SeerrTitle[] }),
     ]);
     return json({
-      items: await mediaTitles(client, userId, data.results),
+      items: (await mediaTitles(client, userId, data.results)).map((item) => ({
+        ...item,
+        posterUrl: buildProxiedExternalImageUrl(item.posterUrl),
+      })),
       pages: data.pageInfo.pages,
       page,
       filter,
@@ -164,7 +168,7 @@ export default function IssuesPage() {
                   return (
                     <li key={`${item.mediaType}-${item.id}`} className={`${mediaRowClass} min-w-0 bg-background-primary`}>
                       <Link to={{ search: query.toString() }} className={mediaLinkClass}>
-                        <MediaPoster src={seerrPosterUrl(item.posterPath)} />
+                        <MediaPoster src={buildProxiedExternalImageUrl(seerrPosterUrl(item.posterPath))} />
                         <span className="min-w-0 flex-1">
                           <span className="line-clamp-2 font-medium [overflow-wrap:anywhere] group-hover:underline">{item.title || item.name || `Title #${item.id}`}</span>
                           <span className="text-xs text-foreground-muted">{item.mediaType === "tv" ? "Series" : "Movie"}</span>
@@ -179,7 +183,7 @@ export default function IssuesPage() {
             {selected?.mediaInfo && (
               <Form method="post" className="mt-5 space-y-4 border-t border-border-emphasis pt-5">
                 <div className="flex items-center gap-3">
-                  <MediaPoster src={seerrPosterUrl(selected.posterPath)} />
+                  <MediaPoster src={buildProxiedExternalImageUrl(seerrPosterUrl(selected.posterPath))} />
                   <div className="min-w-0">
                     <h3 className="font-semibold [overflow-wrap:anywhere]">{selected.title || selected.name || `Title #${selected.id}`}</h3>
                     <p className="mt-1 text-xs text-foreground-muted">{selected.mediaInfo.mediaType === "tv" ? "Series" : "Movie"}</p>

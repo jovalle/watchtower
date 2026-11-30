@@ -193,6 +193,7 @@ import {
   buildPosterUrl,
   buildBackdropUrl,
   buildPlexImageUrl,
+  buildProxiedExternalImageUrl,
 } from "~/lib/plex/images";
 
 function formatRuntime(durationMs?: number): string | null {
@@ -1087,7 +1088,11 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
         ]);
 
         if (recsResult?.success) {
-          loaderData.recommendations = recsResult.data;
+          loaderData.recommendations = recsResult.data.map((rec) => ({
+            ...rec,
+            posterUrl: buildProxiedExternalImageUrl(rec.posterUrl),
+            backdropUrl: buildProxiedExternalImageUrl(rec.backdropUrl),
+          }));
         }
         if (trailerKey) {
           loaderData.trailerKey = trailerKey;
