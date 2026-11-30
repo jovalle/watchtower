@@ -18,13 +18,13 @@ To update, reuse the same code or URL and install the new version over the exist
 
 - macOS, Linux, or Windows with an Android SDK installation.
 - JDK 21 for local builds. GitHub Actions uses JDK 25. The Android module uses Java 17 source and target compatibility.
-- Android SDK platform 37 and build-tools `36.0.0`.
-- Android settings: `compileSdk = 37`, `targetSdk = 36`, and `minSdk = 28`.
+- Android SDK platform 37.1 and build-tools `36.0.0`.
+- Android settings use compile SDK 37.1, target SDK 36, and minimum SDK 28.
 - Gradle wrapper `9.8.0`.
 - Android Gradle Plugin `9.4.1`.
 - Kotlin `2.4.20`.
 
-The version catalog also pins Compose BOM `2026.09.00`, Compose for TV `1.1.0`, Media3 `1.11.1`, OkHttp `5.5.0`, Kotlin coroutines `1.11.0`, Kotlin serialization `1.11.0`, Coil `3.6.3`, and ZXing `3.5.4`. Use the repository wrapper from `apps/android/`; do not substitute a system Gradle installation.
+The version catalog also pins Compose BOM `2026.11.01`, Compose for TV `1.1.0`, Media3 `1.11.1`, OkHttp `5.5.0`, Kotlin coroutines `1.11.0`, Kotlin serialization `1.11.0`, Coil `3.6.3`, and ZXing `3.5.4`. Use the repository wrapper from `apps/android/`; do not substitute a system Gradle installation.
 
 Set `JAVA_HOME` and `ANDROID_HOME` before invoking the wrapper. For example:
 

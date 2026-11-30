@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-android_platform=37.0
+android_platform=37.1
 android_build_tools=36.0.0
 
 is_jdk_21() {
@@ -62,7 +62,7 @@ install_android_tools() (
         set --
         [[ -x $sdk/platform-tools/adb ]] || set -- "$@" platform-tools
         [[ -x $sdk/build-tools/$android_build_tools/aapt2 ]] || set -- "$@" "build-tools;$android_build_tools"
-        if [[ $mode == debug && ! -f $sdk/platforms/android-$android_platform/android.jar && ! -f $sdk/platforms/android-37/android.jar ]]; then
+        if [[ $mode == debug && ! -f $sdk/platforms/android-$android_platform/android.jar ]]; then
             set -- "$@" "platforms;android-$android_platform"
         fi
         if (( $# > 0 )); then
@@ -87,7 +87,7 @@ prepare_android_tools() {
         [[ -n $candidate ]] || continue
         if [[ $mode == debug ]]; then
             [[ -x $candidate/build-tools/$android_build_tools/aapt2 && -x $candidate/platform-tools/adb ]] || continue
-            [[ -f $candidate/platforms/android-$android_platform/android.jar || -f $candidate/platforms/android-37/android.jar ]] || continue
+            [[ -f $candidate/platforms/android-$android_platform/android.jar ]] || continue
         else
             [[ -n $aapt || -x $candidate/build-tools/$android_build_tools/aapt2 ]] || continue
             [[ -n $path_adb || -x $candidate/platform-tools/adb ]] || continue
@@ -119,8 +119,8 @@ prepare_android_tools() {
     if [[ -z $path_adb ]]; then export PATH="$sdk/platform-tools:$PATH"; fi
     command -v adb >/dev/null || fail 'Android SDK setup did not provide adb. Check the SDK installation output and retry.'
     if [[ $mode == debug ]]; then
-        [[ -f $sdk/platforms/android-$android_platform/android.jar || -f $sdk/platforms/android-37/android.jar ]] ||
-            fail 'Android SDK setup did not provide API 37. Check the SDK installation output and retry.'
+        [[ -f $sdk/platforms/android-$android_platform/android.jar ]] ||
+            fail "Android SDK setup did not provide API $android_platform. Check the SDK installation output and retry."
         export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
     fi
 }
