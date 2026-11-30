@@ -8,6 +8,8 @@ Watchtower for Android is one native Kotlin APK for Android TV, Google TV, and A
 
 On Android TV or Google TV, open [Downloader by AFTVnews](https://play.google.com/store/apps/details?id=com.esaba.downloader) and enter code **9145800** or `https://watchtower.zip/android.apk`. If Android prompts you, choose **Settings** and allow Downloader to install apps. Return to the installer and choose **Install**. Open **Watchtower** and pair it with your server.
 
+If your server is `watchtower.zip`, choose **Continue** with the prefilled address, then scan the pairing QR code on the TV. For a self-hosted server, enter its HTTPS address first.
+
 On a phone, [download the APK](https://watchtower.zip/android.apk) in your browser and open the downloaded file to install it.
 
 To update, reuse the same code or URL and install the new version over the existing app. For version-specific downloads and checksums, see [GitHub Releases](https://github.com/jovalle/watchtower/releases).
@@ -108,11 +110,11 @@ NODE_ENV=production DATA_PATH=./tmp/tv-e2e/data PORT=9031 SECURE_COOKIES=false n
 
 For browser-approved fixture pairing, follow the [emulator harness steps](../web/scripts/tv-e2e/README.md#emulator-pairing-and-playback), which use ADB port forwarding and a synthetic browser identity.
 
-On first launch, **Find Watchtower** looks for advertised Watchtower servers on the TV's local network. Select a server with the remote, then scan its pairing QR code with a phone to sign in with Plex and approve the TV. If your server does not appear, choose **Enter Server Address**. On a standard Android emulator, use `http://10.0.2.2:9031` in the debug app. The address must be a reachable origin without a path, query, or fragment. Release builds require a certificate trusted by the TV.
+On first launch, enter the server address and choose **Continue**, then scan the pairing QR code with a phone to sign in with Plex and approve the TV. On a standard Android emulator, use `http://10.0.2.2:9031` in the debug app. The address must be a reachable origin without a path, query, or fragment. Release builds require a certificate trusted by the TV.
 
-For a server that does not broadcast on the LAN, set `WATCHTOWER_TV_SERVER_URL` or the Gradle property `watchtower.tv.serverUrl` to its Watchtower origin at build time. **Find Watchtower** checks that address alongside LAN discovery. `just deploy shield debug` defaults to `https://watchtower.zip`. Set `WATCHTOWER_TV_SERVER_URL` to a different origin or an empty value to override that default.
+To have a build check your server automatically on first launch, set `WATCHTOWER_TV_SERVER_URL` or the Gradle property `watchtower.tv.serverUrl` to its Watchtower origin at build time. `just deploy shield debug` defaults to `https://watchtower.zip`. Set `WATCHTOWER_TV_SERVER_URL` to a different origin or an empty value to override that default.
 
-To make a server discoverable, publish a DNS-SD service of type `_watchtower._tcp` on the TV's local network. Set the `url` TXT record to the Watchtower HTTPS origin reachable from both the TV and the phone. Publish from the LAN host when Watchtower runs in a bridged container. For example, on macOS with Bonjour or Linux with Avahi:
+The DNS-SD discovery helper is available for development and testing. The setup screens currently use a build-time URL or manual entry. To test discovery, publish a DNS-SD service of type `_watchtower._tcp` on the TV's local network. Set the `url` TXT record to the Watchtower HTTPS origin reachable from both the TV and the phone. Publish from the LAN host when Watchtower runs in a bridged container. For example, on macOS with Bonjour or Linux with Avahi:
 
 ```sh
 dns-sd -R "Living Room Watchtower" _watchtower._tcp local 443 url=https://watchtower.example.com
