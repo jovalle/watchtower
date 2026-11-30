@@ -2,17 +2,112 @@
 
 All notable changes to Watchtower are documented here. Versions follow [Semantic Versioning](https://semver.org) and notes are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
-## [1.9.0](https://github.com/jovalle/watchtower/compare/v1.8.1...v1.9.0) (2026-11-07)
+## [2.0.0](https://github.com/jovalle/watchtower/compare/v1.9.0...v2.0.0) (2026-11-30)
 
-Watch Together is not included in this release.
+> [!WARNING]
+> **Breaking changes.** Review these before upgrading.
+>
+> - **repo:** The web app now lives in apps/web and the Android project in apps/android. Build the image with apps/web as the Docker context, run Compose from apps/web, and install dependencies there with Bun; the unused npm lockfile is gone. `just dev` is now `just serve`, and Husky is replaced by .githooks. Paired devices and the /api/v1 contract are unaffected.
 
 ### 🚀 Features
 
+- **android:** Add the phone interface with casting and offline downloads ([`b0167a9`](https://github.com/jovalle/watchtower/commit/b0167a9ee246be9540f139aea444bc885bf61a60))
+
+  The same APK now runs on Android phones. Devices without the leanback feature get a touch interface with the catalog, discovery, player, Watch Together, settings, and picture-in-picture, and appear in the phone launcher.
+
+  Phones can cast to Google Cast receivers through a local relay that serves the negotiated playback, and save movies and episodes for offline viewing from a Downloads screen.
+
+- **android-tv:** Rebuild the TV interface on the Luma design ([`939aaee`](https://github.com/jovalle/watchtower/commit/939aaee09c8b957b5e2e595e16d68a4d5337eb5f))
+
+  Replace the original TV shell and catalog screens with Luma: a new app shell, navigation rail, cards, and theme, with screens for home, library, details, discover, lists, search, services, settings, pairing, the player, and Watch Together.
+
+  TVs can host and join Watch Together rooms with the shared protocol, clock sync, and chat, and invite links open the app. The player gains chapters, recap and credits markers, the full season queue, and offline playback, and a token-protected LAN endpoint lets local tools control it. Contract fixtures cover the new chapter, rating, and playback fields.
+
+- **native:** Add lists, playlists, discover, and notifications ([`e97f819`](https://github.com/jovalle/watchtower/commit/e97f819e5f4e36a44b6ca936751e8792dc165155))
+
+  Add Watchtower Lists with items, reordering, and private, shared, or collaborative visibility, Plex playlist creation and deletion, a Discover feed, and a notifications inbox to the native API. Requests can be cancelled and issues commented on, resolved, or reopened.
+
+  Extend the shared contract, session, settings, and Seerr integration code these routes rely on, and pair Android phones alongside TVs on the device link page.
+
+- **native:** Sync member ratings and expose chapters and season queues ([`4a544cb`](https://github.com/jovalle/watchtower/commit/4a544cb779f12524ea42ba665d9f1e08ee326285))
+
+  Show other Watchtower members' Plex ratings on title details and keep them in sync with each member's Plex userRating. Playback descriptors and media details now carry chapters, recap markers, and the full season as a play queue. Add media extras, active stream diagnostics, and a Cast playback target, and accept Android phones when pairing.
+
+- **rooms:** Add the Watch Together coordinator and room API ([`da1e563`](https://github.com/jovalle/watchtower/commit/da1e563b9a079e25cf11ca2e8374cbde073918b1))
+
+  Coordinate Watch Together rooms on the server with a versioned protocol, a shared clock at /api/v1/clock, and routes for rooms, commands, events, presence, invites, friends, history, diagnostics, and the active-room lobby. Rooms carry their own chat stream and can be joined by code.
+
+  Pausing captures each viewer's confirmed position and resumes from the earliest one, small drift is corrected with playback speed, and stalls get one coordinated restart before the host decides how to continue. The instance endpoint now advertises room support.
+
+- **web:** Add Watch Together rooms, chat, and invitations ([`2ff99b6`](https://github.com/jovalle/watchtower/commit/2ff99b6999cf89863d07500024d37689dae46dd5))
+
+  Add room pages with a player panel, floating reactions, and room history, invite landing pages with QR codes, and joining by code. Watch Together chat at /chat/:code works from phones and browsers, including for guests who aren't signed in to Plex.
+
+- **web:** Add profiles, the intro page, and release-channel branding ([`9543c0f`](https://github.com/jovalle/watchtower/commit/9543c0f098b0a052a4bcc22265399fdb38bcbc5c))
+
+  Let viewers set a nickname and choose from bundled avatars in a new Profile section of Settings. Rewrite the /intro landing page, stream server rendering through a custom entry, and serve the Android app links file so room invites open the app.
+
+  Official images built by the release workflow use the Watchtower branding, while other builds show starred icons. The player gains the Watch Together panel, home rows and other app-authored labels use title case, and the header, cards, Seerr pages, voting, and settings get matching layout updates.
+
+### 🐛 Bug Fixes
+
+- **player:** Keep picture-in-picture active across navigation ([`5685a8a`](https://github.com/jovalle/watchtower/commit/5685a8a7f9ee8473ffe01ff1d575b4ed2148568d))
+
+  Move picture-in-picture handling into a shared controller owned by the app layout, so leaving the watch page keeps the floating video playing instead of tearing it down with the route. The install prompt and error layout no longer interrupt an active picture-in-picture session.
+
+### ♻️ Refactoring
+
+- **repo:** Move the web and Android apps under apps/ **[breaking]** ([`b660f28`](https://github.com/jovalle/watchtower/commit/b660f28ab9bb28adc4b21bd26d9050b4943f7008))
+
+  Move the Remix app, its tests, public assets, and build configuration into apps/web, the Gradle project into apps/android, and the Android release scripts into apps/android/scripts/release. CI, release, the Makefile, and the justfile now run from the new paths, and the pre-commit hook moves from Husky to .githooks.
+
+### 📚 Documentation
+
+- Describe the 2.0 layout and the Android app ([`43d853d`](https://github.com/jovalle/watchtower/commit/43d853d311dafd190dcb76c60e477e58fde8db88))
+
+  Document the apps/web, apps/android, and contracts layout, the `just serve` and device commands, and the single Android APK for TVs and phones, including phone deployment. Add the UI copy rules for agents and new Android and Watch Together screenshots.
+
+- Remove the retired design notes and handoffs ([`7a556ba`](https://github.com/jovalle/watchtower/commit/7a556ba1087e3d37ab4e15d1e2ec371a9ce4bc1c))
+
+  Drop the design notes, agent handoffs, plans, specs, and recorded evidence under docs/. They are no longer maintained; the app READMEs describe the current layout and workflows.
+
+<details>
+<summary><strong>🔧 Maintenance</strong> (3)</summary>
+
+- **native:** Check the shared contract fixtures from the web suite ([`f4392ee`](https://github.com/jovalle/watchtower/commit/f4392ee17c721248b69911100ef1e7fe1f6fee2e))
+- **android:** Add Shield, phone, emulator, and two-device scripts ([`06c73f4`](https://github.com/jovalle/watchtower/commit/06c73f444e8c4770ad2205f7d598065bc8e560bc))
+- **release:** Pin semantic-release for Node 24 ([`8d1f26a`](https://github.com/jovalle/watchtower/commit/8d1f26a9231d8e07a2d42f0bd54717d7b20902d3))
+
+</details>
+
+### 🐳 Upgrade
+
+```sh
+docker pull ghcr.io/jovalle/watchtower:2.0.0
+```
+
+**Full Changelog**: [`v1.9.0...v2.0.0`](https://github.com/jovalle/watchtower/compare/v1.9.0...v2.0.0)
+
+<sub>14 commits · 23 days since v1.9.0</sub>
+
+## [1.9.0](https://github.com/jovalle/watchtower/compare/v1.8.1...v1.9.0) (2026-11-07)
+
+### 🚀 Features
+
+- **android-tv:** Join and host Watch Together rooms ([`b09a5f8`](https://github.com/jovalle/watchtower/commit/b09a5f818eb35517d898ea4f645f605691d8cdcb))
+
+  Kotlin client for the Watch Together room API (no local coordinator): protocol models checked against the WT fixtures, clock sampling and reconciliation ported from sync.ts, retried mutations, SSE with staleness recovery, and a RoomManager that ends on leave, terminal events or any identity change. In a room every transport intent, including MediaSession and remote keys, becomes a host-only room command; automatic skip/next are denied and the host requests auto-advance at credits like the web player. Presence reports the native playback id, claims readiness only at the room target and replaces streams as replacingSource. Adds details/drawer entry points, a lobby with invite QR (fragment link), invite entry and watchtower://join links.
+
+- **android-tv:** Validate room snapshots like WT's parseSnapshot ([`643b017`](https://github.com/jovalle/watchtower/commit/643b0175d8783c3d71b769238d6fafc191bd1e2c))
 - **android-tv:** Collections, playlists, ratings, requests and preferences ([`02d5c78`](https://github.com/jovalle/watchtower/commit/02d5c78dcb8fd80db0f312e96c19a00c833942ec))
 
-  Adds library collections and playlists (paged; add from details, remove with confirmation), a D-pad rating control with rollback, Seerr request availability/requests and issue reports behind features.requests, paging for seasons and episodes beyond 100, server and device-local playback preferences and focus restoration. Identity changes drop stale results and reload for the new profile.
+  Adds library collections and playlists (paged; add from details, remove with confirmation), a D-pad rating control with rollback, Seerr request availability/requests and issue reports behind features.requests, paging for seasons and episodes beyond 100, server and device-local playback preferences, localized room errors, and focus restoration. Identity changes drop stale results and reload for the new profile.
 
 - **android-tv:** Expand browsing and playback experience ([`d6b3e6a`](https://github.com/jovalle/watchtower/commit/d6b3e6a3ec0c4162a32a48acc6eaee6c3fa18169))
+- **integration:** Accept Android TV device sessions on Watch Together routes ([`e198a42`](https://github.com/jovalle/watchtower/commit/e198a4295b0e3bc43ff580f8ffd50a03da509b34))
+
+  Bearer room requests resolve through the native principal (identity version required, no cookie fallback, CSRF proof only for cookie requests); rooms advertise the WATCH_TOGETHER rollout switch; revoking, signing out or switching the profile of a TV ends its memberships. Adds native bearer room integration tests.
+
 - **integrations:** Prefer Seerr environment configuration ([`7345470`](https://github.com/jovalle/watchtower/commit/734547060be92290a56f4ca6bf32b71458fad806))
 - **native:** Add device pairing, bearer principals and the v1 JSON facade ([`ae2c404`](https://github.com/jovalle/watchtower/commit/ae2c4042f9241306ce34397c913487aa71ef0bf2))
 
@@ -20,9 +115,12 @@ Watch Together is not included in this release.
 
 - **native:** Notify listeners when a device identity ends ([`c387da2`](https://github.com/jovalle/watchtower/commit/c387da2d18fe9f7034b9e1307bc1441d76730456))
 
-  Revocation and profile replacement emit the user and device-session identity so dependent state can be cleaned up.
+  Revocation and profile replacement emit (userId, deviceSessionId) so dependent state such as Watch Together memberships can be released without coupling the device store to rooms.
 
 - **native:** Expand Android TV catalog and playback services ([`110c071`](https://github.com/jovalle/watchtower/commit/110c071c581cde1371baca40893301f3317aac01))
+- **rooms:** Freeze room protocol v1 and per-device playback scope ([`e5b3eee`](https://github.com/jovalle/watchtower/commit/e5b3eeebe5ecd3b356be1eb07c2eba003cef69dd))
+- **rooms:** Add authenticated room coordinator, API and SSE ([`91b7aef`](https://github.com/jovalle/watchtower/commit/91b7aefb8da7cf8c43c7b914d850d94e5213a716))
+- **rooms:** Add web room UI and synchronized player adapter ([`3080761`](https://github.com/jovalle/watchtower/commit/30807616740439230beb70350619221a2bc62f02))
 - **tv:** Freeze the native API v1 contract and scaffold the Android TV app ([`eb823ef`](https://github.com/jovalle/watchtower/commit/eb823ef892ab8af182a603ff5d030a59da0843db))
 
   Pin AGP 9.4.1, Gradle 9.8.0 (verified wrapper), Kotlin 2.4.20, Compose for TV and Media3 1.11.1. Adds golden JSON fixtures shared by the server and Kotlin tests, the Kotlin DTOs and API client, Keystore-encrypted credential storage, and the pairing and identity session manager.
@@ -35,13 +133,25 @@ Watch Together is not included in this release.
 
 ### 🐛 Bug Fixes
 
+- **android-tv:** Run the room observation tick ([`37284d9`](https://github.com/jovalle/watchtower/commit/37284d92c133baa775f9c096e7f17446bff6cb4e))
+
+  The first tick compared elapsedRealtime against Long.MIN_VALUE, which overflows, so drift correction, readiness re-evaluation, presence observation and host auto-advance never ran while playing. Found by the room E2E (TV stayed 4.7 s behind the room anchor). Adds opt-in tracing to the E2E driver.
+
 - **android-tv:** Keep the navigation rail from covering the screen ([`243c5dd`](https://github.com/jovalle/watchtower/commit/243c5ddd19e5a969c5df85711f584336ddd8bdc1))
 
-  fillMaxSize() before width() fixed the rail to the full width, squeezing every screen (home, details, player) into a 48 px column and out of the accessibility tree. Adds a layout regression test (fails at 960 dp before the fix).
+  fillMaxSize() before width() fixed the rail to the full width, squeezing every screen (home, details, lobby, player) into a 48 px column and out of the accessibility tree. Found by the room E2E; adds a layout regression test (fails at 960 dp before the fix).
+
+- **android-tv:** Compensate seek latency on room hard seeks ([`6c58596`](https://github.com/jovalle/watchtower/commit/6c58596549e24046d1aea98f42f2646979988f3f))
+
+  A TV rebuffers after seeking, so a hard seek to the room target resumed ~600 ms behind and rate correction took ~40 s to close it. Hard seeks during room playback now land ahead by the measured seek-to-ready time (capped at 2 s). The E2E driver selects TV controls with D-pad focus instead of touch.
 
 - **android-tv:** Focus Play when details open ([`b0e652c`](https://github.com/jovalle/watchtower/commit/b0e652c8867e9e6fd5ed7d1acb05c47c82852417))
 
   On Android TV 12 (API 31) the details screen started with no focused control, so the first D-pad press did nothing visible. The E2E driver now also presses to establish focus and can trace focus moves.
+
+- **android-tv:** Keep room playback fail-closed and room-authoritative ([`5aed84e`](https://github.com/jovalle/watchtower/commit/5aed84ef6c92f87346ab976ed3d4495f03f5892c))
+
+  Room routes without an active session recover once and otherwise show an exit-only terminal view (never solo playback). Leaving the lobby, replacing a room or starting solo playback leaves the membership. User stream replacements wait for a replacingSource presence acknowledgement. Audio focus loss, becoming-noisy, suppression and activity stop mark the TV unready and stop reconciliation (decoders are released while stopped). Only membership/identity-ending errors end the session; presence 429 retries the latest observation. Guests no longer see countdown actions; terminal events release the player. Player overlays take and trap focus and restore the opener.
 
 - **android-tv:** Scrollable drawer, focus, wrapping actions and release metadata ([`1b8ee3c`](https://github.com/jovalle/watchtower/commit/1b8ee3ce019e5baf182feee0b274ce2617983ba3))
 
@@ -62,12 +172,59 @@ Watch Together is not included in this release.
 
   Protected-profile PIN attempts are serialized and blocked before reaching Plex after five failures; plex.tv verification writes are compare-and-swap on the verified token, identity version and profile so a concurrent profile switch can never receive the previous profile's server token; queued timeline/stop writes recheck the principal right before the Plex call; pairing limits key on the socket peer unless TRUST_PROXY names trusted proxies (forged X-Forwarded-For no longer bypasses them). Tests wait for queued device-store writes before removing their data directory.
 
+- **player:** Integrate room controls with audited playback UI ([`70c0c81`](https://github.com/jovalle/watchtower/commit/70c0c81117308b7b118e6f396790394e1d0f0728))
+- **rooms:** Keep media attached across room snapshots and bound SSE heartbeats ([`5d8d43f`](https://github.com/jovalle/watchtower/commit/5d8d43f972ade0d9feb8eced679e0a0c8ac377ea))
+- **rooms:** Stop transcode reload chase and report paused buffering recovery ([`65bab2f`](https://github.com/jovalle/watchtower/commit/65bab2f03d26b886af6215977b660d40c5c8194c))
+
+  A fresh room source is already opened at the room position, so reconcile no longer reloads it for load-time drift; it reloads only once the source is aligned or when the room seeked during the load. A paused room never fires playing, so canplay now clears buffering and re-reports readiness.
+
+- **rooms:** Keep the room client connected after non-terminal command rejections ([`ce6c55f`](https://github.com/jovalle/watchtower/commit/ce6c55fead38c84a956ab17dfb4d55ffc3598b1e))
+
+  not_host, no next episode, rate limits and upstream errors now drop only that intent; not_found re-reads the room to tell a missing room from a missing next item. A connection that fails terminally shows its reason instead of a stale notice.
+
+- **rooms:** Keep the room panel clear of player menus ([`52cd9e3`](https://github.com/jovalle/watchtower/commit/52cd9e332c28a24eb527bb3e5482bde36b5491b9))
+
+  Dock the panel top-left, collapse it while playing, and keep the live status, next-episode countdown and ready gesture visible when collapsed. Hide it behind terminal overlays.
+
+- **rooms:** Coalesce host seek bursts and keep outgoing media inert ([`aa4394f`](https://github.com/jovalle/watchtower/commit/aa4394fb057a776b03298318ef75709890655c31))
+
+  Relative host seeks within 250 ms become one room seek, so key repeat no longer floods commands and members. Once the room moves to another title, the outgoing player pauses and stops aligning, claiming readiness and auto-advancing, instead of racing the route with a reload of the old title.
+
+- **rooms:** Resend throttled presence instead of reconnecting ([`dfc2648`](https://github.com/jovalle/watchtower/commit/dfc26485b628d62354149f202739d1b65fee9094))
+
+  Presence is latest-state, so a 429 schedules one resend of the newest report instead of tearing down the event stream.
+
+- **rooms:** Keep playback armed when room play() is interrupted ([`9e6c142`](https://github.com/jovalle/watchtower/commit/9e6c142978f4b695ae162c9a28dd4e22a5523e08))
+
+  Only NotAllowedError means autoplay was refused; an AbortError from a pause, seek or reload no longer disarms the member for the next title. Ended media stays at the end while the room runs out the title instead of play() restarting it from 0.
+
+- **rooms:** Close authorization, media identity and retry gaps from review ([`d577c12`](https://github.com/jovalle/watchtower/commit/d577c123dd9a7f723bcbeb2d6012392ecc8778e7))
+
+  Next-item access is re-checked when members join during authorization; departed members no longer affect the advance. Room members stream only the room's exact media and part, and revalidation removes members whose Plex media changed. Identical command retries get their cached result before phase and rate checks, and membership history is bounded.
+
+- **rooms:** Validate nested snapshot media and participant fields ([`f819e95`](https://github.com/jovalle/watchtower/commit/f819e95a74c32946fd69c8fe11dc5f903f76b5e8))
+- **rooms:** Recover from a failed first contact and a refused source replacement ([`9b93751`](https://github.com/jovalle/watchtower/commit/9b937516f860c68c321962e4200049d0feb4f131))
+
+  A failed first clock or room read enters the reconnect loop instead of staying connecting. When a source replacement is not acknowledged the player restores its prior presence and re-claims readiness, and a pending coalesced seek is dropped when the room media generation changes.
+
+- **rooms:** Make takeover and terminal overlays modal ([`8cac652`](https://github.com/jovalle/watchtower/commit/8cac6527fc0a9184a4180c19a9e2c5c263615f2b))
+
+  Both alertdialogs set aria-modal and keep Tab inside the overlay so covered player controls are unreachable.
+
+- **rooms:** Keep solo playback sessions in their original scope ([`a742e2c`](https://github.com/jovalle/watchtower/commit/a742e2c87fc44b497d7e3b5761cb39902da1b0f4))
+
+  Only room playback sessions are scoped to the device cookie; solo sessions keep the pre-feature shared per-account scope, so solo replacement ordering is unchanged.
+
+- **rooms:** Start and resume from the held position ([`5a2aca1`](https://github.com/jovalle/watchtower/commit/5a2aca135049cdac0ddcada8374ae14b976736e7))
+
+  play switched the phase to playing before reading the held position, so the lobby or pause wait was added to the new anchor and everyone jumped forward. Reported by the Android TV room E2E.
+
 - **search:** Report provider failures ([`b8398e9`](https://github.com/jovalle/watchtower/commit/b8398e986333dadada932302730cfc09a33fb5bb))
 - **trailer:** Use an accessible modal dialog ([`3ff8f00`](https://github.com/jovalle/watchtower/commit/3ff8f00e898e035c9a791271051f0e29e258296b))
 - **tv:** Declare speech recognizer package visibility for voice search ([`fb284a2`](https://github.com/jovalle/watchtower/commit/fb284a2fea3d84a7acb6b4fe8eb7889b012c9041))
-- **tv:** Capture the final player position before release ([`6a9bdcd`](https://github.com/jovalle/watchtower/commit/6a9bdcd90c25866d1f3b4b73fe77fe140d03f6a2))
+- **tv:** Gate automatic skip/next and every MediaSession path, and capture the final position before release ([`6a9bdcd`](https://github.com/jovalle/watchtower/commit/6a9bdcd90c25866d1f3b4b73fe77fe140d03f6a2))
 
-  The final playback stop captures position before the player is released.
+  Auto-skip and autoplay-next now pass the transport authority, MediaSession setPlayWhenReady/next/previous/default-position calls route through the intent gate, media-swapping and speed commands are withheld, the final stop no longer reads a released player off its thread, and sidecars attach only to their part.
 
 - **ui:** Preserve completed layout consistency audit ([`0b6b207`](https://github.com/jovalle/watchtower/commit/0b6b207279c4b1f9169643b1c9c81b0386b0e974))
 
@@ -80,22 +237,66 @@ Watch Together is not included in this release.
 ### ♻️ Refactoring
 
 - **android-tv:** Finalize standalone feature workspace ([`03e6f83`](https://github.com/jovalle/watchtower/commit/03e6f83a065954b1c240100bd52fdbe7d172c1d5))
+- **playback:** Share the device-scoped session API with Watch Together ([`cbc0f73`](https://github.com/jovalle/watchtower/commit/cbc0f7309dfa3c0929b74fcb0e8faa88e1966119))
+
+  Adopt the scope parameter and field from work/watch-together (0d0033e) for web sessions and scope native sessions to their device session, so both tracks order replacements per device through one generation key.
 
 ### 📚 Documentation
 
+- **android-tv:** Record E2E, release, 16 KB and signing evidence ([`f3854f3`](https://github.com/jovalle/watchtower/commit/f3854f362e86e5ab6a7b65d5e38432fc5084e680))
+
+  Sanitized results from the combined room E2E (Google TV API 36 and Android TV API 31 emulators), artifact checksums and badging, native-library 16 KB audit, release launch smoke on API 31/36/16 KB emulators, and the upgrade/signing compatibility check, plus the audit and smoke scripts that produce them.
+
 - **android-tv:** Developer guide, acceptance matrix and release procedure ([`6cc5146`](https://github.com/jovalle/watchtower/commit/6cc5146a9c9e36b4b1a4186ca194f710dd198f52))
 
-  README covers build, test, local harness, versioning, signing variables and sideload upgrades. ACCEPTANCE maps TV-01..TV-32 and TVT-01..TVT-15 to commits, tests and evidence with conservative statuses, environment, commands, review dispositions and blocked gates. RELEASE covers signing without secrets, cross-channel signing with Play App Signing, the Play TV requirement review, privacy inventory, reviewer access, checklist, rollback and API compatibility.
+  README covers build, test, local harness, versioning, signing variables and sideload upgrades. ACCEPTANCE maps TV-01..TV-32 and TVT-01..TVT-15 to commits, tests and evidence with conservative statuses, environment, commands, review dispositions, Watch Together hand-offs and blocked gates. RELEASE covers signing without secrets, cross-channel signing with Play App Signing, the Play TV requirement review, privacy inventory, reviewer access, checklist, rollback and API compatibility.
 
+- **android-tv:** Record final combined runs against Watch Together 56c333e ([`800f5f0`](https://github.com/jovalle/watchtower/commit/800f5f00826544da7a51ff50a8ad50204bad2518))
+
+  Watch Together fixed the play-anchor jump (5a2aca1); with it merged the API 31 sync check passes. Final results: Google TV API 36 27/27, Android TV API 31 13/14 with the details-focus failure after scenario A left open.
+
+- **handoffs:** Add the Watch Together and Android TV handoff pack ([`f50565e`](https://github.com/jovalle/watchtower/commit/f50565e39486c4cb99bc3279ce1a51318ffab34d))
 - **handoffs:** Add web and Android TV handoff pack ([`c73cca2`](https://github.com/jovalle/watchtower/commit/c73cca2e07658aca8430cdb145efb4c430313af8))
+- **rooms:** Add local Watch Together acceptance harness ([`dd2c798`](https://github.com/jovalle/watchtower/commit/dd2c798d5433e33bd12bebe87d715f7fb4956aed))
+- **rooms:** Capture presence, commands and screens in the browser harness ([`5632be5`](https://github.com/jovalle/watchtower/commit/5632be51f7f9d59879867ca1b9451aaa5112e5e8))
+
+  Failed steps record each viewer's panel and terminal text; runs keep presence reports, command results and player console lines. WT-16 reports the startup owner-token check separately, and WT-08 rewinds before the late join so it happens mid-title.
+
+- **rooms:** Isolate harness ports and refuse to share them ([`7335e71`](https://github.com/jovalle/watchtower/commit/7335e71f347ee4d5caea1870558cd655c4565092))
+
+  Another local harness also listened on 32499, so a failed synthetic Plex start let Watchtower talk to it. Ports are now overridable, the synthetic Plex default moves to 32519, and run.mjs aborts when a port is taken or server.json points elsewhere.
+
+- **rooms:** Add the Watch Together user guide and README entry ([`afaf945`](https://github.com/jovalle/watchtower/commit/afaf945fdd04ed82f60894a75ab8fcae63965fea))
+
+  Covers starting and joining rooms, host and personal controls, buffering and reconnect behavior, leaving, unsupported cases and troubleshooting; the README adds the feature, links and the WATCH_TOGETHER variable.
+
+- **rooms:** Record acceptance evidence, operations and shared-contract dependencies ([`9ecccc7`](https://github.com/jovalle/watchtower/commit/9ecccc78ee2c4cb56713d0337f83cd641c3489be))
+
+  ACCEPTANCE.md maps every WT and WTT ID to observed results, commands, environment and artifacts, with remaining live gates. OPERATIONS.md covers single-process limits, proxy requirements, diagnostics and rollback. DEPENDENCIES.md records the frozen v1 contract, Android boundaries, client lessons and merge order.
+
+- **rooms:** Assert start and resume position continuity in the browser harness ([`00672e4`](https://github.com/jovalle/watchtower/commit/00672e423c2a240eca3cc250b085f11f6b545169))
+- **rooms:** Update acceptance evidence to the final code commit ([`56c333e`](https://github.com/jovalle/watchtower/commit/56c333eb717b6c9afb18fb8005fd89d2fd9f1c9d))
+
+  Records the final protocol and browser runs on 5a2aca1, the start/resume anchor defect, and the commits the Android integration branch still needs.
+
 - Record security response and performance validation ([`d3986d4`](https://github.com/jovalle/watchtower/commit/d3986d4b4beed0919a091acb4a9d1f64bd84365d))
+- Clarify integration playback verification ([`ba81688`](https://github.com/jovalle/watchtower/commit/ba81688ae578c947631b58a39f6e84b99fb9bd46))
+- Correct 1.9.0 release notes [skip ci] ([`b10610f`](https://github.com/jovalle/watchtower/commit/b10610f6aecb49280f1bb071b5efa0de764fa478))
 
 <details>
-<summary><strong>🔧 Maintenance</strong> (5)</summary>
+<summary><strong>🔧 Maintenance</strong> (13)</summary>
 
 - Limit Vitest discovery to project files ([`45379e6`](https://github.com/jovalle/watchtower/commit/45379e602e0fe86ded2f262cf120699eaba8db22))
+- **rooms:** Add adversarial security, race and failure coverage ([`953fa37`](https://github.com/jovalle/watchtower/commit/953fa378415f236c2af4b934a2fb71938f823774))
+- **android-tv:** Expose Watch Together room fixtures to unit tests ([`daa8122`](https://github.com/jovalle/watchtower/commit/daa8122454875ae1ada7727a6128ac0f8d618be9))
+- **android-tv:** Add OkHttp SSE for room event streams ([`851c2e8`](https://github.com/jovalle/watchtower/commit/851c2e8071e55f90d6a75824064f36176b755dab))
+- **tv-e2e:** Drive TV room journeys against a combined server ([`d032a8f`](https://github.com/jovalle/watchtower/commit/d032a8fa4745d8daabf4aab0577e89299659441b))
+- **android-tv:** Keep the room fixture byte-identical to Watch Together's ([`3642f4e`](https://github.com/jovalle/watchtower/commit/3642f4e02f1a5e144de4a6ccef9a9ca60ba56d27))
+- **tv-e2e:** Fall back to key events where media_session dispatch is unavailable ([`23a06b3`](https://github.com/jovalle/watchtower/commit/23a06b3197ac2d07d8de267a40dca60d5602d120))
+- **android-tv:** Keep the E2E credential hook out of connected suites ([`3846fbd`](https://github.com/jovalle/watchtower/commit/3846fbd0d199b4ddd2568447b64f9c60f57921a9))
 - **android-tv:** Test, lint and build the TV app ([`389c329`](https://github.com/jovalle/watchtower/commit/389c329eecd771221f640480ef2190ca6b1c8bb0))
 - **tv-e2e:** Package artifacts and check upgrade/signing compatibility ([`674c37c`](https://github.com/jovalle/watchtower/commit/674c37c7c6e916b028d90fff61dfe62d3d27b9ea))
+- **tv-e2e:** Wait for room conditions instead of fixed delays ([`a7b223b`](https://github.com/jovalle/watchtower/commit/a7b223b6e341ac2fe1b66d422746d4557970eb74))
 - **android-tv:** Publish signed APK with releases ([`c2d29d8`](https://github.com/jovalle/watchtower/commit/c2d29d864ca78ab16f237176ee32b8f2bc919eb6))
 - **android-tv:** Use isolated signing project ([`dd3fbc0`](https://github.com/jovalle/watchtower/commit/dd3fbc0c812a4ba4981b154e920892ef0304d2a2))
 
@@ -113,7 +314,7 @@ docker pull ghcr.io/jovalle/watchtower:1.9.0
 
 **Full Changelog**: [`v1.8.1...v1.9.0`](https://github.com/jovalle/watchtower/compare/v1.8.1...v1.9.0)
 
-<sub>83 commits · 41 days since v1.8.1</sub>
+<sub>84 commits · 41 days since v1.8.1</sub>
 
 ## [1.8.1](https://github.com/jovalle/watchtower/compare/v1.8.0...v1.8.1) (2026-09-27)
 
