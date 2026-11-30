@@ -13,13 +13,45 @@ check:
     bun run --cwd apps/web typecheck
     bun run --cwd apps/web test
 
-# Run the test suite once.
-test:
-    bun run --cwd apps/web test
+# Run web tests or exercise Watch Together on two physical devices.
+[positional-arguments]
+test target="web" *args:
+    #!/bin/sh
+    set -eu
+    target=$1
+    shift
+    case "$target" in
+        web) exec bun run --cwd apps/web test "$@" ;;
+        physical) exec python3 apps/android/scripts/physical/suite.py "$@" ;;
+        *) printf 'Unknown test target: %s\n' "$target" >&2; exit 2 ;;
+    esac
 
 # Build the production web app.
 build:
     bun run --cwd apps/web build
+
+# Deploy Watchtower* (debug) to a Shield or phone. Example: just deploy phone --launch
+[positional-arguments]
+deploy target *args:
+    #!/usr/bin/env bash
+    case "$1" in
+        shield)
+            shift
+            exec bash apps/android/scripts/shield/deploy.sh "$@"
+            ;;
+        phone)
+            shift
+            exec bash apps/android/scripts/phone/deploy.sh "$@"
+            ;;
+        *)
+            printf 'Unknown deployment target: %s\n' "$1" >&2
+            exit 2
+            ;;
+    esac
+
+# Build and launch the debug app on the Google TV emulator.
+emulate:
+    bash apps/android/scripts/emulator/deploy.sh
 
 # Serve the production build (run just build first; no live reload).
 start:
