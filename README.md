@@ -74,8 +74,9 @@ Sign in with the Plex account that owns your server, enter the setup code, and p
 
 ### Local Development
 
+Use Node.js 22.22.2 or later on 22.x, 24.15.0 or later on 24.x, or 26 and newer. Install [Bun](https://bun.sh) and [just](https://just.systems). The pre-commit hook requires Git 2.32 or newer.
+
 ```bash
-# Prerequisites: Node.js 22+, Bun (https://bun.sh), and just (https://just.systems)
 cd apps/web
 bun install --frozen-lockfile
 cp .env.example .env.local  # First time only; fill in optional service credentials
