@@ -32,6 +32,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 sealed interface AuthState {
@@ -92,6 +93,7 @@ class SessionManager internal constructor(
     private val allowCleartext: Boolean,
     private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
     private val wallClock: () -> Long = System::currentTimeMillis,
+    private val configuredServer: String = "",
 ) : ApiEvents {
     constructor(
         api: WatchtowerApi,
@@ -102,6 +104,7 @@ class SessionManager internal constructor(
         allowCleartext: Boolean,
         elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
         wallClock: () -> Long = System::currentTimeMillis,
+        configuredServer: String = "",
     ) : this(
         api,
         EncryptedSessionCredentialStore(store),
@@ -111,6 +114,7 @@ class SessionManager internal constructor(
         allowCleartext,
         elapsedRealtime,
         wallClock,
+        configuredServer,
     )
 
     private val _state = MutableStateFlow<AuthState>(AuthState.Starting)
@@ -133,7 +137,7 @@ class SessionManager internal constructor(
         api.events = this
     }
 
-    /** Restores a remembered device session without waiting for the network. */
+    /** Restores a remembered session or opens pairing without waiting for the network. */
     suspend fun start() = mutex.withLock {
         val stored = store.read()
         when (val action = stored?.let { storedCredentialAction(it, wallClock()) }) {
@@ -149,9 +153,9 @@ class SessionManager internal constructor(
             }
             null -> Unit
         }
-        val lastAddress = prefs.getString(PREF_BASE_URL, null)
-        _state.value = lastAddress?.toHttpUrlOrNull()?.let { AuthState.ReadyToPair(it, null, null) }
-            ?: AuthState.NeedsServer(null, null)
+        val remembered = prefs.getString(PREF_BASE_URL, null)?.toHttpUrlOrNull()
+        val configured = ServerAddress.parse(configuredServer, allowCleartext) as? ServerAddress.Result.Valid
+        _state.value = AuthState.ReadyToPair(remembered ?: configured?.baseUrl ?: hostedOrigin, null, null)
     }
 
     /** Validates the address and instance metadata. Returns an error message, or null on success. */
@@ -218,6 +222,13 @@ class SessionManager internal constructor(
         val base = target.baseUrl
         emit(PairingState.Requesting)
         val authorization = try {
+            if (target.instance == null) {
+                val problem = pairingProblem(api.instance(base))
+                if (problem != null) {
+                    emit(PairingState.Failed(problem))
+                    return@flow
+                }
+            }
             api.createDeviceAuthorization(
                 base,
                 CreateDeviceAuthorizationRequest(
@@ -229,6 +240,9 @@ class SessionManager internal constructor(
             )
         } catch (e: IOException) {
             emit(PairingState.Failed(describe(e, base)))
+            return@flow
+        } catch (_: SerializationException) {
+            emit(PairingState.Failed("This address didn't return valid Watchtower pairing information."))
             return@flow
         }
         val expiresAt = elapsedRealtime() + authorization.expiresInMs
@@ -387,6 +401,7 @@ class SessionManager internal constructor(
     }
 
     companion object {
+        private val hostedOrigin = "https://watchtower.zip".toHttpUrl()
         private const val PREF_BASE_URL = "base_url"
         private const val MIN_POLL_INTERVAL_MS = 5_000L
         private const val REVOKE_TIMEOUT_MS = 5_000L

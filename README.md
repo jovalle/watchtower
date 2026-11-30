@@ -37,7 +37,7 @@ It is living proof that you can have a beautiful, user-friendly interface for yo
 - **Lists support**: Browse your Plex playlists and collections
 - **TV show navigation**: Season/episode browsing with On Deck integration
 - **Responsive design**: Optimized for desktop, tablet, and mobile
-- **Android TV**: Native Android TV and Google TV app; see the [Android TV guide](apps/android/README.md)
+- **Android**: Native app for Android TV, Google TV, and phones. See the [Android installation guide](apps/android/README.md#install-watchtower).
 
 ## <img src="https://fonts.gstatic.com/s/e/notoemoji/latest/1f4f8/512.gif" height="24"> Screenshots
 

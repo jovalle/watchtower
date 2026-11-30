@@ -84,7 +84,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.jovalle.watchtower.tv.AppGraph
-import io.github.jovalle.watchtower.tv.BuildConfig
 import io.github.jovalle.watchtower.tv.R
 import io.github.jovalle.watchtower.tv.api.DiscoverItem
 import io.github.jovalle.watchtower.tv.api.DiscoverResponse
@@ -187,8 +186,7 @@ internal fun TouchApp(graph: AppGraph, auth: AuthState) {
 @Composable
 private fun TouchServer(graph: AppGraph, auth: AuthState.NeedsServer) {
     val scope = rememberCoroutineScope()
-    val discovery = BuildConfig.DISCOVERY_URL.takeIf(String::isNotBlank)
-    var address by remember { mutableStateOf(auth.lastAddress ?: discovery ?: "https://watchtower.zip") }
+    var address by remember { mutableStateOf(auth.lastAddress.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember(auth.message) { mutableStateOf(auth.message) }
     fun connect() {
@@ -198,9 +196,6 @@ private fun TouchServer(graph: AppGraph, auth: AuthState.NeedsServer) {
             error = graph.session.chooseServer(address)
             busy = false
         }
-    }
-    LaunchedEffect(Unit) {
-        if (auth.lastAddress == null && auth.message == null && discovery != null) connect()
     }
     Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
         Column(

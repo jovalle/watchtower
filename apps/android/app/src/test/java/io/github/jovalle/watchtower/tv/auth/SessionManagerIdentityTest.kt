@@ -5,14 +5,19 @@ import io.github.jovalle.watchtower.tv.api.ApiException
 import io.github.jovalle.watchtower.tv.api.HttpClients
 import io.github.jovalle.watchtower.tv.api.WatchtowerApi
 import java.lang.reflect.Proxy
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
@@ -20,6 +25,57 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SessionManagerIdentityTest {
+    @Test fun freshInstallStartsAtHostedPairingWithoutRememberingAnUnlinkedServer() = runTest {
+        val manager = manager(FakeSessionCredentialStore(null), backgroundScope)
+
+        manager.start()
+
+        val ready = manager.state.value as AuthState.ReadyToPair
+        assertEquals("https://watchtower.zip/", ready.baseUrl.toString())
+        manager.changeServer()
+        assertTrue(manager.state.value is AuthState.NeedsServer)
+    }
+
+    @Test fun rememberedServerTakesPrecedenceOverTheBuildDefault() = runTest {
+        val manager = manager(
+            FakeSessionCredentialStore(null), backgroundScope,
+            rememberedServer = "https://remembered.example/",
+            configuredServer = "https://configured.example/",
+        )
+        manager.start()
+        assertEquals("https://remembered.example/", (manager.state.value as AuthState.ReadyToPair).baseUrl.toString())
+    }
+
+    @Test fun pairingChecksTheConfiguredServerBeforeRequestingADeviceCode() = runTest {
+        MockWebServer().use { server ->
+            server.start()
+            val origin = server.url("/")
+            server.enqueue(MockResponse(body = """{
+                "apiVersion":1,"product":"Watchtower","serverVersion":"2.0.0","configured":true,
+                "features":{"pairing":true,"profiles":false,"rooms":false},
+                "compatibility":{"minClientVersionCode":null,"upgradeMessage":null},
+                "pairing":{"verificationPath":"/link","platforms":["android-tv","android"]}
+            }"""))
+            server.enqueue(MockResponse(body = """{
+                "userCode":"BCDF-GHJK","verificationUri":"${origin}link",
+                "verificationUriComplete":"${origin}link?code=BCDFGHJK","pollingSecret":"synthetic",
+                "expiresInMs":120000,"intervalMs":5000
+            }"""))
+            val manager = manager(
+                FakeSessionCredentialStore(null), backgroundScope,
+                configuredServer = origin.toString(), allowCleartext = true,
+            )
+
+            manager.start()
+            val states = manager.pair().take(2).toList()
+
+            assertEquals(PairingState.Requesting, states.first())
+            assertEquals("${origin}link?code=BCDFGHJK", (states.last() as PairingState.Waiting).verificationUriComplete)
+            assertEquals("/api/v1/instance", server.takeRequest(1, TimeUnit.SECONDS)?.target)
+            assertEquals("/api/v1/device-authorizations", server.takeRequest(1, TimeUnit.SECONDS)?.target)
+        }
+    }
+
     @Test fun expiredStoredCredentialEmitsOneRemovalBeforeSignedOutState() = runTest {
         val stored = StoredCredential(
             baseUrl = "https://watchtower.test/",
@@ -44,7 +100,7 @@ class SessionManagerIdentityTest {
         assertEquals(7L, change.previous?.identityVersion)
         assertNull(change.current)
         assertEquals(AuthState.Starting, stateAtEmission)
-        assertTrue(manager.state.value is AuthState.NeedsServer)
+        assertTrue(manager.state.value is AuthState.ReadyToPair)
         assertEquals(1, credentialStore.clearCount)
     }
 
@@ -92,22 +148,27 @@ class SessionManagerIdentityTest {
     private fun manager(
         store: SessionCredentialStore,
         scope: kotlinx.coroutines.CoroutineScope,
+        rememberedServer: String? = null,
+        configuredServer: String = "",
+        allowCleartext: Boolean = false,
     ) = SessionManager(
         api = WatchtowerApi(HttpClients("session-test")),
         store = store,
-        prefs = emptyPreferences(),
+        prefs = preferences(rememberedServer),
         appScope = scope,
         device = DeviceInfo("Test TV", null, "test", 1),
-        allowCleartext = false,
+        allowCleartext = allowCleartext,
+        elapsedRealtime = { 0 },
         wallClock = { 86_401_001 },
+        configuredServer = configuredServer,
     )
 
-    private fun emptyPreferences(): SharedPreferences = Proxy.newProxyInstance(
+    private fun preferences(rememberedServer: String?): SharedPreferences = Proxy.newProxyInstance(
         SharedPreferences::class.java.classLoader,
         arrayOf(SharedPreferences::class.java),
     ) { _, method, arguments ->
         when (method.name) {
-            "getString" -> arguments?.get(1)
+            "getString" -> if (arguments?.get(0) == "base_url") rememberedServer else arguments?.get(1)
             "contains" -> false
             "getAll" -> emptyMap<String, Any>()
             else -> throw UnsupportedOperationException("Unexpected SharedPreferences call: ${method.name}")

@@ -60,11 +60,11 @@ class PairingScreenTest {
             }
         }
 
-        val title = compose.onNodeWithText("Link This Device")
+        val title = compose.onNodeWithText("Sign In with Plex")
         val code = compose.onNodeWithText("BCDF-GHJK")
         val address = compose.onNodeWithText("https://watchtower.test/link")
         val qr = compose.onNodeWithContentDescription("QR code for the Watchtower pairing page")
-        val changeServer = compose.onNodeWithText("Change Server")
+        val changeServer = compose.onNodeWithText("Use Another Watchtower")
         changeServer.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         listOf(title, code, address, qr, changeServer).forEach {
             it.assertIsDisplayed()
@@ -84,7 +84,7 @@ class PairingScreenTest {
         }
         compose.onNodeWithText("Link code expired.").assertIsDisplayed()
         compose.onNodeWithText("Get New Code").performClick()
-        compose.onNodeWithText("Change Server").performClick()
+        compose.onNodeWithText("Use Another Watchtower").performClick()
         compose.runOnIdle {
             assertEquals(1, retries)
             assertEquals(1, changes)

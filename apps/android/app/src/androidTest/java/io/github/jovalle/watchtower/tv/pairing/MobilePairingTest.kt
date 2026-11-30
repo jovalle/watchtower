@@ -44,13 +44,13 @@ class MobilePairingTest {
         val qr = compose.onNodeWithContentDescription("QR code for the Watchtower pairing page")
         qr.assertIsDisplayed()
         assertTrue(qr.getBoundsInRoot().left >= code.getBoundsInRoot().right)
-        compose.onNodeWithText("Change Server").assertIsDisplayed()
+        compose.onNodeWithText("Use Another Watchtower").assertIsDisplayed()
         assertProminentWordmark()
     }
 
     private fun assertProminentWordmark() {
         val logo = compose.onNodeWithContentDescription(LumaBrand.appName).assertIsDisplayed().getBoundsInRoot()
-        val heading = compose.onNodeWithText("Link This Device").getBoundsInRoot()
+        val heading = compose.onNodeWithText("Sign In with Plex").getBoundsInRoot()
         assertTrue(
             "The full-size wordmark must sit above the heading",
             logo.bottom - logo.top >= 46.dp && logo.bottom < heading.top,
