@@ -17,7 +17,7 @@ To update, reuse the same code or URL and install the new version over the exist
 ## Requirements
 
 - macOS, Linux, or Windows with an Android SDK installation.
-- JDK 21 at runtime. The Android module uses Java 17 source and target compatibility, but the Gradle/Android toolchain is run with JDK 21.
+- JDK 21 for local builds. GitHub Actions uses JDK 25. The Android module uses Java 17 source and target compatibility.
 - Android SDK platform 37 and build-tools `36.0.0`.
 - Android settings: `compileSdk = 37`, `targetSdk = 36`, and `minSdk = 28`.
 - Gradle wrapper `9.8.0`.
