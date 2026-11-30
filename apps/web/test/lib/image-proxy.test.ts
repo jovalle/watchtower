@@ -6,8 +6,10 @@ import {
 } from "~/lib/plex/image-proxy.server";
 
 const mockGetServerToken = vi.hoisted(() => vi.fn());
-const mockGetCachedImage = vi.hoisted(() => vi.fn());
-const mockSetCachedImage = vi.hoisted(() => vi.fn());
+const mockGetServerConfig = vi.hoisted(() => vi.fn());
+const mockBuildImageCacheKey = vi.hoisted(() => vi.fn());
+const mockGetOrFetchCachedImage = vi.hoisted(() => vi.fn());
+const mockIsImmutableImageTarget = vi.hoisted(() => vi.fn());
 const mockRequireNativePrincipal = vi.hoisted(() => vi.fn());
 const mockMarkPrincipalForVerification = vi.hoisted(() => vi.fn());
 
@@ -19,13 +21,18 @@ vi.mock("~/lib/env.server", () => ({
   },
 }));
 
+vi.mock("~/lib/config/server-config.server", () => ({
+  getServerConfig: mockGetServerConfig,
+}));
+
 vi.mock("~/lib/auth/session.server", () => ({
   getServerToken: mockGetServerToken,
 }));
 
 vi.mock("~/lib/cache/image-cache.server", () => ({
-  getCachedImage: mockGetCachedImage,
-  setCachedImage: mockSetCachedImage,
+  buildImageCacheKey: mockBuildImageCacheKey,
+  getOrFetchCachedImage: mockGetOrFetchCachedImage,
+  isImmutableImageTarget: mockIsImmutableImageTarget,
 }));
 
 vi.mock("~/lib/native/principal.server", () => ({
@@ -293,8 +300,40 @@ describe("image proxy routes", () => {
     vi.clearAllMocks();
     vi.stubGlobal("fetch", fetchMock);
     mockGetServerToken.mockResolvedValue("session-tok");
-    mockGetCachedImage.mockResolvedValue(null);
-    mockSetCachedImage.mockResolvedValue(undefined);
+    mockGetServerConfig.mockReturnValue({ machineIdentifier: "machine-1" });
+    mockBuildImageCacheKey.mockImplementation(
+      (
+        machineId: string | null,
+        target: {
+          isExternal: boolean;
+          normalizedSource: string;
+          width: number | null;
+          height: number | null;
+          format: string;
+        }
+      ) =>
+        `${target.isExternal ? "external" : machineId ?? "default"}:${target.normalizedSource}:${target.width ?? ""}:${target.height ?? ""}:${target.format}`
+    );
+    mockIsImmutableImageTarget.mockImplementation(
+      (target: { isExternal: boolean; normalizedSource: string }) => {
+        if (target.isExternal) {
+          return (
+            target.normalizedSource.startsWith("https://image.tmdb.org/") ||
+            target.normalizedSource.startsWith("https://metadata-static.plex.tv/")
+          );
+        }
+        return /\/(?:thumb|art|clearLogo)\/\d+(?:[/?]|$)/.test(target.normalizedSource);
+      }
+    );
+    mockGetOrFetchCachedImage.mockImplementation(
+      async (
+        _cacheKey: string,
+        fetcher: () => Promise<{ data: Buffer; contentType: string } | null>
+      ) => {
+        const fetched = await fetcher();
+        return fetched ? { ...fetched, hit: false } : null;
+      }
+    );
     mockRequireNativePrincipal.mockResolvedValue({
       serverToken: "native-tok",
       serverUrl: SERVER,
@@ -435,5 +474,52 @@ describe("image proxy routes", () => {
     expect(resTmdb.status).toBe(502);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(mockMarkPrincipalForVerification).not.toHaveBeenCalled();
+  });
+
+  it("api.plex.image and api.v1.images compute identical cache keys and immutability flags", async () => {
+    fetchMock.mockImplementation(async () =>
+      new Response(Uint8Array.from([1, 2, 3]), {
+        status: 200,
+        headers: { "Content-Type": "image/webp" },
+      })
+    );
+
+    await plexImageLoader({
+      request: new Request(
+        "http://localhost/api/plex/image?path=" +
+          encodeURIComponent("/library/metadata/1/thumb/1700000000?width=400&height=600")
+      ),
+      params: {},
+      context: {},
+    });
+
+    await nativeImageLoader({
+      request: new Request(
+        "http://localhost/api/v1/images?src=" +
+          encodeURIComponent("/library/metadata/1/thumb/1700000000") +
+          "&w=400&h=600"
+      ),
+      params: {},
+      context: {},
+    });
+
+    expect(mockGetOrFetchCachedImage).toHaveBeenCalledTimes(2);
+    const [webKey, , webOpts] = mockGetOrFetchCachedImage.mock.calls[0]!;
+    const [nativeKey, , nativeOpts] = mockGetOrFetchCachedImage.mock.calls[1]!;
+    expect(webKey).toBe(nativeKey);
+    expect(webOpts).toEqual({ immutable: true });
+    expect(nativeOpts).toEqual({ immutable: true });
+
+    await plexImageLoader({
+      request: new Request(
+        "http://localhost/api/plex/image?path=" +
+          encodeURIComponent("https://plex.tv/users/123/avatar?c=42")
+      ),
+      params: {},
+      context: {},
+    });
+
+    const [, , avatarOpts] = mockGetOrFetchCachedImage.mock.calls[2]!;
+    expect(avatarOpts).toEqual({ immutable: false });
   });
 });

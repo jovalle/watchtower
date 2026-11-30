@@ -6,14 +6,29 @@
  * 1. CORS: Browser can't directly access Plex server (e.g., http://plex:32400)
  * 2. Mixed content: HTTPS page can't load HTTP resources
  * 3. Token security: Keeps Plex token server-side
- * 4. Performance: Server-side caching (memory + disk)
+ * 4. Performance: Server-side caching (memory + disk) with in-flight deduplication
  */
 
 import type { LoaderFunctionArgs } from "@remix-run/node";
 import { getServerToken } from "~/lib/auth/session.server";
+import { getServerConfig } from "~/lib/config/server-config.server";
 import { env } from "~/lib/env.server";
-import { getCachedImage, setCachedImage } from "~/lib/cache/image-cache.server";
+import {
+  buildImageCacheKey,
+  getOrFetchCachedImage,
+  isImmutableImageTarget,
+} from "~/lib/cache/image-cache.server";
 import { resolveImageTarget } from "~/lib/plex/image-proxy.server";
+
+class UpstreamImageResponseError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly body: string,
+    public readonly headers?: Record<string, string>
+  ) {
+    super(`Upstream image failed with status ${status}`);
+  }
+}
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const url = new URL(request.url);
@@ -37,130 +52,138 @@ export async function loader({ request }: LoaderFunctionArgs) {
     return new Response("Image path not allowed", { status: 400 });
   }
 
-  // Check cache first (includes width/height in cache key via full path)
-  const cached = await getCachedImage(path);
-  if (cached && cached.contentType.startsWith("image/")) {
-    return new Response(new Uint8Array(cached.data), {
-      status: 200,
-      headers: {
-        "Content-Type": cached.contentType,
-        "Content-Length": cached.data.length.toString(),
-        "Cache-Control": "public, max-age=2592000, immutable",
-        "X-Cache": "HIT",
-      },
-    });
-  }
+  const serverMachineId = getServerConfig()?.machineIdentifier ?? null;
+  const cacheKey = buildImageCacheKey(serverMachineId, target);
+  const immutable = isImmutableImageTarget(target);
 
   try {
-    let plexResponse = await fetch(target.url, {
-      headers: {
-        Accept: "image/*",
-      },
-    });
+    const result = await getOrFetchCachedImage(
+      cacheKey,
+      async () => {
+        let plexResponse = await fetch(target.url, {
+          headers: {
+            Accept: "image/*",
+          },
+        });
 
-    if (!plexResponse.ok && plexResponse.status !== 404 && target.fallbackUrl) {
-      plexResponse = await fetch(target.fallbackUrl, {
-        headers: {
-          Accept: "image/*",
-        },
-      });
-    }
-
-    if (!plexResponse.ok) {
-      const status = plexResponse.status;
-      const statusText = plexResponse.statusText;
-
-      // Log detailed error
-      console.error(`[Image Proxy] FAILED ${status} ${statusText}`);
-      console.error(`[Image Proxy]   Path: ${path}`);
-      console.error(
-        `[Image Proxy]   URL: ${
-          target.isExternal ? path : `${env.PLEX_SERVER_URL}${path}`
-        }`
-      );
-
-      // Check for rate limiting
-      if (status === 429) {
-        const retryAfter = plexResponse.headers.get("Retry-After");
-        console.error(
-          `[Image Proxy]   Rate limited${
-            retryAfter ? ` (retry after ${retryAfter}s)` : ""
-          }`
-        );
-        return new Response(
-          JSON.stringify({
-            error: "rate_limited",
-            message: "Plex is rate limiting requests",
-            retryAfter: retryAfter ? parseInt(retryAfter, 10) : 60,
-            path,
-          }),
-          {
-            status: 429,
+        if (!plexResponse.ok && plexResponse.status !== 404 && target.fallbackUrl) {
+          await plexResponse.body?.cancel().catch(() => {});
+          plexResponse = await fetch(target.fallbackUrl, {
             headers: {
-              "Content-Type": "application/json",
-              ...(retryAfter && { "Retry-After": retryAfter }),
+              Accept: "image/*",
             },
-          }
-        );
-      }
-
-      // For 404s, the image doesn't exist
-      if (status === 404) {
-        console.error(`[Image Proxy]   Image not found in Plex`);
-        return new Response(
-          JSON.stringify({
-            error: "not_found",
-            message: "Image not found",
-            path,
-          }),
-          {
-            status: 404,
-            headers: { "Content-Type": "application/json" },
-          }
-        );
-      }
-
-      // Generic error
-      return new Response(
-        JSON.stringify({
-          error: "plex_error",
-          message: `Plex returned ${status}: ${statusText}`,
-          status,
-          path,
-        }),
-        {
-          status,
-          headers: { "Content-Type": "application/json" },
+          });
         }
-      );
-    }
 
-    const contentType = plexResponse.headers.get("Content-Type") || "";
-    if (!contentType.startsWith("image/")) {
-      console.error(
-        `[Image Proxy] Rejected non-image response (${
-          contentType || "none"
-        }) for ${path}`
-      );
+        if (!plexResponse.ok) {
+          await plexResponse.body?.cancel().catch(() => {});
+          const status = plexResponse.status;
+          const statusText = plexResponse.statusText;
+
+          // Log detailed error
+          console.error(`[Image Proxy] FAILED ${status} ${statusText}`);
+          console.error(`[Image Proxy]   Path: ${path}`);
+          console.error(
+            `[Image Proxy]   URL: ${
+              target.isExternal
+                ? target.normalizedSource
+                : `${env.PLEX_SERVER_URL}${target.normalizedSource}`
+            }`
+          );
+
+          // Check for rate limiting
+          if (status === 429) {
+            const retryAfter = plexResponse.headers.get("Retry-After");
+            console.error(
+              `[Image Proxy]   Rate limited${
+                retryAfter ? ` (retry after ${retryAfter}s)` : ""
+              }`
+            );
+            throw new UpstreamImageResponseError(
+              429,
+              JSON.stringify({
+                error: "rate_limited",
+                message: "Plex is rate limiting requests",
+                retryAfter: retryAfter ? parseInt(retryAfter, 10) : 60,
+                path,
+              }),
+              {
+                "Content-Type": "application/json",
+                ...(retryAfter && { "Retry-After": retryAfter }),
+              }
+            );
+          }
+
+          // For 404s, the image doesn't exist
+          if (status === 404) {
+            console.error(`[Image Proxy]   Image not found in Plex`);
+            throw new UpstreamImageResponseError(
+              404,
+              JSON.stringify({
+                error: "not_found",
+                message: "Image not found",
+                path,
+              }),
+              { "Content-Type": "application/json" }
+            );
+          }
+
+          // Generic error
+          throw new UpstreamImageResponseError(
+            status,
+            JSON.stringify({
+              error: "plex_error",
+              message: `Plex returned ${status}: ${statusText}`,
+              status,
+              path,
+            }),
+            { "Content-Type": "application/json" }
+          );
+        }
+
+        const contentType = plexResponse.headers.get("Content-Type") || "";
+        if (!contentType.startsWith("image/")) {
+          await plexResponse.body?.cancel().catch(() => {});
+          console.error(
+            `[Image Proxy] Rejected non-image response (${
+              contentType || "none"
+            }) for ${path}`
+          );
+          throw new UpstreamImageResponseError(
+            502,
+            "Upstream response is not an image"
+          );
+        }
+
+        const data = Buffer.from(await plexResponse.arrayBuffer());
+        return { data, contentType };
+      },
+      { immutable }
+    );
+
+    if (!result) {
       return new Response("Upstream response is not an image", { status: 502 });
     }
-    const imageBuffer = Buffer.from(await plexResponse.arrayBuffer());
 
-    // Store in cache (async, don't block response)
-    setCachedImage(path, imageBuffer, contentType);
-
-    return new Response(new Uint8Array(imageBuffer), {
+    return new Response(new Uint8Array(result.data), {
       status: 200,
       headers: {
-        "Content-Type": contentType,
-        "Content-Length": imageBuffer.length.toString(),
+        "Content-Type": result.contentType,
+        "Content-Length": result.data.length.toString(),
         // Cache aggressively - Plex image paths include a timestamp that changes
         // when the image is updated (e.g., /library/metadata/12345/thumb/1767302900)
         "Cache-Control": "public, max-age=2592000, immutable",
-        "X-Cache": "MISS",
+        "X-Cache": result.hit ? "HIT" : "MISS",
       },
     });
   } catch (error) {
+    if (error instanceof UpstreamImageResponseError) {
+      return new Response(error.body, {
+        status: error.status,
+        headers: error.headers,
+      });
+    }
+
     const message = error instanceof Error ? error.message : "Unknown error";
     console.error(`[Image Proxy] NETWORK ERROR: ${message}`);
     console.error(`[Image Proxy]   Path: ${path}`);
