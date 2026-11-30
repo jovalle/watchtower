@@ -19,6 +19,7 @@ import io.github.jovalle.watchtower.tv.api.WatchtowerApi
 import io.github.jovalle.watchtower.tv.auth.CredentialStore
 import io.github.jovalle.watchtower.tv.auth.DeviceInfo
 import io.github.jovalle.watchtower.tv.auth.SessionManager
+import io.github.jovalle.watchtower.tv.cast.WatchtowerCast
 import io.github.jovalle.watchtower.tv.offline.OfflineDownloadService
 import io.github.jovalle.watchtower.tv.offline.OfflineDownloads
 import io.github.jovalle.watchtower.tv.playback.DeviceCapabilityDetector
@@ -67,6 +68,7 @@ class AppGraph(private val app: Application) {
         identityChanges = session.identityChanges,
         nowMs = SystemClock::elapsedRealtime,
     )
+    internal val caster by lazy { WatchtowerCast(app, this) }
     internal val downloads by lazy {
         OfflineDownloads(
             app.noBackupFilesDir.resolve("downloads"), appScope, api, http,

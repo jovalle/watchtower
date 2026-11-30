@@ -70,6 +70,7 @@ import io.github.jovalle.watchtower.tv.rooms.CreateMedia
 import io.github.jovalle.watchtower.tv.rooms.RoomProtocol
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import io.github.jovalle.watchtower.tv.touch.TouchApp
 
 private sealed interface LumaRoute {
     data class Root(val destination: LumaNavDestination) : LumaRoute
@@ -89,6 +90,11 @@ fun LumaApp(graph: AppGraph) {
 
     LaunchedEffect(Unit) {
         graph.session.start()
+    }
+
+    if (!graph.isTelevision) {
+        TouchApp(graph, authState)
+        return
     }
 
     when (val auth = authState) {

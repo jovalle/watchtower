@@ -10,7 +10,12 @@ class MainActivity : FragmentActivity() {
     private val graph get() = (application as WatchtowerApp).graph
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (!graph.isTelevision) setTheme(R.style.Theme_Watchtower_Phone)
         super.onCreate(savedInstanceState)
+        if (!graph.isTelevision) {
+            graph.caster
+            graph.downloads
+        }
         val launchUri = launchDeepLinkUri(intent)
         if (shouldAcceptLaunchDeepLink(launchUri, savedInstanceState?.getString(STATE_CONSUMED_LAUNCH_URI))) {
             graph.acceptDeepLink(intent)
