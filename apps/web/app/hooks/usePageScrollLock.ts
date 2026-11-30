@@ -3,18 +3,22 @@ import { useEffect } from "react";
 let locks = 0;
 let unlock: (() => void) | undefined;
 
-/** Freeze the page without removing its scrollbar gutter; nested overlays share the lock. */
+/** Pause user scrolling while leaving the document position available to browser history. */
 export function usePageScrollLock(active: boolean) {
   useEffect(() => {
     if (!active) return;
     if (locks++ === 0) {
-      const body = document.body;
-      const { scrollX, scrollY } = window;
-      const previous = { position: body.style.position, top: body.style.top, left: body.style.left, right: body.style.right };
-      Object.assign(body.style, { position: "fixed", top: `${-scrollY}px`, left: "0", right: "0" });
+      const root = document.documentElement;
+      const width = root.clientWidth;
+      const previousOverflow = root.style.overflowY;
+      root.style.overflowY = "hidden";
+
+      // WebKit can drop a classic scrollbar gutter even when it is set to stable.
+      const gutter = root.clientWidth - width;
+      if (gutter > 0) root.style.setProperty("--page-scrollbar-gap", `${gutter}px`);
       unlock = () => {
-        Object.assign(body.style, previous);
-        window.scrollTo({ left: scrollX, top: scrollY, behavior: "instant" });
+        root.style.overflowY = previousOverflow;
+        if (gutter > 0) root.style.removeProperty("--page-scrollbar-gap");
       };
     }
     return () => {
