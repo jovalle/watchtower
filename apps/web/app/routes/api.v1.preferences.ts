@@ -26,9 +26,8 @@ export async function action({ request }: ActionFunctionArgs) {
     for (const [key, value] of Object.entries(body)) {
       if (!allowed.has(key) || typeof value !== "boolean") throw new NativeError(400, "invalid_request", `Invalid preference: ${key}`);
     }
-    const next = { ...(await preferences(principal.userId)), ...body } as Preferences;
     await recheckPrincipal(principal);
-    await setUserSettings(Number(principal.userId), { preferences: next });
-    return nativeJson(next, requestId);
+    await setUserSettings(Number(principal.userId), { preferences: body as Partial<Preferences> });
+    return nativeJson(await preferences(principal.userId), requestId);
   });
 }

@@ -77,12 +77,13 @@ function sanitizeString(value: unknown, field: string, nullable = false): string
 }
 
 export function parseCreateAuthorization(body: Record<string, unknown>): CreateDeviceAuthorizationRequest {
-  if (body.platform !== "android-tv") {
-    throw new NativeError(400, "invalid_request", "platform must be android-tv.");
+  const { platform } = body;
+  if (platform !== "android-tv" && platform !== "android") {
+    throw new NativeError(400, "invalid_request", "platform must be android or android-tv.");
   }
   return {
     deviceName: sanitizeString(body.deviceName, "deviceName") as string,
-    platform: "android-tv",
+    platform,
     model: sanitizeString(body.model, "model", true),
     appVersion: sanitizeString(body.appVersion, "appVersion", true),
   };

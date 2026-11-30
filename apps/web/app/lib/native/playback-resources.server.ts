@@ -1,3 +1,4 @@
+import { devicePlatformLabel } from "./contract";
 import { activatePlaybackSession, ownedNativePlaybackSession, playbackSessionExists, type PlaybackSession } from "~/lib/plex/playback-session.server";
 import { NativeError } from "./http.server";
 import { recheckPrincipal, type NativePrincipal } from "./principal.server";
@@ -52,7 +53,7 @@ export async function proxyNativeFile(
     ratingKey: session.ratingKey, session: sessionId, clientIdentifier: session.clientId,
     mediaIndex: session.native.mediaIndex, partIndex: session.native.partIds.indexOf(partId),
     offsetSeconds: 0, quality: QUALITY_PROFILES[0], forceTranscode: false,
-    subtitles: "none", platform: "Android", device: "Android TV", deviceName: "Watchtower TV",
+    subtitles: "none", platform: "Android", device: devicePlatformLabel(session.native.devicePlatform), deviceName: session.native.deviceName,
   }));
   decisionUrl.searchParams.set("directPlay", "1");
   decisionUrl.searchParams.set("X-Plex-Session-Identifier", sessionId);

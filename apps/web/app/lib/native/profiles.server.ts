@@ -1,6 +1,8 @@
 import { PLEX_HEADERS, PLEX_REQUEST_TIMEOUT, PLEX_TV_URL } from "~/lib/plex/constants";
+import { getPlexClientId } from "~/lib/auth/plex.server";
 import type { HomeProfile, ProfileSummary } from "./contract";
 import { NativeError } from "./http.server";
+import { plexAvatarUrl } from "./catalog.server";
 
 interface PlexHomeUser {
   id?: number | string;
@@ -10,6 +12,7 @@ interface PlexHomeUser {
   restricted?: boolean;
   protected?: boolean;
   admin?: boolean;
+  thumb?: string;
 }
 
 function homeHeaders(token: string): HeadersInit {
@@ -18,6 +21,7 @@ function homeHeaders(token: string): HeadersInit {
     "X-Plex-Token": token,
     "X-Plex-Product": PLEX_HEADERS["X-Plex-Product"],
     "X-Plex-Version": PLEX_HEADERS["X-Plex-Version"],
+    "X-Plex-Client-Identifier": getPlexClientId(),
   };
 }
 
@@ -43,6 +47,7 @@ export async function listPlexHomeUsers(
         protected: Boolean(raw.protected),
         admin: Boolean(raw.admin),
         current: String(raw.id) === currentUserId,
+        ...(raw.thumb ? { thumbUrl: plexAvatarUrl(raw.thumb) } : {}),
       },
     }));
 }
@@ -69,6 +74,7 @@ export async function switchPlexHomeUser(
   if (typeof body?.authToken !== "string" || typeof body?.id === "undefined") {
     throw new NativeError(503, "upstream_unavailable", "Plex Home returned an invalid response.", true, 30);
   }
+  const thumbUrl = plexAvatarUrl(body.thumb) ?? plexAvatarUrl(user.thumb);
   return {
     authToken: body.authToken,
     profile: {
@@ -77,6 +83,7 @@ export async function switchPlexHomeUser(
       restricted: Boolean(body.restricted ?? user.restricted),
       owner: Boolean(body.admin ?? user.admin),
       protected: Boolean(body.protected ?? user.protected),
+      ...(thumbUrl ? { thumbUrl } : {}),
     },
   };
 }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeviceCapabilities } from "~/lib/native/contract";
 import type { UserSettings } from "~/lib/settings/types";
-import { negotiatePlayback } from "~/lib/native/playback.server";
+import { negotiatePlayback, parsePlaybackRequest } from "~/lib/native/playback.server";
 import {
   ownedNativePlaybackSession,
   registerNativePlaybackSession,
@@ -56,6 +56,22 @@ function mutableMetadata(): MutableMetadata {
   return structuredClone(metadata) as unknown as MutableMetadata;
 }
 
+function multipartTracks(): MutableMetadata {
+  const item = mutableMetadata();
+  const version = item.Media[0];
+  const first = version.Part[0];
+  const alternate = { id: 3, streamType: 2, codec: "aac", channels: 2, languageCode: "spa", title: "Spanish" };
+  const captions = { id: 4, streamType: 3, codec: "webvtt", languageCode: "spa", title: "Spanish", key: "/library/streams/4" };
+  first.Stream.push(alternate, captions);
+  version.Part.push({
+    ...first, id: 101, key: "/library/parts/101/file.mp4", Stream: [
+      { ...first.Stream[0], id: 21 }, { ...first.Stream[1], id: 22 },
+      { ...alternate, id: 23 }, { ...captions, id: 24, key: "/library/streams/24" },
+    ],
+  });
+  return item;
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
   settings.getUserSettings.mockReset();
@@ -77,7 +93,7 @@ function plexFetch(
     if (url.pathname === "/library/metadata/1") {
       return Response.json({ MediaContainer: { Metadata: [item] } });
     }
-    if (url.pathname === "/library/parts/100" && init?.method === "PUT") {
+    if (/^\/library\/parts\/\d+$/.test(url.pathname) && init?.method === "PUT") {
       return new Response(null, { status: 200 });
     }
     if (url.pathname.endsWith("/decision")) return Response.json(decision);
@@ -86,6 +102,188 @@ function plexFetch(
 }
 
 describe("native playback negotiation", () => {
+  it("accepts the Cast target and rejects unknown playback targets", () => {
+    expect(parsePlaybackRequest(request).target).toBeUndefined();
+    expect(parsePlaybackRequest({ ...request, target: "google-cast" }).target).toBe("google-cast");
+    expect(() => parsePlaybackRequest({ ...request, target: "unknown" })).toThrow("Invalid playback request.");
+  });
+
+  it("replaces the Plex HLS output profile for Cast with H.264 and AAC", async () => {
+    const upstream = plexFetch(metadata);
+    vi.stubGlobal("fetch", upstream);
+
+    const result = await negotiatePlayback(principal, "Phone", {
+      ...request,
+      quality: "720p-4",
+      target: "google-cast",
+    });
+
+    const decision = upstream.mock.calls.find(([url]) => new URL(String(url)).pathname.endsWith("/decision"));
+    const decisionQuery = new URL(String(decision?.[0])).searchParams;
+    const hlsQuery = new URLSearchParams(ownedNativePlaybackSession(result.playbackId, principal)?.native?.hlsQuery ?? "");
+    for (const query of [decisionQuery, hlsQuery]) {
+      expect(query.get("X-Plex-Client-Profile-Name")).toBe("Generic");
+      expect(query.get("X-Plex-Client-Profile-Extra")).toContain(
+        "add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=h264&audioCodec=aac&replace=true)",
+      );
+    }
+  });
+
+  it("transcodes incompatible source audio for Cast even at Original quality", async () => {
+    const incompatible = mutableMetadata();
+    incompatible.Media[0].audioCodec = "mp3";
+    incompatible.Media[0].Part[0].Stream[1].codec = "mp3";
+    vi.stubGlobal("fetch", plexFetch(incompatible));
+
+    const result = await negotiatePlayback(principal, "Phone", { ...request, target: "google-cast" });
+
+    expect(result.delivery.method).toBe("transcode");
+    const query = new URLSearchParams(ownedNativePlaybackSession(result.playbackId, principal)?.native?.hlsQuery ?? "");
+    expect(query.get("directStream")).toBe("0");
+    expect(query.get("audioCodec")).toBe("aac");
+  });
+
+  it("keeps compatible Cast files on the direct path", async () => {
+    vi.stubGlobal("fetch", plexFetch(metadata));
+    const result = await negotiatePlayback(principal, "Phone", { ...request, target: "google-cast" });
+    expect(result.delivery.method).toBe("direct_play");
+  });
+
+  it("burns a selected embedded WebVTT track for Cast", async () => {
+    const item = mutableMetadata();
+    item.Media[0].Part[0].Stream.push({ id: 3, streamType: 3, codec: "webvtt", selected: true });
+    vi.stubGlobal("fetch", plexFetch(item));
+    const result = await negotiatePlayback(principal, "Phone", {
+      ...request, target: "google-cast", subtitlesOff: false, subtitleStreamId: "3",
+    });
+    expect(result.delivery.type).toBe("hls");
+    expect(result.tracks.subtitleDelivery).toBe("burned");
+    const query = new URLSearchParams(ownedNativePlaybackSession(result.playbackId, principal)?.native?.hlsQuery ?? "");
+    expect(query.get("subtitles")).toBe("burn");
+  });
+
+  it("keeps a selected external WebVTT track as a Cast sidecar", async () => {
+    const item = mutableMetadata();
+    item.Media[0].Part[0].Stream.push({ id: 3, streamType: 3, codec: "webvtt", key: "/library/streams/3", selected: true });
+    vi.stubGlobal("fetch", plexFetch(item));
+    const result = await negotiatePlayback(principal, "Phone", {
+      ...request, target: "google-cast", subtitlesOff: false, subtitleStreamId: "3",
+      capabilities: { ...caps, subtitles: [] },
+    });
+    expect(result.delivery.type).toBe("file");
+    expect(result.tracks.subtitleDelivery).toBe("sidecar");
+    expect(result.tracks.sidecarUrl).toBe(`/api/v1/playback/${result.playbackId}/subtitles/3`);
+  });
+
+  it.each([
+    { name: "exact later-part handoff tracks", audioStreamId: "23", subtitleStreamId: "24" },
+    { name: "unique counterparts of first-part tracks", audioStreamId: "3", subtitleStreamId: "4" },
+  ])("casts $name and delivers only the selected alternate audio", async ({ audioStreamId, subtitleStreamId }) => {
+    const upstream = plexFetch(multipartTracks());
+    vi.stubGlobal("fetch", upstream);
+    const result = await negotiatePlayback(principal, "Phone", {
+      ...request, target: "google-cast", startPositionMs: 120_000, audioStreamId, subtitleStreamId, subtitlesOff: false,
+    });
+    expect(result.delivery.method).toBe("transcode");
+    expect(result.delivery.activePartIndex).toBe(1);
+    expect(result.tracks.selectedAudioStreamId).toBe("23");
+    expect(result.tracks.sidecarUrl).toBe(`/api/v1/playback/${result.playbackId}/subtitles/24`);
+    const selection = upstream.mock.calls.find(([, init]) => init?.method === "PUT");
+    expect(new URL(String(selection?.[0])).pathname).toBe("/library/parts/101");
+    expect(new URL(String(selection?.[0])).searchParams.get("allParts")).toBe("0");
+    expect(new URL(String(selection?.[0])).searchParams.get("audioStreamID")).toBe("23");
+  });
+
+  it("negotiates Cast for the active file container in a mixed-container version", async () => {
+    const item = multipartTracks();
+    item.Media[0].Part[1].container = "mkv";
+    vi.stubGlobal("fetch", plexFetch(item));
+    const result = await negotiatePlayback(principal, "Phone", {
+      ...request, target: "google-cast", startPositionMs: 120_000,
+    });
+    expect(result.source.container).toBe("mkv");
+    expect(result.delivery.type).toBe("hls");
+  });
+
+  it.each([
+    { name: "codec fallback", from: undefined, to: undefined },
+    { name: "Plex codec labels", from: "Spanish (DCA Stereo)", to: "Spanish (DTS Stereo)" },
+  ])("carries DTS audio across Cast parts with equivalent $name", async ({ from, to }) => {
+    const item = multipartTracks();
+    Object.assign(item.Media[0].Part[0].Stream[2], { title: undefined, displayTitle: from, codec: "dca" });
+    Object.assign(item.Media[0].Part[1].Stream[2], { title: undefined, displayTitle: to, codec: "dts" });
+    vi.stubGlobal("fetch", plexFetch(item));
+    const result = await negotiatePlayback(principal, "Phone", {
+      ...request, target: "google-cast", startPositionMs: 120_000, audioStreamId: "3",
+    });
+    expect(result.tracks.selectedAudioStreamId).toBe("23");
+  });
+
+  it.each([
+    { name: "source", index: 0 },
+    { name: "destination", index: 1 },
+  ])("uses Plex's chosen audio and omits captions when the Cast $name is ambiguous", async ({ index }) => {
+    const item = multipartTracks();
+    const streams = item.Media[0].Part[index].Stream;
+    streams.push({ ...streams[2], id: 25 }, { ...streams[3], id: 26, key: "/library/streams/26" });
+    vi.stubGlobal("fetch", plexFetch(item));
+    const result = await negotiatePlayback(principal, "Phone", {
+      ...request, target: "google-cast", startPositionMs: 120_000,
+      audioStreamId: "3", subtitleStreamId: "4", subtitlesOff: false,
+    });
+    expect(result.tracks.selectedAudioStreamId).toBe("22");
+    expect(result.tracks.selectedSubtitleStreamId).toBeNull();
+  });
+
+  it("honors Subtitles Off even when the Cast route carries a subtitle ID", async () => {
+    vi.stubGlobal("fetch", plexFetch(multipartTracks()));
+    const result = await negotiatePlayback(principal, "Phone", {
+      ...request, target: "google-cast", startPositionMs: 120_000, subtitleStreamId: "24",
+    });
+    expect(result.tracks.subtitleDelivery).toBe("none");
+  });
+
+  it.each([
+    { name: "codec fallback", from: undefined, to: undefined },
+    { name: "Plex codec labels", from: "Spanish (WEBVTT External)", to: "Spanish (VTT External)" },
+  ])("carries a WebVTT sidecar across Cast parts with equivalent $name", async ({ from, to }) => {
+    const item = multipartTracks();
+    Object.assign(item.Media[0].Part[0].Stream[3], { title: undefined, displayTitle: from });
+    Object.assign(item.Media[0].Part[1].Stream[3], { title: undefined, displayTitle: to, codec: "vtt" });
+    vi.stubGlobal("fetch", plexFetch(item));
+    const result = await negotiatePlayback(principal, "Phone", {
+      ...request, target: "google-cast", startPositionMs: 120_000, subtitleStreamId: "4", subtitlesOff: false,
+    });
+    expect(result.tracks.sidecarUrl).toBe(`/api/v1/playback/${result.playbackId}/subtitles/24`);
+  });
+
+  it.each([
+    { name: "custom track names", changed: { title: "Spanish Commentary" } },
+    { name: "forced captions", changed: { forced: true } },
+    { name: "SDH captions", changed: { hearingImpaired: true } },
+  ])("keeps $name distinct when remapping WebVTT aliases", async ({ changed }) => {
+    const item = multipartTracks();
+    Object.assign(item.Media[0].Part[0].Stream[3], { displayTitle: "Spanish (WebVTT)" });
+    Object.assign(item.Media[0].Part[1].Stream[3], { displayTitle: "Spanish (VTT)", codec: "vtt", ...changed });
+    vi.stubGlobal("fetch", plexFetch(item));
+    const result = await negotiatePlayback(principal, "Phone", {
+      ...request, target: "google-cast", startPositionMs: 120_000, subtitleStreamId: "4", subtitlesOff: false,
+    });
+    expect(result.tracks.selectedSubtitleStreamId).toBeNull();
+  });
+
+  it("rejects missing and cross-version stream IDs for Cast", async () => {
+    const item = multipartTracks();
+    const different = structuredClone(item.Media[0]);
+    different.id = 20;
+    different.Part[0].Stream[2].id = 77;
+    item.Media.push(different);
+    vi.stubGlobal("fetch", plexFetch(item));
+    const cast = { ...request, target: "google-cast" as const, mediaId: "10", startPositionMs: 120_000 };
+    await expect(negotiatePlayback(principal, "Phone", { ...cast, audioStreamId: "77" })).rejects.toThrow("Audio stream not found.");
+    await expect(negotiatePlayback(principal, "Phone", { ...cast, audioStreamId: "999" })).rejects.toThrow("Audio stream not found.");
+  });
+
   it("serves every part directly when source and tracks fit declared capabilities", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input) => String(input).includes("/library/metadata/1") ? Response.json({ MediaContainer: { Metadata: [metadata] } }) : new Response(null, { status: 500 })));
     const result = await negotiatePlayback(principal, "TV", request);
@@ -325,6 +523,7 @@ describe("native playback negotiation", () => {
     );
     expect(selectionCalls).toHaveLength(1);
     const selectionUrl = new URL(String(selectionCalls[0][0]));
+    expect(selectionUrl.searchParams.get("allParts")).toBe("1");
     expect(selectionUrl.searchParams.get("audioStreamID")).toBe("4");
     expect(selectionUrl.searchParams.has("subtitleStreamID")).toBe(false);
   });

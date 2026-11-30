@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NativeError } from "~/lib/native/http.server";
-import { SeerrRequestError } from "~/lib/integrations/seerr.server";
+import { SeerrClient, SeerrRequestError } from "~/lib/integrations/seerr.server";
 
 const mocks = vi.hoisted(() => ({
   requireNativePrincipal: vi.fn(), recheckPrincipal: vi.fn(), createSeerrClient: vi.fn(),
@@ -26,6 +26,11 @@ const target = (type = "movie", method = "GET") => ({
     method, ...(method === "POST" ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type, tmdbId: 101 }) } : {}),
   }), params: {}, context: {},
 });
+const submit = (body: Record<string, unknown>) => action({
+  request: new Request("https://watchtower.test/api/v1/requests", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tmdbId: 101, ...body }),
+  }), params: {}, context: {},
+});
 const title = (status: number, requests: unknown[] = [], status4k = 1) => ({
   id: 101, title: "A Movie", mediaInfo: { id: 10, tmdbId: 101, mediaType: "movie", status, status4k, requests },
 });
@@ -41,6 +46,88 @@ beforeEach(() => {
   mocks.getTitle.mockResolvedValue(title(1));
   mocks.findByTmdbId.mockResolvedValue({ success: true, data: [] });
   mocks.createRequest.mockResolvedValue(undefined);
+});
+
+describe("native request submission to Seerr", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["standard movie", { type: "movie", seasons: null }, { mediaType: "movie", mediaId: 101 }],
+    ["4K upgrade from an older Android build", { type: "movie", is4k: true, seasons: null }, { mediaType: "movie", mediaId: 101, is4k: true }],
+    ["4K upgrade from an updated Android build", { type: "movie", is4k: true }, { mediaType: "movie", mediaId: 101, is4k: true }],
+    ["TV with omitted seasons", { type: "tv" }, { mediaType: "tv", mediaId: 101, seasons: "all" }],
+    ["TV from an older Android build", { type: "tv", seasons: null }, { mediaType: "tv", mediaId: 101, seasons: "all" }],
+    ["TV with all seasons selected", { type: "tv", is4k: true, seasons: "all" }, { mediaType: "tv", mediaId: 101, is4k: true, seasons: "all" }],
+    ["TV with specific seasons", { type: "tv", is4k: true, seasons: [0, 3] }, { mediaType: "tv", mediaId: 101, is4k: true, seasons: [0, 3] }],
+  ])("submits the request for %s as the mapped user", async (_label, body, upstreamBody) => {
+    mocks.createSeerrClient.mockResolvedValue(new SeerrClient("https://request-submission.test", "fixture"));
+    const is4k = "is4k" in body && body.is4k === true;
+    let created = false;
+    const upstream = vi.fn(async (input: string, init: RequestInit) => {
+      const { pathname } = new URL(input);
+      if (pathname === "/api/v1/user") return Response.json({ results: [{ id: 12, plexId: 42 }] });
+      if (pathname === "/api/v1/request" && init.method === "POST") {
+        created = true;
+        return Response.json({ id: 17 }, { status: 201 });
+      }
+      if (pathname === `/api/v1/${body.type}/101`) {
+        const status = is4k ? 3 : created ? 2 : 1;
+        return Response.json({
+          id: 101, mediaType: body.type,
+          mediaInfo: {
+            id: 10, tmdbId: 101, mediaType: body.type, status,
+            status4k: is4k && created ? 2 : 1,
+          },
+        });
+      }
+      throw new Error(`Unexpected Seerr call: ${pathname}`);
+    });
+    vi.stubGlobal("fetch", upstream);
+
+    const response = await submit(body);
+
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({
+      status: is4k ? "processing" : "pending", status4k: is4k ? "pending" : "unknown", canRequest: false,
+    });
+    const posts = upstream.mock.calls.filter(([, init]) => init.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(posts[0][0]).toBe("https://request-submission.test/api/v1/request");
+    expect(new Headers(posts[0][1].headers).get("X-Api-User")).toBe("12");
+    expect(JSON.parse(String(posts[0][1].body))).toEqual(upstreamBody);
+  });
+
+  it.each([[], [-1], [1.5], [Number.MAX_SAFE_INTEGER + 1], ["1"], [null], "latest", {}, false].map((value) => [value]))(
+    "rejects invalid TV seasons %j before contacting Seerr", async (seasons) => {
+      const response = await submit({ type: "tv", is4k: true, seasons });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: { code: "invalid_request", message: expect.stringContaining("seasons") } });
+      expect(mocks.createSeerrClient).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["true", 1, null])("rejects non-boolean 4K selection %j before contacting Seerr", async (is4k) => {
+    const response = await submit({ type: "movie", is4k, seasons: null });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: "invalid_request", message: expect.stringContaining("is4k") } });
+    expect(mocks.createSeerrClient).not.toHaveBeenCalled();
+  });
+
+  it.each([5, 6])("rejects 4K media status %i before creating a request", async (status4k) => {
+    mocks.getTitle.mockResolvedValue(title(1, [], status4k));
+    const response = await submit({ type: "movie", is4k: true });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "conflict" } });
+    expect(mocks.createRequest).not.toHaveBeenCalled();
+  });
+
+  it("preserves separate standard eligibility when availability refresh fails after a 4K request", async () => {
+    mocks.getTitle.mockResolvedValueOnce(title(1)).mockRejectedValueOnce(new SeerrRequestError("Offline", 503));
+    const response = await submit({ type: "movie", is4k: true });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ status: "unknown", status4k: "pending", canRequest: true });
+    expect(mocks.createRequest).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("native request eligibility", () => {

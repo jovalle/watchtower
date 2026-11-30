@@ -3,8 +3,8 @@ import { buildPlexTranscodeUrl } from "~/lib/plex/client.server";
 import { registerNativePlaybackSession, ownedNativePlaybackSession, replaceNativePlaybackSession } from "~/lib/plex/playback-session.server";
 import { QUALITY_PROFILES, type PlexMetadata, type PlexStream } from "~/lib/plex/types";
 import { DEFAULT_PREFERENCES, getUserSettings } from "~/lib/settings/storage.server";
-import type { DeviceCapabilities, MediaSummary, PlaybackDescriptor, PlaybackRequest } from "./contract";
-import { audioTrack, mediaSummary, nativePlexClient, plexData, subtitleTrack } from "./catalog.server";
+import { devicePlatformLabel, type DeviceCapabilities, type DevicePlatform, type MediaSummary, type PlaybackDescriptor, type PlaybackRequest } from "./contract";
+import { audioTrack, mediaChapters, mediaMarkers, mediaSummary, nativePlexClient, plexData, subtitleTrack } from "./catalog.server";
 import { NativeError } from "./http.server";
 import { transcodeCommand } from "./playback-resources.server";
 import type { NativePrincipal } from "./principal.server";
@@ -23,6 +23,7 @@ export function parsePlaybackRequest(body: Record<string, unknown>): PlaybackReq
       !boundedString(body.audioStreamId, true) || !boundedString(body.subtitleStreamId, true) ||
       typeof body.subtitlesOff !== "boolean" || !boundedString(body.quality) ||
       typeof body.forceTranscode !== "boolean" || !boundedString(body.replacesPlaybackId, true) ||
+      (body.target !== undefined && body.target !== "google-cast") ||
       !["start", "quality_change", "track_change", "seek_reload", "decoder_fallback", "part_change", "retry"].includes(String(body.reason)) ||
       (body.startPositionMs !== null && (!Number.isSafeInteger(body.startPositionMs) || Number(body.startPositionMs) < 0)) ||
       !caps || caps.schemaVersion !== 1 || !Array.isArray(caps.video) || caps.video.length > 32 || !Array.isArray(caps.audio) || caps.audio.length > 32 ||
@@ -103,13 +104,18 @@ function videoFits(media: Media, caps: DeviceCapabilities): boolean {
   return !caps.maxVideoBitrateKbps || !media.bitrate || media.bitrate <= caps.maxVideoBitrateKbps;
 }
 
-function clientProfileExtra(caps: DeviceCapabilities): string {
-  // UNVERIFIED: PMS profile-extra syntax and limits require confirmation against a live server.
+function clientProfileExtra(caps: DeviceCapabilities, cast: boolean): string {
   const videoCodecs = [...new Set(caps.video.map((video) => video.codec))].join(",");
   const audioCodecs = [...new Set(caps.audio.map((audio) => audio.codec))].join(",");
-  const entries = [
-    `add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=${videoCodecs}&audioCodec=${audioCodecs})`,
-  ];
+  // Replace Plex's existing HLS target so Cast receives AAC instead of the profile's default audio.
+  const entries = cast
+    ? [
+      "add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=h264&audioCodec=aac&replace=true)",
+      "add-limitation(scope=videoAudioCodec&scopeName=aac&type=upperBound&name=audio.channels&value=2&onlyTranscodes=true)",
+    ]
+    : [
+      `add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=${videoCodecs}&audioCodec=${audioCodecs})`,
+    ];
   for (const video of caps.video) {
     entries.push(
       `add-limitation(scope=videoCodec&scopeName=${video.codec}&type=upperBound&name=video.width&value=${video.maxWidth})`,
@@ -131,25 +137,78 @@ function directFileMimeType(container: string | null): string {
   }[container ?? ""] ?? "application/octet-stream";
 }
 
+function trackMetadata(stream: Stream): string {
+  const normalizeCodec = stream.streamType === 2 ? normalizeAudioCodec : normalizeSubtitleCodec;
+  const codec = normalizeCodec(stream.codec);
+  let displayTitle = stream.displayTitle;
+  if (codec && displayTitle) {
+    // Normalize Plex's codec-only labels and codec labels in technical parentheticals.
+    displayTitle = normalizeCodec(displayTitle) === codec ? codec : displayTitle.replace(
+      /\(([\w-]+)(?=(?:\s+(?:external|forced|sdh|mono|stereo|\d+(?:\.\d+)?))*\))/gi,
+      (label, token: string) => normalizeCodec(token) === codec ? `(${codec}` : label,
+    );
+  }
+  const normalized = { ...stream, codec: codec ?? undefined, displayTitle };
+  const authoredTitle = stream.title?.trim();
+  if (stream.streamType === 2) {
+    const track = audioTrack(normalized);
+    return JSON.stringify([track.title, authoredTitle, track.language, track.languageCode,
+      codec, track.channels, track.audioDescription]);
+  }
+  const track = subtitleTrack(normalized);
+  return JSON.stringify([track.title, authoredTitle, track.language, track.languageCode,
+    codec, track.format, track.external, track.forced, track.hearingImpaired]);
+}
+
+function requestedTrack(
+  active: Stream[],
+  id: string,
+  type: 2 | 3,
+  castParts: NonNullable<Media["Part"]> | null,
+): Stream | undefined {
+  const exact = active.find((stream) => String(stream.id) === id);
+  if (exact) return exact;
+  const origins = castParts?.flatMap((part) => {
+    const siblings = ((part.Stream ?? []) as Stream[]).filter((stream) => stream.streamType === type);
+    return siblings.filter((stream) => String(stream.id) === id).map((track) => ({ track, siblings }));
+  });
+  if (!origins?.length) {
+    throw new NativeError(404, "not_found", type === 2 ? "Audio stream not found." : "Subtitle stream not found.");
+  }
+  const metadata = trackMetadata(origins[0].track);
+  if (origins.some(({ track, siblings }) => trackMetadata(track) !== metadata ||
+      siblings.filter((stream) => trackMetadata(stream) === metadata).length !== 1)) return undefined;
+  const matches = active.filter((stream) => trackMetadata(stream) === metadata);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 async function adjacentItems(
   client: ReturnType<typeof nativePlexClient>,
   metadata: PlexMetadata,
-): Promise<{ previous: MediaSummary | null; next: MediaSummary | null }> {
+): Promise<{ previous: MediaSummary | null; next: MediaSummary | null; queue: MediaSummary[] }> {
   if (metadata.type !== "episode" || !metadata.grandparentRatingKey) {
-    return { previous: null, next: null };
+    return { previous: null, next: null, queue: [] };
   }
   try {
     const leaves = plexData(await client.getAllLeaves(metadata.grandparentRatingKey));
     const index = leaves.findIndex((item) => item.ratingKey === metadata.ratingKey);
+    const sameSeason = metadata.parentRatingKey
+      ? leaves.filter((item) => item.parentRatingKey === metadata.parentRatingKey)
+      : leaves;
+    const queueSource = sameSeason.length > 0 ? sameSeason : leaves;
+    const queueIndex = queueSource.findIndex((item) => item.ratingKey === metadata.ratingKey);
+    const windowStart = queueIndex >= 0 ? Math.max(0, queueIndex - 10) : 0;
+    const queue = queueSource.slice(windowStart, windowStart + 50).map(mediaSummary);
     return {
       previous: index > 0 ? mediaSummary(leaves[index - 1]) : null,
       next:
         index >= 0 && index + 1 < leaves.length
           ? mediaSummary(leaves[index + 1])
           : null,
+      queue,
     };
   } catch {
-    return { previous: null, next: null };
+    return { previous: null, next: null, queue: [] };
   }
 }
 
@@ -157,6 +216,7 @@ export async function negotiatePlayback(
   principal: NativePrincipal,
   deviceName: string,
   request: PlaybackRequest,
+  devicePlatform: DevicePlatform = "android-tv",
 ): Promise<PlaybackDescriptor> {
   const client = nativePlexClient(principal);
   const metadata = plexData(await client.getMetadata(request.ratingKey, { includeMarkers: true }), true);
@@ -187,17 +247,25 @@ export async function negotiatePlayback(
   const streams = (selectedPart.Stream ?? []) as Stream[];
   const audio = streams.filter((stream) => stream.streamType === 2);
   const subtitles = streams.filter((stream) => stream.streamType === 3);
-  const selectedAudio = request.audioStreamId ? audio.find((stream) => String(stream.id) === request.audioStreamId) : audio.find((stream) => stream.selected) ?? audio[0];
-  const selectedSubtitle = request.subtitlesOff ? undefined : request.subtitleStreamId ? subtitles.find((stream) => String(stream.id) === request.subtitleStreamId) : subtitles.find((stream) => stream.selected);
-  if (request.audioStreamId && !selectedAudio) throw new NativeError(404, "not_found", "Audio stream not found.");
-  if (request.subtitleStreamId && !selectedSubtitle) throw new NativeError(404, "not_found", "Subtitle stream not found.");
+  const cast = request.target === "google-cast";
+  const castParts = cast ? parts : null;
+  const audioOverride = request.audioStreamId ? requestedTrack(audio, request.audioStreamId, 2, castParts) : undefined;
+  const selectedAudio = audioOverride ?? audio.find((stream) => stream.selected) ??
+    (cast ? audio.find((stream) => stream.default) : undefined) ?? audio[0];
+  if (!cast && request.subtitlesOff && request.subtitleStreamId) {
+    throw new NativeError(404, "not_found", "Subtitle stream not found.");
+  }
+  const selectedSubtitle = request.subtitlesOff ? undefined : request.subtitleStreamId
+    ? requestedTrack(subtitles, request.subtitleStreamId, 3, castParts)
+    : subtitles.find((stream) => stream.selected);
   const sourceHdr = hdr(selected);
   const videoSupported = videoFits(selected, request.capabilities);
   const audioCodec = normalizeAudioCodec(selectedAudio?.codec ?? selected.audioCodec);
   const audioSupported = !audioCodec || request.capabilities.audio.some((entry) => entry.codec === audioCodec && entry.maxChannels >= (selectedAudio?.channels ?? selected.audioChannels ?? 1));
   const subtitleCodec = normalizeSubtitleCodec(selectedSubtitle?.codec);
   const externalTextSubtitle = Boolean(selectedSubtitle?.key) && ["srt", "vtt"].includes(subtitleCodec ?? "");
-  const embeddedSubtitleSupported = Boolean(selectedSubtitle) && !selectedSubtitle?.key && request.capabilities.subtitles.includes(subtitleCodec as DeviceCapabilities["subtitles"][number]);
+  const embeddedSubtitleSupported = !cast && Boolean(selectedSubtitle) && !selectedSubtitle?.key &&
+    request.capabilities.subtitles.includes(subtitleCodec as DeviceCapabilities["subtitles"][number]);
   const fileSubtitleDelivery = !selectedSubtitle
     ? "none"
     : externalTextSubtitle
@@ -206,11 +274,18 @@ export async function negotiatePlayback(
         ? "embedded"
         : "burned";
   const original = request.quality === "original";
-  const container = normalizeContainer(selected.container ?? selectedPart.container);
-  const directFile = original && !request.forceTranscode && videoSupported && audioSupported && fileSubtitleDelivery !== "burned" && request.capabilities.containers.includes(container as DeviceCapabilities["containers"][number]);
+  const container = normalizeContainer(cast
+    ? selectedPart.container ?? selected.container
+    : selected.container ?? selectedPart.container);
+  const castAudioTranscode = cast && selectedAudio && (selectedAudio.id !== audio[0]?.id ||
+    audio.some((stream) => stream.default && stream.id !== selectedAudio.id));
+  const forceTranscode = request.forceTranscode || castAudioTranscode;
+  const directFile = original && !forceTranscode && videoSupported && audioSupported && fileSubtitleDelivery !== "burned" && request.capabilities.containers.includes(container as DeviceCapabilities["containers"][number]);
   const hlsSubtitleDelivery = !selectedSubtitle ? "none" : externalTextSubtitle ? "sidecar" : "burned";
   const subtitleDelivery = directFile ? fileSubtitleDelivery : hlsSubtitleDelivery;
-  const method = directFile ? "direct_play" : videoSupported && original && !request.forceTranscode && subtitleDelivery !== "burned" ? "direct_stream" : "transcode";
+  const canDirectStream = videoSupported && original && !forceTranscode &&
+    subtitleDelivery !== "burned" && (!cast || audioSupported);
+  const method = directFile ? "direct_play" : canDirectStream ? "direct_stream" : "transcode";
   const playbackId = randomUUID();
   const clientId = `${process.env.PLEX_CLIENT_ID ?? "watchtower-001"}-${playbackId}`;
   const profile = QUALITY_PROFILES.find((quality) => quality.id === request.quality);
@@ -231,7 +306,7 @@ export async function negotiatePlayback(
     }
     if (Object.keys(selection).length > 0) {
       await recheckPrincipal(principal);
-      plexData(await client.setStreamSelection(selectedPart.id, selection));
+      plexData(await client.setStreamSelection(selectedPart.id, selection, !cast));
     }
     const offsetSeconds = Math.floor((startPositionMs - descriptorParts[activePartIndex].startMs) / 1000);
     const streamUrl = buildPlexTranscodeUrl({
@@ -246,9 +321,10 @@ export async function negotiatePlayback(
       quality: profile,
       forceTranscode: method === "transcode",
       subtitles: subtitleDelivery === "burned" ? "burn" : "none",
-      clientProfileExtra: clientProfileExtra(request.capabilities),
+      clientProfileName: cast ? "Generic" : undefined,
+      clientProfileExtra: clientProfileExtra(request.capabilities, cast),
       platform: "Android",
-      device: "Android TV",
+      device: devicePlatformLabel(devicePlatform),
       deviceName,
     });
     const decision = plexData(await client.getTranscodeDecision(streamUrl));
@@ -259,6 +335,8 @@ export async function negotiatePlayback(
     descriptorParts[activePartIndex].url = `/api/v1/playback/${playbackId}/hls/start.m3u8`;
   }
   registerNativePlaybackSession(playbackId, principal, {
+    devicePlatform,
+    deviceName,
     ratingKey: request.ratingKey,
     clientId,
     mediaId: String(selected.id),
@@ -294,9 +372,11 @@ export async function negotiatePlayback(
     source: { videoCodec: normalizeVideoCodec(selected.videoCodec), width: selected.width ?? null, height: selected.height ?? null, hdr: sourceHdr, bitrateKbps: selected.bitrate ?? null, audioCodec, audioChannels: selected.audioChannels ?? null, container },
     quality: { requested: request.quality, options: QUALITY_PROFILES.map((quality) => ({ id: quality.id, label: quality.label, maxBitrateKbps: quality.maxBitrate ?? null, resolution: quality.resolution ?? null })), transcodeTarget: method === "transcode" ? { maxBitrateKbps: profile.maxBitrate ?? null, resolution: profile.resolution ?? null } : null },
     tracks: { audio: audio.map(audioTrack), subtitles: subtitles.map(subtitleTrack), selectedAudioStreamId: selectedAudio ? String(selectedAudio.id) : null, selectedSubtitleStreamId: selectedSubtitle ? String(selectedSubtitle.id) : null, subtitleDelivery, sidecarUrl: subtitleSidecar },
-    markers: (metadata.Marker ?? []).filter((marker) => marker.type === "intro" || marker.type === "credits").map((marker) => ({ type: marker.type as "intro" | "credits", startMs: marker.startTimeOffset, endMs: marker.endTimeOffset, final: Boolean(marker.final) })),
+    markers: mediaMarkers(metadata),
+    chapters: mediaChapters(metadata),
     nextItem: adjacent.next,
     previousItem: adjacent.previous,
+    queue: adjacent.queue,
     autoplay: { autoSkipIntro: preferences.autoSkipIntro, autoPlayNextEpisode: preferences.autoPlayNextEpisode },
     heartbeatIntervalMs: 30_000,
     timelineIntervalMs: 10_000,

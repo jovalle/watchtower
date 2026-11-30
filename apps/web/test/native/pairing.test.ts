@@ -47,6 +47,18 @@ afterEach(async () => {
 });
 
 describe("native pairing", () => {
+  it("preserves Android handset registration through browser approval", async () => {
+    const input = parseCreateAuthorization({ deviceName: "Dragoon", platform: "android", model: "Pixel", appVersion: "test" });
+    expect(input.platform).toBe("android");
+    const created = createAuthorization(input, "https://watchtower.test", "handset-ip");
+    expect(lookupAuthorization(created.userCode)?.input.platform).toBe("android");
+    expect(approveAuthorization(created.userCode, { ...approval, ...input })).toBe(true);
+    const result = await pollAuthorization(created.pollingSecret);
+    expect(result.status).toBe("approved");
+    const { listAccountDevices } = await import("~/lib/native/device-store.server");
+    expect(await listAccountDevices("10")).toEqual([expect.objectContaining({ name: "Dragoon", platform: "android" })]);
+  });
+
   it("does not reveal unknown or incorrect polling secrets", async () => {
     await expect(
       pollAuthorization(`wtp_${"A".repeat(43)}`),

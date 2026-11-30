@@ -13,6 +13,6 @@ export async function action({ request }: ActionFunctionArgs) {
     const accessToken = request.headers.get("Authorization")!.slice("Bearer ".length);
     const record = await findDeviceSession(accessToken);
     if (!record) throw new NativeError(401, "unauthenticated", "A valid device credential is required.");
-    return nativeJson(await negotiatePlayback(principal, record.name, parsePlaybackRequest(await readJsonObject(request))), requestId, { status: 201 });
+    return nativeJson(await negotiatePlayback(principal, record.name, parsePlaybackRequest(await readJsonObject(request)), record.platform), requestId, { status: 201 });
   });
 }
