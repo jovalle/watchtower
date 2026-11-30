@@ -2,6 +2,32 @@
 
 All notable changes to Watchtower are documented here. Versions follow [Semantic Versioning](https://semver.org) and notes are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.1.2](https://github.com/jovalle/watchtower/compare/v2.1.1...v2.1.2) (2026-11-30)
+
+### 🐛 Bug Fixes
+
+- **deps:** Update lifecycle to v2.11.1 ([`c0dcf3f`](https://github.com/jovalle/watchtower/commit/c0dcf3f324fbf3480437d59d66323a53b973944f)) by @renovate[bot]
+- **deps:** Update dependency androidx.compose:compose-bom to v2026.11.01 ([`09cf998`](https://github.com/jovalle/watchtower/commit/09cf998a437ddd698b3fb7ae856832ab972b7e34)) by @renovate[bot]
+
+<details>
+<summary><strong>🔧 Maintenance</strong> (3)</summary>
+
+- **deps:** Update dependency node to v26 ([`42be85f`](https://github.com/jovalle/watchtower/commit/42be85fffdd023b008d074753fb2bc9d4ca85eaf)) by @renovate[bot]
+- **deps:** Update dependency typescript to v7 ([`f1ded15`](https://github.com/jovalle/watchtower/commit/f1ded15e6ee1998d7a6ac7ac3ab56ea6720d98f1)) by @renovate[bot]
+- **deps:** Resolve upgrade compatibility and retire the dashboard ([`722a269`](https://github.com/jovalle/watchtower/commit/722a2696f095fea14ee922dc4d624b5ee6e7db4f))
+
+</details>
+
+### 🐳 Upgrade
+
+```sh
+docker pull ghcr.io/jovalle/watchtower:2.1.2
+```
+
+**Full Changelog**: [`v2.1.1...v2.1.2`](https://github.com/jovalle/watchtower/compare/v2.1.1...v2.1.2)
+
+<sub>5 commits</sub>
+
 ## [2.1.1](https://github.com/jovalle/watchtower/compare/v2.1.0...v2.1.1) (2026-11-30)
 
 ### 🐛 Bug Fixes
