@@ -6,11 +6,11 @@ Watchtower for Android is one native Kotlin APK for Android TV, Google TV, and A
 
 ## Install Watchtower
 
-On Android TV or Google TV, open [Downloader by AFTVnews](https://play.google.com/store/apps/details?id=com.esaba.downloader) and enter `https://watchtower.zip/android.apk`. If Android prompts you, choose **Settings** and allow Downloader to install apps. Return to the installer and choose **Install**. Open **Watchtower** and pair it with your server.
+On Android TV or Google TV, open [Downloader by AFTVnews](https://play.google.com/store/apps/details?id=com.esaba.downloader) and enter code **9145800** or `https://watchtower.zip/android.apk`. If Android prompts you, choose **Settings** and allow Downloader to install apps. Return to the installer and choose **Install**. Open **Watchtower** and pair it with your server.
 
 On a phone, [download the APK](https://watchtower.zip/android.apk) in your browser and open the downloaded file to install it.
 
-To update, use the same URL and install the new version over the existing app. For version-specific downloads and checksums, see [GitHub Releases](https://github.com/jovalle/watchtower/releases).
+To update, reuse the same code or URL and install the new version over the existing app. For version-specific downloads and checksums, see [GitHub Releases](https://github.com/jovalle/watchtower/releases).
 
 ## Requirements
 
