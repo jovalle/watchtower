@@ -13,7 +13,7 @@ import type { LoaderFunctionArgs } from "@remix-run/node";
 import { getServerToken } from "~/lib/auth/session.server";
 import { env } from "~/lib/env.server";
 import { getCachedImage, setCachedImage } from "~/lib/cache/image-cache.server";
-import { resolveImageUrl } from "~/lib/plex/image-proxy.server";
+import { resolveImageTarget } from "~/lib/plex/image-proxy.server";
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const url = new URL(request.url);
@@ -21,7 +21,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
   // Use the user's server token if available, otherwise fall back to the
   // admin PLEX_TOKEN for unauthenticated image requests (e.g. guest users
-  // viewing movie posters on the vote page). resolveImageUrl limits this to image paths.
+  // viewing movie posters on the vote page). resolveImageTarget limits this to image paths.
   let token = await getServerToken(request);
   if (!token) {
     token = env.PLEX_TOKEN;
@@ -32,11 +32,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
     return new Response("Missing path parameter", { status: 400 });
   }
 
-  const imageUrl = resolveImageUrl(path, token, env.PLEX_SERVER_URL);
-  if (!imageUrl) {
+  const target = resolveImageTarget(path, token, env.PLEX_SERVER_URL);
+  if (!target) {
     return new Response("Image path not allowed", { status: 400 });
   }
-  const isAbsoluteUrl = !imageUrl.startsWith(env.PLEX_SERVER_URL);
 
   // Check cache first (includes width/height in cache key via full path)
   const cached = await getCachedImage(path);
@@ -53,11 +52,19 @@ export async function loader({ request }: LoaderFunctionArgs) {
   }
 
   try {
-    const plexResponse = await fetch(imageUrl, {
+    let plexResponse = await fetch(target.url, {
       headers: {
         Accept: "image/*",
       },
     });
+
+    if (!plexResponse.ok && plexResponse.status !== 404 && target.fallbackUrl) {
+      plexResponse = await fetch(target.fallbackUrl, {
+        headers: {
+          Accept: "image/*",
+        },
+      });
+    }
 
     if (!plexResponse.ok) {
       const status = plexResponse.status;
@@ -68,7 +75,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
       console.error(`[Image Proxy]   Path: ${path}`);
       console.error(
         `[Image Proxy]   URL: ${
-          isAbsoluteUrl ? path : `${env.PLEX_SERVER_URL}${path}`
+          target.isExternal ? path : `${env.PLEX_SERVER_URL}${path}`
         }`
       );
 

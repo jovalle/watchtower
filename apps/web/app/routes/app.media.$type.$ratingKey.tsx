@@ -1198,7 +1198,7 @@ function LibraryDetail({ data }: { data: LoaderData }) {
   const [onDeck, setOnDeck] = useState(initialOnDeck);
 
   const buildPhotoUrl = (thumbPath: string) => {
-    return buildPlexImageUrl(thumbPath);
+    return buildPlexImageUrl(thumbPath, { width: 200, height: 300 });
   };
 
   // Handle season change - fetch episodes for the selected season

@@ -1,8 +1,40 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   resolveDiscoverImageUrl,
+  resolveImageTarget,
   resolveImageUrl,
 } from "~/lib/plex/image-proxy.server";
+
+const mockGetServerToken = vi.hoisted(() => vi.fn());
+const mockGetCachedImage = vi.hoisted(() => vi.fn());
+const mockSetCachedImage = vi.hoisted(() => vi.fn());
+const mockRequireNativePrincipal = vi.hoisted(() => vi.fn());
+const mockMarkPrincipalForVerification = vi.hoisted(() => vi.fn());
+
+vi.mock("~/lib/env.server", () => ({
+  env: {
+    PLEX_SERVER_URL: "http://plex:32400",
+    PLEX_TOKEN: "env-tok",
+    DATA_PATH: "/tmp/watchtower-test",
+  },
+}));
+
+vi.mock("~/lib/auth/session.server", () => ({
+  getServerToken: mockGetServerToken,
+}));
+
+vi.mock("~/lib/cache/image-cache.server", () => ({
+  getCachedImage: mockGetCachedImage,
+  setCachedImage: mockSetCachedImage,
+}));
+
+vi.mock("~/lib/native/principal.server", () => ({
+  requireNativePrincipal: mockRequireNativePrincipal,
+  markPrincipalForVerification: mockMarkPrincipalForVerification,
+}));
+
+import { loader as plexImageLoader } from "~/routes/api.plex.image";
+import { loader as nativeImageLoader } from "~/routes/api.v1.images";
 
 const SERVER = "http://plex:32400";
 
@@ -57,5 +89,257 @@ describe("resolveDiscoverImageUrl", () => {
     "https://discover.provider.plex.tv/library/metadata/1",
   ])("rejects %s", (path) => {
     expect(resolveDiscoverImageUrl(path, null, null)).toBeNull();
+  });
+});
+
+describe("resolveImageTarget", () => {
+  it("transcodes relative Plex artwork with embedded dimensions to WebP", () => {
+    expect(
+      resolveImageTarget("/library/metadata/1/thumb/2?width=400&height=600", "tok", SERVER)
+    ).toEqual({
+      url: "http://plex:32400/photo/:/transcode?width=400&height=600&minSize=1&upscale=1&format=webp&url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2&X-Plex-Token=tok",
+      fallbackUrl: "http://plex:32400/library/metadata/1/thumb/2?X-Plex-Token=tok",
+      isExternal: false,
+      normalizedSource: "/library/metadata/1/thumb/2",
+      width: 400,
+      height: 600,
+      format: "webp",
+    });
+  });
+
+  it("bypasses transcoding for clearLogo paths to preserve PNG transparency", () => {
+    expect(
+      resolveImageTarget("/library/metadata/1/clearLogo/99", "tok", SERVER, {
+        width: 800,
+        height: 310,
+      })
+    ).toEqual({
+      url: "http://plex:32400/library/metadata/1/clearLogo/99?X-Plex-Token=tok",
+      fallbackUrl: null,
+      isExternal: false,
+      normalizedSource: "/library/metadata/1/clearLogo/99",
+      width: null,
+      height: null,
+      format: "original",
+    });
+
+    expect(
+      resolveImageTarget("/library/metadata/1/clearLogo/99?width=800&height=310", "tok", SERVER)
+    ).toEqual({
+      url: "http://plex:32400/library/metadata/1/clearLogo/99?X-Plex-Token=tok",
+      fallbackUrl: null,
+      isExternal: false,
+      normalizedSource: "/library/metadata/1/clearLogo/99",
+      width: null,
+      height: null,
+      format: "original",
+    });
+  });
+
+  it("transcodes metadata-static.plex.tv portraits through local Plex with tokenless fallback", () => {
+    expect(
+      resolveImageTarget("https://metadata-static.plex.tv/people/abc.jpg", "tok", SERVER, {
+        width: 200,
+        height: 300,
+      })
+    ).toEqual({
+      url: "http://plex:32400/photo/:/transcode?width=200&height=300&minSize=1&upscale=1&format=webp&url=https%3A%2F%2Fmetadata-static.plex.tv%2Fpeople%2Fabc.jpg&X-Plex-Token=tok",
+      fallbackUrl: "https://metadata-static.plex.tv/people/abc.jpg",
+      isExternal: true,
+      normalizedSource: "https://metadata-static.plex.tv/people/abc.jpg",
+      width: 200,
+      height: 300,
+      format: "webp",
+    });
+
+    expect(
+      resolveImageTarget("https://metadata-static.plex.tv/people/abc.jpg?width=200&height=300&X-Plex-Token=leak", "tok", SERVER)
+    ).toEqual({
+      url: "http://plex:32400/photo/:/transcode?width=200&height=300&minSize=1&upscale=1&format=webp&url=https%3A%2F%2Fmetadata-static.plex.tv%2Fpeople%2Fabc.jpg&X-Plex-Token=tok",
+      fallbackUrl: "https://metadata-static.plex.tv/people/abc.jpg",
+      isExternal: true,
+      normalizedSource: "https://metadata-static.plex.tv/people/abc.jpg",
+      width: 200,
+      height: 300,
+      format: "webp",
+    });
+  });
+
+  it("keeps image.tmdb.org URLs direct without token or appended dimensions", () => {
+    expect(
+      resolveImageTarget("https://image.tmdb.org/t/p/w500/poster.jpg", "tok", SERVER, {
+        width: 400,
+        height: 600,
+      })
+    ).toEqual({
+      url: "https://image.tmdb.org/t/p/w500/poster.jpg",
+      fallbackUrl: null,
+      isExternal: true,
+      normalizedSource: "https://image.tmdb.org/t/p/w500/poster.jpg",
+      width: null,
+      height: null,
+      format: "original",
+    });
+  });
+
+  it("returns original format for relative Plex paths without dimensions and plex.tv avatars", () => {
+    expect(
+      resolveImageTarget("/library/metadata/1/thumb/2", "tok", SERVER)
+    ).toEqual({
+      url: "http://plex:32400/library/metadata/1/thumb/2?X-Plex-Token=tok",
+      fallbackUrl: null,
+      isExternal: false,
+      normalizedSource: "/library/metadata/1/thumb/2",
+      width: null,
+      height: null,
+      format: "original",
+    });
+
+    expect(
+      resolveImageTarget("https://plex.tv/users/123/avatar?c=42&X-Plex-Token=x", "tok", SERVER, {
+        width: 96,
+        height: 96,
+      })
+    ).toEqual({
+      url: "https://plex.tv/users/123/avatar?c=42",
+      fallbackUrl: null,
+      isExternal: true,
+      normalizedSource: "https://plex.tv/users/123/avatar?c=42",
+      width: null,
+      height: null,
+      format: "original",
+    });
+  });
+
+  it.each([
+    "https://attacker.example/x.jpg",
+    "https://plex.tv.attacker.example/x.jpg",
+    "http://image.tmdb.org/t/p/w500/x.jpg",
+    "http://192.168.1.10:8080/admin",
+    "/:/prefs",
+    "/accounts",
+    "/library/../:/prefs",
+    "/library/metadata/1?X-Plex-Token=other",
+    "library/metadata/1/thumb",
+    "//attacker.example/library/x",
+  ])("rejects %s", (path) => {
+    expect(
+      resolveImageTarget(path, "tok", SERVER, { width: 400, height: 600 })
+    ).toBeNull();
+  });
+});
+
+describe("image proxy routes", () => {
+  const fetchMock = vi.fn<typeof fetch>();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal("fetch", fetchMock);
+    mockGetServerToken.mockResolvedValue("session-tok");
+    mockGetCachedImage.mockResolvedValue(null);
+    mockSetCachedImage.mockResolvedValue(undefined);
+    mockRequireNativePrincipal.mockResolvedValue({
+      serverToken: "native-tok",
+      serverUrl: SERVER,
+      serverMachineId: "machine-1",
+      userId: "user-1",
+      deviceSessionId: "device-1",
+    });
+    mockMarkPrincipalForVerification.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("api.plex.image fetches transcoded WebP and retries fallbackUrl on non-404 error", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response("transcode error", { status: 500, statusText: "Server Error" }))
+      .mockResolvedValueOnce(
+        new Response(Uint8Array.from([1, 2, 3]), {
+          status: 200,
+          headers: { "Content-Type": "image/jpeg" },
+        })
+      );
+
+    const request = new Request(
+      "http://localhost/api/plex/image?path=" +
+        encodeURIComponent("/library/metadata/1/thumb/2?width=400&height=600")
+    );
+    const response = await plexImageLoader({ request, params: {}, context: {} });
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      "http://plex:32400/photo/:/transcode?width=400&height=600&minSize=1&upscale=1&format=webp&url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2&X-Plex-Token=session-tok"
+    );
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
+      "http://plex:32400/library/metadata/1/thumb/2?X-Plex-Token=session-tok"
+    );
+  });
+
+  it("api.plex.image does not retry fallbackUrl on 404", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("missing", { status: 404, statusText: "Not Found" }));
+
+    const request = new Request(
+      "http://localhost/api/plex/image?path=" +
+        encodeURIComponent("/library/metadata/1/thumb/2?width=400&height=600")
+    );
+    const response = await plexImageLoader({ request, params: {}, context: {} });
+
+    expect(response.status).toBe(404);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("api.v1.images uses resolveImageTarget, retries fallback on 500, and sets 86400s Cache-Control", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response("transcode failed", { status: 500 }))
+      .mockResolvedValueOnce(
+        new Response(Uint8Array.from([4, 5, 6]), {
+          status: 200,
+          headers: { "Content-Type": "image/jpeg" },
+        })
+      );
+
+    const request = new Request(
+      "http://localhost/api/v1/images?src=" +
+        encodeURIComponent("https://metadata-static.plex.tv/people/abc.jpg") +
+        "&w=200&h=300"
+    );
+    const response = await nativeImageLoader({ request, params: {}, context: {} });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("private, max-age=86400");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      "http://plex:32400/photo/:/transcode?width=200&height=300&minSize=1&upscale=1&format=webp&url=https%3A%2F%2Fmetadata-static.plex.tv%2Fpeople%2Fabc.jpg&X-Plex-Token=native-tok"
+    );
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
+      "https://metadata-static.plex.tv/people/abc.jpg"
+    );
+  });
+
+  it("api.v1.images does not retry fallback on 401 or 404", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("unauthorized", { status: 401 }));
+    const req401 = new Request(
+      "http://localhost/api/v1/images?src=" +
+        encodeURIComponent("/library/metadata/1/thumb/2") +
+        "&w=400&h=600"
+    );
+    const res401 = await nativeImageLoader({ request: req401, params: {}, context: {} });
+    expect(res401.status).toBe(401);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(mockMarkPrincipalForVerification).toHaveBeenCalledTimes(1);
+
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce(new Response("not found", { status: 404 }));
+    const req404 = new Request(
+      "http://localhost/api/v1/images?src=" +
+        encodeURIComponent("/library/metadata/1/thumb/2") +
+        "&w=400&h=600"
+    );
+    const res404 = await nativeImageLoader({ request: req404, params: {}, context: {} });
+    expect(res404.status).toBe(404);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
