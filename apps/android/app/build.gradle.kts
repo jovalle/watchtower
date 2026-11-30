@@ -38,8 +38,12 @@ val tvVersionName = providers.gradleProperty("watchtower.tv.versionName")
 
 android {
     namespace = "io.github.jovalle.watchtower.tv"
-    // Current AndroidX/Coil releases require compiling against API 37; runtime behavior follows targetSdk.
-    compileSdk = 37
+    // Compose requires API 37.1 at compile time.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         // Provisional application ID: confirm ownership before the first Play upload (it cannot change afterwards).
