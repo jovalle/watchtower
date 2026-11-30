@@ -9,12 +9,14 @@
  * A user must pass BOTH checks to access the application.
  */
 
-import type { LoaderFunctionArgs } from "@remix-run/node";
+import type { LoaderFunctionArgs, SerializeFrom } from "@remix-run/node";
 import { json, redirect } from "@remix-run/node";
 import { Outlet, useLoaderData, useLocation, useMatches, useRouteLoaderData, useRouteError, isRouteErrorResponse, Link } from "@remix-run/react";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Header, Container, PageHeader } from "~/components/layout";
+import { VideoPlayer } from "~/components/player";
 import { buttonStyles } from "~/components/ui/Button";
+import type { loader as watchLoader } from "./app.watch.$ratingKey";
 import {
   requirePlexToken,
   clearSession,
@@ -94,7 +96,27 @@ export default function AppLayout() {
   useRouteFocus(main);
   const { user, discoveryDisabled } = useLoaderData<typeof loader>();
   const location = useLocation();
-  const isPlayer = useMatches().some((match) => match.id === "routes/app.watch.$ratingKey");
+  const watchMatch = useMatches().find((match) => match.id === "routes/app.watch.$ratingKey");
+  const watchData = watchMatch?.data as SerializeFrom<typeof watchLoader> | undefined;
+  const [pipPlayback, setPipPlayback] = useState<{ data: NonNullable<typeof watchData>; floating: boolean }>();
+  const restoredPlayer = !watchMatch && pipPlayback?.floating === false;
+  const isPlayer = Boolean(watchMatch || restoredPlayer);
+  const playback = watchMatch ? watchData : pipPlayback?.data;
+  const handlePictureInPictureChange = useCallback((active: boolean, returnToPlayer = false) => {
+    if ((active || (returnToPlayer && !watchMatch)) && playback) {
+      setPipPlayback({ data: playback, floating: active });
+    } else {
+      setPipPlayback(undefined);
+    }
+  }, [playback, watchMatch]);
+  useEffect(() => {
+    if (watchMatch && pipPlayback && watchData?.streamUrl !== pipPlayback.data.streamUrl) {
+      setPipPlayback(undefined);
+    }
+  }, [watchMatch, pipPlayback, watchData?.streamUrl]);
+  useEffect(() => {
+    if (restoredPlayer) main.current?.focus();
+  }, [restoredPlayer]);
   useEffect(() => saveClientPlaybackCaps(), []);
   const playbackBackTo = useRef("/app");
   useEffect(() => {
@@ -111,7 +133,29 @@ export default function AppLayout() {
 
       {/* Main content - add top padding to account for fixed header */}
       <main ref={main} tabIndex={-1} className={isPlayer ? "" : "pt-[var(--app-header-offset)]"}>
-        <Outlet context={{ user, playbackBackTo: playbackBackTo.current }} />
+        <div hidden={restoredPlayer}>
+          <Outlet context={{ user, playbackBackTo: playbackBackTo.current }} />
+        </div>
+        {playback && (
+          <div hidden={!isPlayer} data-player-page={isPlayer ? "" : undefined} className="fixed inset-0 z-50 bg-black">
+            <VideoPlayer
+              key={playback.streamUrl}
+              {...playback}
+              src={playback.streamUrl}
+              title={playback.type === "episode" ? playback.grandparentTitle || playback.title : playback.title}
+              subtitle={playback.type === "episode" && playback.grandparentTitle
+                ? playback.title.replace(`${playback.grandparentTitle} - `, "")
+                : undefined}
+              seasonTitle={playback.parentTitle}
+              seasonNumber={playback.parentIndex}
+              episodeNumber={playback.index}
+              backTo={playbackBackTo.current}
+              background={!isPlayer}
+              onBack={restoredPlayer ? () => setPipPlayback(undefined) : undefined}
+              onPictureInPictureChange={handlePictureInPictureChange}
+            />
+          </div>
+        )}
       </main>
     </div>
   );

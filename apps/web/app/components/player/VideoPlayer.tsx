@@ -30,6 +30,7 @@ import type { QualityProfile, PlaybackMethod } from "~/lib/plex/types";
 import { setClientPlaybackPref } from "~/lib/playback-prefs";
 import { findActiveMarker, type PlaybackMarker } from "~/lib/plex/markers";
 import { NextEpisodeCard, type NextEpisode } from "./NextEpisodeCard";
+import { documentPictureInPicture, openFloatingPlayer } from "./pip";
 
 interface AudioTrack {
   id: number;
@@ -114,6 +115,9 @@ export interface VideoPlayerProps {
   nextEpisode?: NextEpisode | null;
   autoSkipIntro?: boolean;
   autoPlayNextEpisode?: boolean;
+  background?: boolean;
+  onPictureInPictureChange?: (active: boolean, returnToPlayer?: boolean) => void;
+  onBack?: () => void;
 }
 
 function formatTime(seconds: number): string {
@@ -153,11 +157,15 @@ export function VideoPlayer({
   nextEpisode = null,
   autoSkipIntro = false,
   autoPlayNextEpisode = true,
+  background = false,
+  onPictureInPictureChange,
+  onBack,
 }: VideoPlayerProps) {
   const navigate = useNavigate();
-  const playbackSession = new URL(src, "http://localhost").searchParams.get(
-    "session"
-  );
+  const goBack = onBack ?? (() => navigate(backTo, { replace: true }));
+  const streamParams = new URL(src, "http://localhost").searchParams;
+  const playbackSession = streamParams.get("session");
+  const hasServerOffset = streamParams.has("offset");
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
@@ -228,6 +236,10 @@ export function VideoPlayer({
   const [nextUpDismissed, setNextUpDismissed] = useState(false);
   const [pipSupported, setPipSupported] = useState(false);
   const [isPip, setIsPip] = useState(false);
+  const changingPictureInPicture = useRef(false);
+  const closeFloatingPlayer = useRef<Awaited<ReturnType<typeof openFloatingPlayer>>>(undefined);
+  const pictureInPictureChange = useRef(onPictureInPictureChange);
+  pictureInPictureChange.current = onPictureInPictureChange;
   const [deliveredSize, setDeliveredSize] = useState<string | null>(null);
   const [castAvailable, setCastAvailable] = useState(false);
   const [isCasting, setIsCasting] = useState(false);
@@ -241,11 +253,34 @@ export function VideoPlayer({
   }, [ratingKey]);
 
   useEffect(() => {
-    setPipSupported(
-      typeof document !== "undefined" &&
-        document.pictureInPictureEnabled === true
-    );
+    const video = videoRef.current;
+    setPipSupported(Boolean(documentPictureInPicture()) || document.pictureInPictureEnabled === true);
+    return () => {
+      closeFloatingPlayer.current?.(false);
+      if (video && document.pictureInPictureElement === video) {
+        void document.exitPictureInPicture().catch(() => {});
+      }
+    };
   }, []);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    const session = navigator.mediaSession;
+    if (!isPip || !video || !session) return;
+
+    session.setActionHandler("play", () => {
+      setWantsToPlay(true);
+      void video.play().catch(() => {});
+    });
+    session.setActionHandler("pause", () => {
+      setWantsToPlay(false);
+      video.pause();
+    });
+    return () => {
+      session.setActionHandler("play", null);
+      session.setActionHandler("pause", null);
+    };
+  }, [isPip]);
 
   useEffect(() => {
     const video = videoRef.current as WebkitHTMLVideoElement | null;
@@ -743,10 +778,11 @@ export function VideoPlayer({
       return;
     }
 
-    // Safari native HLS
+    // Set the native start position before canplay so seeking can't reload the stream.
     if (video.canPlayType("application/vnd.apple.mpegurl")) {
-      console.log("[VideoPlayer] Using Safari native HLS");
+      console.log("[VideoPlayer] Using native HLS");
       video.src = src;
+      if (hasServerOffset) video.currentTime = resumePositionSeconds;
       return;
     }
 
@@ -820,7 +856,7 @@ export function VideoPlayer({
         hlsRef.current = null;
       }
     };
-  }, [src, playbackMethod, hasTriedTranscode, retryWithTranscode]);
+  }, [src, playbackMethod, hasServerOffset, resumePositionSeconds, hasTriedTranscode, retryWithTranscode]);
 
   // A stopped timeline only reports progress; explicitly release the Plex transcoder.
   useEffect(() => {
@@ -882,9 +918,9 @@ export function VideoPlayer({
       if (!hasInitializedRef.current) {
         hasInitializedRef.current = true;
 
-        // Plex handles resume via offset parameter, but we verify position
-        // If video starts at 0 and we expected a resume, seek to it
+        // HLS already has a start position. Seeking again can restart the stream.
         if (
+          !hasServerOffset &&
           resumePositionSeconds > 0 &&
           video.currentTime < resumePositionSeconds - 5
         ) {
@@ -979,6 +1015,7 @@ export function VideoPlayer({
 
     const onPause = () => {
       setIsPlaying(false);
+      if (video.controls) setWantsToPlay(false);
       reportProgress("paused");
       setShowControls(true);
     };
@@ -1001,8 +1038,14 @@ export function VideoPlayer({
       setWantsToPlay(true);
     };
 
-    const onEnterPip = () => setIsPip(true);
-    const onLeavePip = () => setIsPip(false);
+    const onEnterPip = () => {
+      setIsPip(true);
+      onPictureInPictureChange?.(true);
+    };
+    const onLeavePip = () => {
+      setIsPip(false);
+      onPictureInPictureChange?.(false);
+    };
 
     const onError = () => {
       const err = video.error;
@@ -1069,6 +1112,7 @@ export function VideoPlayer({
     reportProgress,
     markWatched,
     ratingKey,
+    hasServerOffset,
     resumePositionSeconds,
     durationMs,
     playbackMethod,
@@ -1077,6 +1121,7 @@ export function VideoPlayer({
     wantsToPlay,
     isTimeBuffered,
     reloadStreamAtPosition,
+    onPictureInPictureChange,
   ]);
 
   // Progress reporting interval
@@ -1209,6 +1254,7 @@ export function VideoPlayer({
 
   // Keyboard shortcuts
   useEffect(() => {
+    if (background) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || (e.key !== "Escape" && e.target instanceof HTMLElement && e.target.closest("button, a, input, select, textarea, [contenteditable=true]"))) return;
       const video = videoRef.current;
@@ -1279,6 +1325,7 @@ export function VideoPlayer({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    background,
     resetHideControlsTimer,
     toggleFullscreen,
     seekToPosition,
@@ -1346,6 +1393,7 @@ export function VideoPlayer({
 
   const activeMarker = findActiveMarker(markers, currentTime);
   const showNextUp =
+    !background &&
     !!nextEpisode &&
     !nextUpDismissed &&
     (activeMarker?.type === "credits" || hasEnded);
@@ -1372,16 +1420,34 @@ export function VideoPlayer({
 
   const togglePip = useCallback(async () => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || changingPictureInPicture.current) return;
+    changingPictureInPicture.current = true;
     try {
-      if (document.pictureInPictureElement) {
+      if (closeFloatingPlayer.current) {
+        closeFloatingPlayer.current(true);
+      } else if (document.pictureInPictureElement) {
         await document.exitPictureInPicture();
       } else {
         if (document.fullscreenElement) await document.exitFullscreen();
-        await video.requestPictureInPicture();
+        const api = documentPictureInPicture();
+        if (api) {
+          const close = await openFloatingPlayer(api, video, (returnToPlayer) => {
+            closeFloatingPlayer.current = undefined;
+            setIsPip(false);
+            pictureInPictureChange.current?.(false, returnToPlayer);
+          });
+          if (!close) return;
+          closeFloatingPlayer.current = close;
+          setIsPip(true);
+          pictureInPictureChange.current?.(true);
+        } else {
+          await video.requestPictureInPicture();
+        }
       }
     } catch (e) {
       console.error("[VideoPlayer] Picture-in-Picture failed:", e);
+    } finally {
+      changingPictureInPicture.current = false;
     }
   }, []);
 
@@ -1546,7 +1612,7 @@ export function VideoPlayer({
           {/* Back button always accessible during loading */}
           <div className="absolute left-0 top-0 p-4">
             <button
-              onClick={() => navigate(backTo, { replace: true })}
+              onClick={goBack}
               aria-label="Back"
               className="flex items-center gap-2 rounded-full bg-black/50 p-2 text-white transition-colors hover:bg-black/70"
             >
@@ -1591,7 +1657,7 @@ export function VideoPlayer({
               </button>
             )}
             <button
-              onClick={() => navigate(backTo, { replace: true })}
+              onClick={goBack}
               className="rounded bg-white px-6 py-2 font-medium text-black transition-colors hover:bg-white/90"
             >
               Go Back
@@ -1612,7 +1678,7 @@ export function VideoPlayer({
         {/* Top bar */}
         <div className="shrink-0 bg-gradient-to-b from-black/70 via-black/30 to-transparent p-4 pb-12 [@media(max-height:480px)]:p-2 [@media(max-height:480px)]:pb-4">
           <button
-            onClick={() => navigate(backTo, { replace: true })}
+            onClick={goBack}
             aria-label="Back"
             className="flex items-center gap-2 rounded-full p-2 text-white transition-colors hover:bg-white/10"
           >
@@ -1931,7 +1997,7 @@ export function VideoPlayer({
                     isPip ? "text-mango" : "text-white"
                   }`}
                   aria-label={
-                    isPip ? "Exit picture-in-picture" : "Picture-in-picture"
+                    isPip ? "Exit Picture-in-Picture" : "Picture-in-Picture"
                   }
                 >
                   <PictureInPicture2 className="h-5 w-5" />

@@ -9,8 +9,6 @@
 
 import type { LoaderFunctionArgs, MetaFunction } from "@remix-run/node";
 import { json } from "@remix-run/node";
-import { useLoaderData, useOutletContext } from "@remix-run/react";
-import { VideoPlayer } from "~/components/player";
 import { requireServerToken } from "~/lib/auth/session.server";
 import { PlexClient } from "~/lib/plex/client.server";
 import { env } from "~/lib/env.server";
@@ -382,71 +380,6 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
 }
 
 export default function WatchPage() {
-  const { playbackBackTo } = useOutletContext<{ playbackBackTo: string }>();
-  const {
-    streamUrl,
-    title,
-    posterUrl,
-    durationMs,
-    resumePositionSeconds,
-    type,
-    ratingKey,
-    grandparentTitle,
-    parentTitle,
-    parentIndex,
-    index,
-    quality,
-    availableQualities,
-    playbackMethod,
-    mediaInfo,
-    audioTracks,
-    subtitleTracks,
-    partId,
-    burnedSubtitleId,
-    episodes,
-    markers,
-    nextEpisode,
-    autoSkipIntro,
-    autoPlayNextEpisode,
-  } = useLoaderData<typeof loader>();
-
-  // Build title/subtitle for episodes
-  let mainTitle = title;
-  let subtitle: string | undefined;
-  if (type === "episode" && grandparentTitle) {
-    mainTitle = grandparentTitle;
-    subtitle = title.replace(`${grandparentTitle} - `, "");
-  }
-
-  return (
-    <div data-player-page className="fixed inset-0 z-50 bg-black">
-      <VideoPlayer
-        key={streamUrl}
-        backTo={playbackBackTo}
-        src={streamUrl}
-        title={mainTitle}
-        subtitle={subtitle}
-        posterUrl={posterUrl}
-        durationMs={durationMs}
-        resumePositionSeconds={resumePositionSeconds}
-        ratingKey={ratingKey}
-        quality={quality}
-        availableQualities={availableQualities}
-        playbackMethod={playbackMethod}
-        mediaInfo={mediaInfo}
-        audioTracks={audioTracks}
-        subtitleTracks={subtitleTracks}
-        partId={partId}
-        burnedSubtitleId={burnedSubtitleId}
-        episodes={episodes}
-        seasonTitle={parentTitle}
-        seasonNumber={parentIndex}
-        episodeNumber={index}
-        markers={markers}
-        nextEpisode={nextEpisode}
-        autoSkipIntro={autoSkipIntro}
-        autoPlayNextEpisode={autoPlayNextEpisode}
-      />
-    </div>
-  );
+  // AppLayout keeps the same player mounted when Picture-in-Picture outlives this route.
+  return null;
 }

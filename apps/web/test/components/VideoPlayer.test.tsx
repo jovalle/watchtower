@@ -73,6 +73,25 @@ it("keeps a buffered session alive and cancels keepalives after leaving", async 
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["native HLS", "/api/plex/hls/42/start.m3u8?offset=163", "direct_stream", "maybe", 163, 163],
+  ["HLS.js", "/api/plex/hls/42/start.m3u8?offset=163", "direct_stream", "", 0, 0],
+  ["direct file", "/api/plex/stream/42", "direct_play", "", 0, 163],
+] as const)("starts at the saved position without a startup reload (%s)", async (_, src, playbackMethod, native, initialTime, expectedTime) => {
+  vi.useFakeTimers();
+  vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue(native);
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  render(<VideoPlayer src={src} title="Example" ratingKey="42" playbackMethod={playbackMethod} resumePositionSeconds={163} />);
+  const video = screen.getByLabelText("Video player: Example") as HTMLVideoElement;
+  expect(video.currentTime).toBe(initialTime);
+  fireEvent.seeking(video);
+  fireEvent.canPlay(video);
+  expect(video.currentTime).toBe(expectedTime);
+  expect(play).toHaveBeenCalledOnce();
+  await act(async () => { vi.advanceTimersByTime(500); });
+  expect(navigate).not.toHaveBeenCalled();
+});
+
 it("reloads an unbuffered seek without sending a stopped timeline that can kill the replacement stream", async () => {
   vi.useFakeTimers();
   const beacon = vi.fn();

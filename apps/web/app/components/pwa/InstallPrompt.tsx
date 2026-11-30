@@ -21,15 +21,11 @@ export function InstallPrompt() {
   useEffect(() => {
     if (!mounted) return;
 
-    // Check if dismissed recently (7 days)
-    const dismissed = localStorage.getItem("pwa-install-dismissed");
-    if (dismissed) {
-      const dismissedAt = parseInt(dismissed, 10);
-      if (Date.now() - dismissedAt < 7 * 24 * 60 * 60 * 1000) return;
-    }
+    if (localStorage.getItem("pwa-install-dismissed")) return;
 
     const handler = (e: Event) => {
       e.preventDefault();
+      if (localStorage.getItem("pwa-install-dismissed")) return;
       setDeferredPrompt(e as BeforeInstallPromptEvent);
       setShowBanner(true);
     };
@@ -55,30 +51,20 @@ export function InstallPrompt() {
   if (!mounted || !showBanner) return null;
 
   return (
-    <div className="fixed bottom-0 inset-x-0 z-50 p-4 pb-safe bg-background-primary border-t border-border-subtle">
-      <div className="max-w-screen-2xl mx-auto flex flex-wrap items-center justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <Download className="h-5 w-5 shrink-0 text-accent-primary" />
-          <span className="text-sm text-foreground-primary">
-            Install Watchtower for quick access
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            onClick={handleInstall}
-          >
-            Install
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={handleDismiss}
-            aria-label="Dismiss"
-          >
-            <X className="h-5 w-5" />
-          </Button>
-        </div>
+    <div className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-[calc(1rem+env(safe-area-inset-left,0px))] right-[calc(1rem+env(safe-area-inset-right,0px))] z-50 mx-auto flex max-w-lg flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border-subtle bg-background-secondary px-4 py-3">
+      <div className="flex min-w-0 flex-auto items-center gap-3">
+        <Download aria-hidden="true" className="h-5 w-5 shrink-0 text-accent-primary" />
+        <span className="text-sm text-foreground-primary">
+          Install Watchtower for quick access
+        </span>
+      </div>
+      <div className="ml-auto flex items-center gap-2">
+        <Button size="sm" onClick={handleInstall}>
+          Install
+        </Button>
+        <Button variant="ghost" size="sm" onClick={handleDismiss} aria-label="Dismiss">
+          <X aria-hidden="true" className="h-5 w-5" />
+        </Button>
       </div>
     </div>
   );
