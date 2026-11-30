@@ -117,13 +117,79 @@ describe("image-cache.server", () => {
     expect(loaded?.data.equals(payload)).toBe(true);
   });
 
+  it("classifies immutable vs mutable targets via isImmutableImageTarget", async () => {
+    const { isImmutableImageTarget } = await loadCacheModule();
+    const serverUrl = "http://plex:32400";
+
+    const thumbTarget = resolveImageTarget(
+      "/library/metadata/1/thumb/1700000000",
+      "tok",
+      serverUrl,
+      { width: 400, height: 600 }
+    )!;
+    const artTarget = resolveImageTarget(
+      "/library/metadata/1/art/1700000000",
+      "tok",
+      serverUrl,
+      { width: 1280, height: 720 }
+    )!;
+    const clearLogoTarget = resolveImageTarget(
+      "/library/metadata/1/clearLogo/99",
+      "tok",
+      serverUrl
+    )!;
+    const unversionedThumbTarget = resolveImageTarget(
+      "/library/metadata/1/thumb",
+      "tok",
+      serverUrl
+    )!;
+    const chapterTarget = resolveImageTarget(
+      "/library/media/1/chapterImages/1",
+      "tok",
+      serverUrl,
+      { width: 320, height: 180 }
+    )!;
+    const tmdbTarget = resolveImageTarget(
+      "https://image.tmdb.org/t/p/w500/abc.jpg",
+      "tok",
+      serverUrl
+    )!;
+    const staticPlexTarget = resolveImageTarget(
+      "https://metadata-static.plex.tv/people/abc.jpg",
+      "tok",
+      serverUrl,
+      { width: 200, height: 300 }
+    )!;
+    const avatarTarget = resolveImageTarget(
+      "https://plex.tv/users/123/avatar?c=42",
+      "tok",
+      serverUrl
+    )!;
+
+    expect(isImmutableImageTarget(thumbTarget)).toBe(true);
+    expect(isImmutableImageTarget(artTarget)).toBe(true);
+    expect(isImmutableImageTarget(clearLogoTarget)).toBe(true);
+    expect(isImmutableImageTarget(tmdbTarget)).toBe(true);
+    expect(isImmutableImageTarget(staticPlexTarget)).toBe(true);
+
+    expect(isImmutableImageTarget(unversionedThumbTarget)).toBe(false);
+    expect(isImmutableImageTarget(chapterTarget)).toBe(false);
+    expect(isImmutableImageTarget(avatarTarget)).toBe(false);
+    expect(
+      isImmutableImageTarget({
+        isExternal: true,
+        normalizedSource: "https://image.tmdb.org.evil.example/poster.jpg",
+      })
+    ).toBe(false);
+  });
+
   it("keeps immutable entries beyond 7 days while expiring mutable entries after 7 days", async () => {
     const baseTime = new Date("2026-01-01T00:00:00Z").getTime();
     vi.useFakeTimers();
     vi.setSystemTime(baseTime);
 
     const cache1 = await loadCacheModule();
-    const { buildImageCacheKey } = cache1;
+    const { buildImageCacheKey, isImmutableImageTarget } = cache1;
     const serverUrl = "http://plex:32400";
 
     const immutableTarget = resolveImageTarget(
@@ -148,13 +214,13 @@ describe("image-cache.server", () => {
     const mutableKey = buildImageCacheKey("machine-1", avatarTarget);
 
     await cache1.setCachedImage(immutableKey, Buffer.from("plex-thumb"), "image/webp", {
-      immutable: true,
+      immutable: isImmutableImageTarget(immutableTarget),
     });
     await cache1.setCachedImage(tmdbKey, Buffer.from("tmdb-poster"), "image/jpeg", {
-      immutable: true,
+      immutable: isImmutableImageTarget(tmdbTarget),
     });
     await cache1.setCachedImage(mutableKey, Buffer.from("avatar"), "image/png", {
-      immutable: false,
+      immutable: isImmutableImageTarget(avatarTarget),
     });
 
     // Advance 8 days and simulate cold memory cache
@@ -271,5 +337,315 @@ describe("image-cache.server", () => {
     expect(await cacheAfter.hasCachedImage("key-oldest")).toBe(false);
     expect(await cacheAfter.hasCachedImage("key-middle")).toBe(false);
     expect(await cacheAfter.hasCachedImage("key-newest")).toBe(true);
+  });
+});
+
+describe("cross-route coalescing with real image-cache.server", () => {
+  let tempDir: string;
+  const fetchMock = vi.fn<typeof fetch>();
+  const markPrincipalForVerification = vi.fn().mockResolvedValue(undefined);
+  const requireNativePrincipal = vi.fn();
+
+  beforeEach(async () => {
+    vi.resetModules();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "watchtower-cross-route-"));
+    process.env.IMAGE_CACHE_DIR = tempDir;
+    vi.stubGlobal("fetch", fetchMock);
+
+    vi.doMock("~/lib/env.server", () => ({
+      env: {
+        PLEX_SERVER_URL: "http://plex:32400",
+        PLEX_TOKEN: "env-tok",
+        DATA_PATH: tempDir,
+      },
+    }));
+    vi.doMock("~/lib/config/server-config.server", () => ({
+      getServerConfig: () => ({ machineIdentifier: "machine-1" }),
+    }));
+    vi.doMock("~/lib/auth/session.server", () => ({
+      getServerToken: vi.fn().mockResolvedValue("web-tok"),
+    }));
+    vi.doMock("~/lib/native/principal.server", () => ({
+      requireNativePrincipal,
+      markPrincipalForVerification,
+    }));
+  });
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    vi.doUnmock("~/lib/env.server");
+    vi.doUnmock("~/lib/config/server-config.server");
+    vi.doUnmock("~/lib/auth/session.server");
+    vi.doUnmock("~/lib/native/principal.server");
+    delete process.env.IMAGE_CACHE_DIR;
+    await fs.rm(tempDir, { recursive: true, force: true });
+  });
+
+  async function loadRoutesAndCache() {
+    const cache = await import("~/lib/cache/image-cache.server");
+    const webRoute = await import("~/routes/api.plex.image");
+    const nativeRoute = await import("~/routes/api.v1.images");
+    return { cache, webLoader: webRoute.loader, nativeLoader: nativeRoute.loader };
+  }
+
+  it("coalesces concurrent web and native requests into one upstream fetch and shares disk cache", async () => {
+    requireNativePrincipal.mockResolvedValue({
+      serverToken: "native-tok",
+      serverUrl: "http://plex:32400",
+      serverMachineId: "machine-1",
+      userId: "user-1",
+      deviceSessionId: "device-1",
+    });
+
+    let resolveFetch!: (res: Response) => void;
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+
+    const { webLoader, nativeLoader } = await loadRoutesAndCache();
+
+    const webPromise = webLoader({
+      request: new Request(
+        "http://localhost/api/plex/image?path=" +
+          encodeURIComponent("/library/metadata/1/thumb/1700000000?width=400&height=600")
+      ),
+      params: {},
+      context: {},
+    });
+    const nativePromise = nativeLoader({
+      request: new Request(
+        "http://localhost/api/v1/images?src=" +
+          encodeURIComponent("/library/metadata/1/thumb/1700000000") +
+          "&w=400&h=600"
+      ),
+      params: {},
+      context: {},
+    });
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    resolveFetch(
+      new Response(Uint8Array.from([9, 8, 7, 6]), {
+        status: 200,
+        headers: { "Content-Type": "image/webp" },
+      })
+    );
+
+    const [webRes, nativeRes] = await Promise.all([webPromise, nativePromise]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(webRes.status).toBe(200);
+    expect(nativeRes.status).toBe(200);
+    expect(Buffer.from(await webRes.arrayBuffer())).toEqual(Buffer.from([9, 8, 7, 6]));
+    expect(Buffer.from(await nativeRes.arrayBuffer())).toEqual(Buffer.from([9, 8, 7, 6]));
+  });
+
+  it("maps coalesced 404 and 429 errors cleanly when api.plex.image initiates for api.v1.images", async () => {
+    requireNativePrincipal.mockResolvedValue({
+      serverToken: "native-tok",
+      serverUrl: "http://plex:32400",
+      serverMachineId: "machine-1",
+      userId: "user-1",
+      deviceSessionId: "device-1",
+    });
+
+    // Case 1: 404 from web initiator -> native waiter gets 404 not_found (never 500)
+    let resolve404!: (res: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolve404 = resolve;
+        })
+    );
+
+    const { cache, webLoader, nativeLoader } = await loadRoutesAndCache();
+    const web404Promise = webLoader({
+      request: new Request(
+        "http://localhost/api/plex/image?path=" +
+          encodeURIComponent("/library/metadata/99/thumb/1700000000?width=400&height=600")
+      ),
+      params: {},
+      context: {},
+    });
+    const native404Promise = nativeLoader({
+      request: new Request(
+        "http://localhost/api/v1/images?src=" +
+          encodeURIComponent("/library/metadata/99/thumb/1700000000") +
+          "&w=400&h=600"
+      ),
+      params: {},
+      context: {},
+    });
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    resolve404(new Response("missing", { status: 404, statusText: "Not Found" }));
+
+    const [web404, native404] = await Promise.all([web404Promise, native404Promise]);
+    expect(web404.status).toBe(404);
+    expect(native404.status).toBe(404);
+    expect(await native404.json()).toMatchObject({ error: { code: "not_found" } });
+
+    // Case 2: 429 from web initiator -> native waiter gets 429 rate_limited with Retry-After
+    let resolve429!: (res: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolve429 = resolve;
+        })
+    );
+    fetchMock.mockResolvedValueOnce(
+      new Response("rate limited", {
+        status: 429,
+        statusText: "Too Many Requests",
+        headers: { "Retry-After": "30" },
+      })
+    );
+
+    const web429Promise = webLoader({
+      request: new Request(
+        "http://localhost/api/plex/image?path=" +
+          encodeURIComponent("/library/metadata/100/thumb/1700000000?width=400&height=600")
+      ),
+      params: {},
+      context: {},
+    });
+    const native429Promise = nativeLoader({
+      request: new Request(
+        "http://localhost/api/v1/images?src=" +
+          encodeURIComponent("/library/metadata/100/thumb/1700000000") +
+          "&w=400&h=600"
+      ),
+      params: {},
+      context: {},
+    });
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    resolve429(
+      new Response("rate limited", {
+        status: 429,
+        statusText: "Too Many Requests",
+        headers: { "Retry-After": "30" },
+      })
+    );
+
+    const [web429, native429] = await Promise.all([web429Promise, native429Promise]);
+    expect(web429.status).toBe(429);
+    expect(native429.status).toBe(429);
+    expect(native429.headers.get("Retry-After")).toBe("30");
+    expect(await native429.json()).toMatchObject({ error: { code: "rate_limited" } });
+
+    const stats = await cache.getDiskCacheStats();
+    expect(stats.diskItems).toBe(0);
+  });
+
+  it("maps coalesced 404 and 401 errors when api.v1.images initiates and only verifies the initiator principal", async () => {
+    const userA = {
+      serverToken: "bad-tok-a",
+      serverUrl: "http://plex:32400",
+      serverMachineId: "machine-1",
+      userId: "user-a",
+      deviceSessionId: "device-a",
+    };
+    const userB = {
+      serverToken: "good-tok-b",
+      serverUrl: "http://plex:32400",
+      serverMachineId: "machine-1",
+      userId: "user-b",
+      deviceSessionId: "device-b",
+    };
+
+    const { webLoader, nativeLoader } = await loadRoutesAndCache();
+
+    // Case 1: 404 from native initiator -> web waiter gets 404 (never 502 network_error)
+    requireNativePrincipal.mockResolvedValue(userA);
+    let resolve404!: (res: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolve404 = resolve;
+        })
+    );
+
+    const native404Promise = nativeLoader({
+      request: new Request(
+        "http://localhost/api/v1/images?src=" +
+          encodeURIComponent("/library/metadata/101/thumb/1700000000") +
+          "&w=400&h=600"
+      ),
+      params: {},
+      context: {},
+    });
+    const web404Promise = webLoader({
+      request: new Request(
+        "http://localhost/api/plex/image?path=" +
+          encodeURIComponent("/library/metadata/101/thumb/1700000000?width=400&height=600")
+      ),
+      params: {},
+      context: {},
+    });
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    resolve404(new Response("missing", { status: 404, statusText: "Not Found" }));
+
+    const [native404, web404] = await Promise.all([native404Promise, web404Promise]);
+    expect(native404.status).toBe(404);
+    expect(web404.status).toBe(404);
+    expect(await web404.json()).toMatchObject({ error: "not_found" });
+
+    // Case 2: 401 from User A -> only User A triggers markPrincipalForVerification; User B gets 502; web gets 401
+    fetchMock.mockClear();
+    markPrincipalForVerification.mockClear();
+    requireNativePrincipal
+      .mockResolvedValueOnce(userA)
+      .mockResolvedValueOnce(userB);
+
+    let resolve401!: (res: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolve401 = resolve;
+        })
+    );
+
+    const userAPromise = nativeLoader({
+      request: new Request(
+        "http://localhost/api/v1/images?src=" +
+          encodeURIComponent("/library/metadata/102/thumb/1700000000") +
+          "&w=400&h=600"
+      ),
+      params: {},
+      context: {},
+    });
+    const userBPromise = nativeLoader({
+      request: new Request(
+        "http://localhost/api/v1/images?src=" +
+          encodeURIComponent("/library/metadata/102/thumb/1700000000") +
+          "&w=400&h=600"
+      ),
+      params: {},
+      context: {},
+    });
+    const web401Promise = webLoader({
+      request: new Request(
+        "http://localhost/api/plex/image?path=" +
+          encodeURIComponent("/library/metadata/102/thumb/1700000000?width=400&height=600")
+      ),
+      params: {},
+      context: {},
+    });
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    resolve401(new Response("unauthorized", { status: 401, statusText: "Unauthorized" }));
+
+    const [resA, resB, resWeb] = await Promise.all([userAPromise, userBPromise, web401Promise]);
+    expect(resA.status).toBe(401);
+    expect(resB.status).toBe(502);
+    expect(resWeb.status).toBe(401);
+    expect(await resWeb.json()).toMatchObject({ error: "plex_error", status: 401 });
+    expect(markPrincipalForVerification).toHaveBeenCalledTimes(1);
+    expect(markPrincipalForVerification).toHaveBeenCalledWith(userA);
   });
 });

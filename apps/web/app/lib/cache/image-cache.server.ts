@@ -43,6 +43,39 @@ interface DiskEntry {
   lastAccessMs: number;
 }
 
+export type ImageFetchErrorKind =
+  | "not_found"
+  | "rate_limited"
+  | "unauthorized"
+  | "invalid_content"
+  | "upstream_error"
+  | "network_error";
+
+export class ImageFetchError extends Error {
+  readonly status: number;
+  readonly kind: ImageFetchErrorKind;
+  readonly retryAfter?: string | null;
+  readonly statusText?: string;
+  readonly hitsPlexServer?: boolean;
+
+  constructor(options: {
+    status: number;
+    kind: ImageFetchErrorKind;
+    message: string;
+    retryAfter?: string | null;
+    statusText?: string;
+    hitsPlexServer?: boolean;
+  }) {
+    super(options.message);
+    this.name = "ImageFetchError";
+    this.status = options.status;
+    this.kind = options.kind;
+    this.retryAfter = options.retryAfter;
+    this.statusText = options.statusText;
+    this.hitsPlexServer = options.hitsPlexServer;
+  }
+}
+
 export interface DiskCacheStats {
   diskBytes: number;
   diskMaxBytes: number;

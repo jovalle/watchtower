@@ -16,18 +16,77 @@ import { env } from "~/lib/env.server";
 import {
   buildImageCacheKey,
   getOrFetchCachedImage,
+  ImageFetchError,
   isImmutableImageTarget,
 } from "~/lib/cache/image-cache.server";
 import { resolveImageTarget } from "~/lib/plex/image-proxy.server";
 
-class UpstreamImageResponseError extends Error {
-  constructor(
-    public readonly status: number,
-    public readonly body: string,
-    public readonly headers?: Record<string, string>
-  ) {
-    super(`Upstream image failed with status ${status}`);
+function responseFromFetchError(error: ImageFetchError, path: string): Response {
+  if (error.kind === "rate_limited") {
+    return new Response(
+      JSON.stringify({
+        error: "rate_limited",
+        message: "Plex is rate limiting requests",
+        retryAfter: error.retryAfter ? parseInt(error.retryAfter, 10) : 60,
+        path,
+      }),
+      {
+        status: 429,
+        headers: {
+          "Content-Type": "application/json",
+          ...(error.retryAfter && { "Retry-After": error.retryAfter }),
+        },
+      }
+    );
   }
+
+  if (error.kind === "not_found") {
+    return new Response(
+      JSON.stringify({
+        error: "not_found",
+        message: "Image not found",
+        path,
+      }),
+      {
+        status: 404,
+        headers: { "Content-Type": "application/json" },
+      }
+    );
+  }
+
+  if (error.kind === "invalid_content") {
+    return new Response("Upstream response is not an image", { status: 502 });
+  }
+
+  if (error.kind === "network_error") {
+    return new Response(
+      JSON.stringify({
+        error: "network_error",
+        message: error.message,
+        path,
+      }),
+      {
+        status: 502,
+        headers: { "Content-Type": "application/json" },
+      }
+    );
+  }
+
+  const statusText = error.statusText ?? "";
+  return new Response(
+    JSON.stringify({
+      error: "plex_error",
+      message: statusText
+        ? `Plex returned ${error.status}: ${statusText}`
+        : error.message,
+      status: error.status,
+      path,
+    }),
+    {
+      status: error.status,
+      headers: { "Content-Type": "application/json" },
+    }
+  );
 }
 
 export async function loader({ request }: LoaderFunctionArgs) {
@@ -91,7 +150,6 @@ export async function loader({ request }: LoaderFunctionArgs) {
             }`
           );
 
-          // Check for rate limiting
           if (status === 429) {
             const retryAfter = plexResponse.headers.get("Retry-After");
             console.error(
@@ -99,46 +157,41 @@ export async function loader({ request }: LoaderFunctionArgs) {
                 retryAfter ? ` (retry after ${retryAfter}s)` : ""
               }`
             );
-            throw new UpstreamImageResponseError(
-              429,
-              JSON.stringify({
-                error: "rate_limited",
-                message: "Plex is rate limiting requests",
-                retryAfter: retryAfter ? parseInt(retryAfter, 10) : 60,
-                path,
-              }),
-              {
-                "Content-Type": "application/json",
-                ...(retryAfter && { "Retry-After": retryAfter }),
-              }
-            );
+            throw new ImageFetchError({
+              status: 429,
+              kind: "rate_limited",
+              retryAfter,
+              statusText,
+              message: "Plex is rate limiting requests",
+            });
           }
 
-          // For 404s, the image doesn't exist
           if (status === 404) {
             console.error(`[Image Proxy]   Image not found in Plex`);
-            throw new UpstreamImageResponseError(
-              404,
-              JSON.stringify({
-                error: "not_found",
-                message: "Image not found",
-                path,
-              }),
-              { "Content-Type": "application/json" }
-            );
+            throw new ImageFetchError({
+              status: 404,
+              kind: "not_found",
+              statusText,
+              message: "Image not found",
+            });
           }
 
-          // Generic error
-          throw new UpstreamImageResponseError(
-            status,
-            JSON.stringify({
-              error: "plex_error",
+          if (status === 401) {
+            throw new ImageFetchError({
+              status: 401,
+              kind: "unauthorized",
+              statusText,
               message: `Plex returned ${status}: ${statusText}`,
-              status,
-              path,
-            }),
-            { "Content-Type": "application/json" }
-          );
+              hitsPlexServer: !target.isExternal || target.format === "webp",
+            });
+          }
+
+          throw new ImageFetchError({
+            status,
+            kind: "upstream_error",
+            statusText,
+            message: `Plex returned ${status}: ${statusText}`,
+          });
         }
 
         const contentType = plexResponse.headers.get("Content-Type") || "";
@@ -149,10 +202,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
               contentType || "none"
             }) for ${path}`
           );
-          throw new UpstreamImageResponseError(
-            502,
-            "Upstream response is not an image"
-          );
+          throw new ImageFetchError({
+            status: 502,
+            kind: "invalid_content",
+            message: "Upstream response is not an image",
+          });
         }
 
         const data = Buffer.from(await plexResponse.arrayBuffer());
@@ -177,11 +231,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
       },
     });
   } catch (error) {
-    if (error instanceof UpstreamImageResponseError) {
-      return new Response(error.body, {
-        status: error.status,
-        headers: error.headers,
-      });
+    if (error instanceof ImageFetchError) {
+      return responseFromFetchError(error, path);
     }
 
     const message = error instanceof Error ? error.message : "Unknown error";

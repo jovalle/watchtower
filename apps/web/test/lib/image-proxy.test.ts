@@ -29,11 +29,19 @@ vi.mock("~/lib/auth/session.server", () => ({
   getServerToken: mockGetServerToken,
 }));
 
-vi.mock("~/lib/cache/image-cache.server", () => ({
-  buildImageCacheKey: mockBuildImageCacheKey,
-  getOrFetchCachedImage: mockGetOrFetchCachedImage,
-  isImmutableImageTarget: mockIsImmutableImageTarget,
-}));
+vi.mock("~/lib/cache/image-cache.server", async () => {
+  const actual = await vi.importActual<typeof import("~/lib/cache/image-cache.server")>(
+    "~/lib/cache/image-cache.server"
+  );
+  mockBuildImageCacheKey.mockImplementation(actual.buildImageCacheKey);
+  mockIsImmutableImageTarget.mockImplementation(actual.isImmutableImageTarget);
+  return {
+    ...actual,
+    buildImageCacheKey: mockBuildImageCacheKey,
+    getOrFetchCachedImage: mockGetOrFetchCachedImage,
+    isImmutableImageTarget: mockIsImmutableImageTarget,
+  };
+});
 
 vi.mock("~/lib/native/principal.server", () => ({
   requireNativePrincipal: mockRequireNativePrincipal,
@@ -296,35 +304,16 @@ describe("resolveImageTarget", () => {
 describe("image proxy routes", () => {
   const fetchMock = vi.fn<typeof fetch>();
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
+    const actual = await vi.importActual<typeof import("~/lib/cache/image-cache.server")>(
+      "~/lib/cache/image-cache.server"
+    );
     vi.stubGlobal("fetch", fetchMock);
     mockGetServerToken.mockResolvedValue("session-tok");
     mockGetServerConfig.mockReturnValue({ machineIdentifier: "machine-1" });
-    mockBuildImageCacheKey.mockImplementation(
-      (
-        machineId: string | null,
-        target: {
-          isExternal: boolean;
-          normalizedSource: string;
-          width: number | null;
-          height: number | null;
-          format: string;
-        }
-      ) =>
-        `${target.isExternal ? "external" : machineId ?? "default"}:${target.normalizedSource}:${target.width ?? ""}:${target.height ?? ""}:${target.format}`
-    );
-    mockIsImmutableImageTarget.mockImplementation(
-      (target: { isExternal: boolean; normalizedSource: string }) => {
-        if (target.isExternal) {
-          return (
-            target.normalizedSource.startsWith("https://image.tmdb.org/") ||
-            target.normalizedSource.startsWith("https://metadata-static.plex.tv/")
-          );
-        }
-        return /\/(?:thumb|art|clearLogo)\/\d+(?:[/?]|$)/.test(target.normalizedSource);
-      }
-    );
+    mockBuildImageCacheKey.mockImplementation(actual.buildImageCacheKey);
+    mockIsImmutableImageTarget.mockImplementation(actual.isImmutableImageTarget);
     mockGetOrFetchCachedImage.mockImplementation(
       async (
         _cacheKey: string,
