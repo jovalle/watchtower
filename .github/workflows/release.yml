@@ -64,14 +64,14 @@ jobs:
           bun-version: latest
 
       - name: Install semantic-release
-        run: bun add -g semantic-release @semantic-release/git @semantic-release/github @semantic-release/exec conventional-changelog-conventionalcommits git-cliff@2.14.2
+        run: bun add -g semantic-release@25.0.9 @semantic-release/git @semantic-release/github @semantic-release/exec conventional-changelog-conventionalcommits git-cliff@2.14.2
 
       - name: Semantic Release
         id: semantic
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          bunx semantic-release
+          semantic-release
           if [ -f .release-version ]; then
             echo "new_release_published=true" >> "$GITHUB_OUTPUT"
             echo "new_release_version=$(cat .release-version)" >> "$GITHUB_OUTPUT"
