@@ -54,17 +54,31 @@ describe("resolveImageUrl", () => {
       SERVER
     );
     expect(url).toBe("https://metadata-static.plex.tv/a/b.jpg");
+
+    expect(
+      resolveImageUrl(
+        "https://metadata-static.plex.tv/a/b.jpg?x-plex-token=secret&X-PLEX-TOKEN=secret2",
+        "tok",
+        SERVER
+      )
+    ).toBe("https://metadata-static.plex.tv/a/b.jpg");
   });
 
   it.each([
     "https://attacker.example/x.jpg",
     "https://plex.tv.attacker.example/x.jpg",
+    "https://user:pass@image.tmdb.org/t/p/w500/poster.jpg",
     "http://image.tmdb.org/t/p/w500/x.jpg",
     "http://192.168.1.10:8080/admin",
     "/:/prefs",
     "/accounts",
     "/library/../:/prefs",
+    "/library/%2e%2e/:/prefs",
+    "/library/%2e./:/prefs",
+    "/library/.%2e/:/prefs",
     "/library/metadata/1?X-Plex-Token=other",
+    "/library/metadata/1/thumb/2?%58-Plex-Token=other",
+    "/photo/:/transcode?width=400&%58-Plex-Token=other",
     "library/metadata/1/thumb",
   ])("rejects %s", (path) => {
     expect(resolveImageUrl(path, "tok", SERVER)).toBeNull();
@@ -211,15 +225,58 @@ describe("resolveImageTarget", () => {
     });
   });
 
+  it("strips case-variant and percent-encoded token parameters from external URLs", () => {
+    expect(
+      resolveImageTarget(
+        "https://metadata-static.plex.tv/people/abc.jpg?x-plex-token=secret&X-PLEX-TOKEN=secret2",
+        "tok",
+        SERVER,
+        { width: 200, height: 300 }
+      )
+    ).toEqual({
+      url: "http://plex:32400/photo/:/transcode?width=200&height=300&minSize=1&upscale=1&format=webp&url=https%3A%2F%2Fmetadata-static.plex.tv%2Fpeople%2Fabc.jpg&X-Plex-Token=tok",
+      fallbackUrl: "https://metadata-static.plex.tv/people/abc.jpg",
+      isExternal: true,
+      normalizedSource: "https://metadata-static.plex.tv/people/abc.jpg",
+      width: 200,
+      height: 300,
+      format: "webp",
+    });
+
+    expect(
+      resolveImageTarget(
+        "https://image.tmdb.org/t/p/w500/poster.jpg?x-plex-token=secret&%58-Plex-Token=secret2",
+        "tok",
+        SERVER,
+        { width: 400, height: 600 }
+      )
+    ).toEqual({
+      url: "https://image.tmdb.org/t/p/w500/poster.jpg",
+      fallbackUrl: null,
+      isExternal: true,
+      normalizedSource: "https://image.tmdb.org/t/p/w500/poster.jpg",
+      width: null,
+      height: null,
+      format: "original",
+    });
+  });
+
   it.each([
     "https://attacker.example/x.jpg",
     "https://plex.tv.attacker.example/x.jpg",
+    "https://user:pass@image.tmdb.org/t/p/w500/poster.jpg",
     "http://image.tmdb.org/t/p/w500/x.jpg",
     "http://192.168.1.10:8080/admin",
     "/:/prefs",
     "/accounts",
     "/library/../:/prefs",
+    "/library/%2e%2e/:/prefs",
+    "/library/%2e./:/prefs",
+    "/library/.%2e/:/prefs",
     "/library/metadata/1?X-Plex-Token=other",
+    "/library/metadata/1/thumb/2?%58-Plex-Token=other",
+    "/library/metadata/1/thumb/2?x-plex-token=other",
+    "/photo/:/transcode?width=400&%58-Plex-Token=other",
     "library/metadata/1/thumb",
     "//attacker.example/library/x",
   ])("rejects %s", (path) => {
@@ -341,5 +398,42 @@ describe("image proxy routes", () => {
     const res404 = await nativeImageLoader({ request: req404, params: {}, context: {} });
     expect(res404.status).toBe(404);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("api.v1.images does not mark principal for verification when external fallback or direct external URL returns 401", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response("transcode failed", { status: 500 }))
+      .mockResolvedValueOnce(new Response("external unauthorized", { status: 401 }));
+
+    const reqExternalFallback = new Request(
+      "http://localhost/api/v1/images?src=" +
+        encodeURIComponent("https://metadata-static.plex.tv/people/abc.jpg") +
+        "&w=200&h=300"
+    );
+    const resExternalFallback = await nativeImageLoader({
+      request: reqExternalFallback,
+      params: {},
+      context: {},
+    });
+    expect(resExternalFallback.status).toBe(502);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(mockMarkPrincipalForVerification).not.toHaveBeenCalled();
+
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce(new Response("tmdb unauthorized", { status: 401 }));
+
+    const reqTmdb = new Request(
+      "http://localhost/api/v1/images?src=" +
+        encodeURIComponent("https://image.tmdb.org/t/p/w500/poster.jpg") +
+        "&w=400&h=600"
+    );
+    const resTmdb = await nativeImageLoader({
+      request: reqTmdb,
+      params: {},
+      context: {},
+    });
+    expect(resTmdb.status).toBe(502);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(mockMarkPrincipalForVerification).not.toHaveBeenCalled();
   });
 });

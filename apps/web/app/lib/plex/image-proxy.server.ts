@@ -83,6 +83,84 @@ function buildPlexTranscodeUrl(
   return `${baseUrl}/photo/:/transcode?${params.toString()}`;
 }
 
+function stripTokenParams(searchParams: URLSearchParams): void {
+  for (const key of Array.from(searchParams.keys())) {
+    if (/^x-plex-token$/i.test(key)) {
+      searchParams.delete(key);
+    }
+  }
+}
+
+function hasTokenParam(searchParams: URLSearchParams): boolean {
+  for (const key of searchParams.keys()) {
+    if (/^x-plex-token$/i.test(key)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function parseAndValidateExternalUrl(rawPath: string): URL | null {
+  let url: URL;
+  try {
+    url = new URL(rawPath);
+  } catch {
+    return null;
+  }
+  // External metadata images are public; never forward a Plex token off-server.
+  if (
+    url.protocol !== "https:" ||
+    !isAllowedExternalHost(url.hostname) ||
+    url.username ||
+    url.password
+  ) {
+    return null;
+  }
+  stripTokenParams(url.searchParams);
+  return url;
+}
+
+function parseAndValidateRelativePlexPath(rawPath: string): URL | null {
+  if (
+    !PLEX_IMAGE_PATH.test(rawPath) ||
+    rawPath.includes("..") ||
+    rawPath.includes("\\") ||
+    /%2e/i.test(rawPath) ||
+    /x-plex-token/i.test(rawPath)
+  ) {
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawPath, "http://plex.invalid");
+  } catch {
+    return null;
+  }
+
+  if (parsed.origin !== "http://plex.invalid" || parsed.pathname.startsWith("//")) {
+    return null;
+  }
+
+  let decodedPathname: string;
+  try {
+    decodedPathname = decodeURIComponent(parsed.pathname);
+  } catch {
+    return null;
+  }
+
+  if (decodedPathname.includes("..") || decodedPathname.includes("\\")) {
+    return null;
+  }
+
+  const normalizedPath = `${parsed.pathname}${parsed.search}`;
+  if (!PLEX_IMAGE_PATH.test(normalizedPath) || hasTokenParam(parsed.searchParams)) {
+    return null;
+  }
+
+  return parsed;
+}
+
 /**
  * Resolves an image path or external URL into a primary upstream fetch target
  * (using Plex's WebP transcoder when dimensions apply) and an optional fallback URL.
@@ -94,23 +172,9 @@ export function resolveImageTarget(
   dims?: { width?: number | null; height?: number | null }
 ): ResolvedImageTarget | null {
   if (rawPath.startsWith("http://") || rawPath.startsWith("https://")) {
-    let url: URL;
-    try {
-      url = new URL(rawPath);
-    } catch {
-      return null;
-    }
-    // External metadata images are public; never forward a Plex token off-server.
-    if (
-      url.protocol !== "https:" ||
-      !isAllowedExternalHost(url.hostname) ||
-      url.username ||
-      url.password
-    ) {
-      return null;
-    }
+    const url = parseAndValidateExternalUrl(rawPath);
+    if (!url) return null;
 
-    url.searchParams.delete("X-Plex-Token");
     const { width, height } = resolveDimensions(url.searchParams, dims);
     const cleanExternalUrl = url.toString();
 
@@ -137,32 +201,20 @@ export function resolveImageTarget(
     };
   }
 
-  if (
-    !PLEX_IMAGE_PATH.test(rawPath) ||
-    rawPath.includes("..") ||
-    /%2e%2e/i.test(rawPath) ||
-    /x-plex-token/i.test(rawPath)
-  ) {
-    return null;
-  }
+  const parsed = parseAndValidateRelativePlexPath(rawPath);
+  if (!parsed) return null;
 
-  if (rawPath.startsWith("/photo/:/transcode")) {
+  if (parsed.pathname.startsWith("/photo/:/transcode")) {
+    const cleanTranscodePath = `${parsed.pathname}${parsed.search}`;
     return {
-      url: buildPlexDirectUrl(plexServerUrl, rawPath, token),
+      url: buildPlexDirectUrl(plexServerUrl, cleanTranscodePath, token),
       fallbackUrl: null,
       isExternal: false,
-      normalizedSource: rawPath,
+      normalizedSource: cleanTranscodePath,
       width: null,
       height: null,
       format: "original",
     };
-  }
-
-  let parsed: URL;
-  try {
-    parsed = new URL(rawPath, "http://plex.invalid");
-  } catch {
-    return null;
   }
 
   const { width, height } = resolveDimensions(parsed.searchParams, dims);
@@ -202,30 +254,18 @@ export function resolveImageUrl(
   plexServerUrl: string
 ): string | null {
   if (path.startsWith("http://") || path.startsWith("https://")) {
-    let url: URL;
-    try {
-      url = new URL(path);
-    } catch {
-      return null;
-    }
-    // External metadata images are public; never forward a Plex token off-server.
-    if (url.protocol !== "https:" || !isAllowedExternalHost(url.hostname))
-      return null;
-    url.searchParams.delete("X-Plex-Token");
-    return url.toString();
+    const url = parseAndValidateExternalUrl(path);
+    return url ? url.toString() : null;
   }
 
-  if (
-    !PLEX_IMAGE_PATH.test(path) ||
-    path.includes("..") ||
-    /x-plex-token/i.test(path)
-  ) {
-    return null;
-  }
-  const separator = path.includes("?") ? "&" : "?";
-  return `${plexServerUrl}${path}${separator}X-Plex-Token=${encodeURIComponent(
+  const parsed = parseAndValidateRelativePlexPath(path);
+  if (!parsed) return null;
+
+  return buildPlexDirectUrl(
+    plexServerUrl,
+    `${parsed.pathname}${parsed.search}`,
     token
-  )}`;
+  );
 }
 
 const DISCOVER_IMAGE_PATH = /^\/library\/[\w-]+(\/[\w-]+)*$/;
