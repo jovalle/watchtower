@@ -15,11 +15,15 @@ data class TrackIntent(
 )
 
 object PlaybackRequestFactory {
-    fun selectTracks(detail: MediaDetail, mediaId: String?, prefs: ProfilePlaybackPrefs): TrackIntent {
+    fun selectTracks(detail: MediaDetail, mediaId: String?, prefs: ProfilePlaybackPrefs, overrides: TrackIntent? = null): TrackIntent {
         val version = detail.versions.firstOrNull { it.mediaId == mediaId } ?: detail.versions.firstOrNull()
-        val audio = chooseAudio(version?.audioTracks.orEmpty(), prefs)
-        val subtitle = chooseSubtitle(version?.subtitleTracks.orEmpty(), prefs, audio)
-        return TrackIntent(audio?.streamId, subtitle?.streamId, prefs.subtitleMode == SubtitleMode.OFF)
+        val audioTracks = version?.audioTracks.orEmpty()
+        val subtitleTracks = version?.subtitleTracks.orEmpty()
+        val audio = audioTracks.firstOrNull { it.streamId == overrides?.audioStreamId } ?: chooseAudio(audioTracks, prefs)
+        val subtitle = if (overrides?.subtitlesOff == true) null else
+            subtitleTracks.firstOrNull { it.streamId == overrides?.subtitleStreamId } ?: chooseSubtitle(subtitleTracks, prefs, audio)
+        return TrackIntent(audio?.streamId, subtitle?.streamId,
+            overrides?.subtitlesOff == true || (subtitle == null && prefs.subtitleMode == SubtitleMode.OFF))
     }
 
     fun create(

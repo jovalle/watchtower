@@ -59,8 +59,20 @@ class PlaybackPoliciesTest {
         scrub.begin(60_000)
         repeat(5) { scrub.repeat(1, 300_000) }
 
-        assertEquals(130_000L, scrub.preview())
-        assertEquals(130_000L, scrub.commit())
+        assertEquals(150_000L, scrub.preview())
+        assertEquals(150_000L, scrub.commit())
+        assertNull(scrub.commit())
+    }
+
+    @Test fun `direction taps seek ten back and thirty forward`() {
+        val scrub = ScrubController()
+        scrub.begin(60_000)
+        assertEquals(50_000L, scrub.repeat(-1, 120_000))
+        assertEquals(50_000L, scrub.commit())
+
+        scrub.begin(60_000)
+        assertEquals(90_000L, scrub.repeat(1, 120_000))
+        scrub.cancel()
         assertNull(scrub.commit())
     }
 

@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.SerializationException
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -62,7 +63,13 @@ internal sealed interface StoredCredentialAction {
     data class Discard(val identityChange: IdentityChange) : StoredCredentialAction
 }
 
-data class DeviceInfo(val name: String, val model: String?, val versionName: String, val versionCode: Int)
+data class DeviceInfo(
+    val name: String,
+    val model: String?,
+    val versionName: String,
+    val versionCode: Int,
+    val platform: String = "android-tv",
+)
 
 internal interface SessionCredentialStore {
     fun read(): StoredCredential?
@@ -157,15 +164,10 @@ class SessionManager internal constructor(
             api.instance(base)
         } catch (e: IOException) {
             return describe(e, base)
+        } catch (_: SerializationException) {
+            return "This address didn't return valid Watchtower server information."
         }
-        val minVersion = instance.compatibility.minClientVersionCode
-        when {
-            instance.apiVersion != 1 -> return "This Watchtower server uses an unsupported API version (${instance.apiVersion})."
-            minVersion != null && minVersion > device.versionCode ->
-                return instance.compatibility.upgradeMessage ?: "Update the Watchtower TV app to use this server."
-            !instance.configured -> return "This Watchtower server hasn't finished setup. Ask its owner to complete setup."
-            !instance.features.pairing -> return "This Watchtower server doesn't allow TV sign-in."
-        }
+        pairingProblem(instance)?.let { return it }
         mutex.withLock {
             prefs.edit().putString(PREF_BASE_URL, base.toString()).apply()
             _state.value = AuthState.ReadyToPair(base, instance, null)
@@ -173,8 +175,32 @@ class SessionManager internal constructor(
         return null
     }
 
+    internal suspend fun canPair(base: HttpUrl): Boolean = try {
+        pairingProblem(api.instance(base)) == null
+    } catch (_: IOException) {
+        false
+    } catch (_: SerializationException) {
+        false
+    }
+
+    private fun pairingProblem(instance: InstanceResponse): String? {
+        val minVersion = instance.compatibility.minClientVersionCode
+        return when {
+            instance.product != "Watchtower" -> "This address doesn't identify a Watchtower server."
+            instance.apiVersion != 1 -> "This Watchtower server uses an unsupported API version (${instance.apiVersion})."
+            minVersion != null && minVersion > device.versionCode ->
+                instance.compatibility.upgradeMessage ?: "Update the Watchtower app to use this server."
+            !instance.configured -> "This Watchtower server hasn't finished setup. Ask its owner to complete setup."
+            !instance.features.pairing -> "This Watchtower server doesn't allow device linking."
+            device.platform !in instance.pairing.platforms -> "Update the Watchtower server to link an Android phone or tablet."
+            else -> null
+        }
+    }
+
     fun changeServer() {
-        val address = (state.value as? AuthState.ReadyToPair)?.baseUrl?.toString() ?: prefs.getString(PREF_BASE_URL, null)
+        val current = state.value
+        if (current is AuthState.SignedIn) return
+        val address = (current as? AuthState.ReadyToPair)?.baseUrl?.toString() ?: prefs.getString(PREF_BASE_URL, null)
         _state.value = AuthState.NeedsServer(address, null)
     }
 
@@ -184,17 +210,19 @@ class SessionManager internal constructor(
      * grant for 60 seconds). Cancelling collection abandons the attempt; the server expires it.
      */
     fun pair(): Flow<PairingState> = flow {
-        val base = (state.value as? AuthState.ReadyToPair)?.baseUrl
-        if (base == null) {
+        val target = state.value as? AuthState.ReadyToPair
+        if (target == null) {
             emit(PairingState.Failed("Choose a Watchtower server first."))
             return@flow
         }
+        val base = target.baseUrl
         emit(PairingState.Requesting)
         val authorization = try {
             api.createDeviceAuthorization(
                 base,
                 CreateDeviceAuthorizationRequest(
                     deviceName = device.name,
+                    platform = device.platform,
                     model = device.model,
                     appVersion = "${device.versionName} (${device.versionCode})",
                 ),
@@ -245,8 +273,7 @@ class SessionManager internal constructor(
                         return@flow
                     }
                     val snapshot = SessionSnapshot(base, grant.accessToken, grant.deviceSessionId, grant.identityVersion, wallClock() + grant.expiresInMs)
-                    signIn(snapshot, me)
-                    emit(PairingState.Approved)
+                    if (signIn(target, snapshot, me)) emit(PairingState.Approved)
                     return@flow
                 }
                 "denied" -> {
@@ -316,13 +343,14 @@ class SessionManager internal constructor(
         }
     }
 
-    private suspend fun signIn(snapshot: SessionSnapshot, me: MeResponse) = mutex.withLock {
-        val previous = current()
+    private suspend fun signIn(target: AuthState.ReadyToPair, snapshot: SessionSnapshot, me: MeResponse): Boolean = mutex.withLock {
+        if (_state.value !== target) return@withLock false
         persist(snapshot, me)
         prefs.edit().putString(PREF_BASE_URL, snapshot.baseUrl.toString()).apply()
         resetIdentityScope()
         _state.value = AuthState.SignedIn(snapshot, me)
-        _identityChanges.tryEmit(IdentityChange(previous, snapshot))
+        _identityChanges.tryEmit(IdentityChange(null, snapshot))
+        true
     }
 
     private fun replaceIdentity(old: SessionSnapshot, me: MeResponse) {
@@ -363,16 +391,16 @@ class SessionManager internal constructor(
         private const val MIN_POLL_INTERVAL_MS = 5_000L
         private const val REVOKE_TIMEOUT_MS = 5_000L
         fun signedOutMessage(code: String): String = when (code) {
-            "session_expired" -> "Your sign-in on this TV expired. Link it again to continue."
-            "session_revoked" -> "This TV was signed out from another device. Link it again to continue."
-            "server_changed" -> "Watchtower's Plex server changed. Link this TV again."
-            "upstream_auth_failed" -> "Plex access for this account changed. Link this TV again."
+            "session_expired" -> "Your sign-in on this device expired. Link it again to continue."
+            "session_revoked" -> "This device was signed out remotely. Link it again to continue."
+            "server_changed" -> "Watchtower's Plex server changed. Link this device again."
+            "upstream_auth_failed" -> "Plex access for this account changed. Link this device again."
             else -> "Sign in again to continue."
         }
 
         fun describe(error: IOException, base: HttpUrl): String = when (error) {
             is ApiException -> error.message ?: "Watchtower returned an error."
-            is SSLException -> "The HTTPS certificate for ${base.host} isn't trusted by this TV."
+            is SSLException -> "The HTTPS certificate for ${base.host} isn't trusted by this device."
             else -> "Can't reach Watchtower at ${base.host}. Check the address and network."
         }
     }

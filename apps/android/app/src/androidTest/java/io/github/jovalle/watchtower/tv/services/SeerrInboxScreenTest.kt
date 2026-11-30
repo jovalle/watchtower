@@ -1,29 +1,40 @@
 package io.github.jovalle.watchtower.tv.services
 
-import androidx.compose.ui.semantics.SemanticsActions
+import android.view.KeyEvent
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
-import androidx.test.platform.app.InstrumentationRegistry
-import io.github.jovalle.watchtower.tv.WatchtowerApp
-import io.github.jovalle.watchtower.tv.api.IssueDetail
-import io.github.jovalle.watchtower.tv.api.IssueComment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
-import androidx.tv.material3.Button
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.pressKey
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.jovalle.watchtower.tv.api.IssueComment
+import io.github.jovalle.watchtower.tv.api.IssueDetail
+import io.github.jovalle.watchtower.tv.api.IssueSummary
+import io.github.jovalle.watchtower.tv.api.RequestSummary
+import io.github.jovalle.watchtower.tv.api.ServicePage
+import io.github.jovalle.watchtower.tv.api.WatchtowerJson
+import io.github.jovalle.watchtower.tv.fixtures.TvServer
+import io.github.jovalle.watchtower.tv.fixtures.fixtureUnavailable
+import io.github.jovalle.watchtower.tv.fixtures.jsonResponse
+import io.github.jovalle.watchtower.tv.luma.LumaApp
+import io.github.jovalle.watchtower.tv.luma.screens.LumaIssuesScreen
+import io.github.jovalle.watchtower.tv.luma.screens.LumaRequestsScreen
+import io.github.jovalle.watchtower.tv.luma.theme.LumaTheme
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -31,126 +42,155 @@ import org.junit.Test
 class SeerrInboxScreenTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun emptyInboxKeepsFiltersAndExplainsWhereRequestsAppear() {
-        compose.setContent {
-            MaterialTheme {
-                SeerrInboxContent("Requests", "Track requested titles.", "No Requests Here", "Request a missing title from Search.",
-                    SeerrInboxState<String>(loading = false), listOf("all" to "All", "pending" to "Pending"), {}, {}, {}) { Text(it) }
-            }
+    @Test fun emptyInboxKeepsFiltersAvailableToTheRemote() {
+        TvServer(respond = { request ->
+            if (request.url.encodedPath == "/api/v1/requests") requests() else null
+        }).use { fixture ->
+            showRequests(fixture)
+            awaitText("No Requests Here")
+            val all = tab("All")
+            all.assertIsDisplayed().performSemanticsAction(SemanticsActions.RequestFocus)
+                .performKeyInput { pressKey(Key.DirectionRight) }
+            tab("Pending").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.onNodeWithText("No Requests Here").assertIsDisplayed()
+            assertEquals("all", fixture.server.takeRequest(5, TimeUnit.SECONDS)?.url?.queryParameter("filter"))
+            assertEquals("pending", fixture.server.takeRequest(5, TimeUnit.SECONDS)?.url?.queryParameter("filter"))
         }
-        compose.onNodeWithText("No Requests Here").assertIsDisplayed()
-        compose.onNodeWithText("Request a missing title from Search.").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Filter").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("Pending").assertIsDisplayed()
     }
 
-    @Test fun failedInboxOffersAWorkingRetry() {
-        var retries = 0
-        compose.setContent {
-            MaterialTheme {
-                SeerrInboxContent("Issues", "Review reports.", "No Issues Here", "", SeerrInboxState<String>(loading = false, error = "Seerr is unavailable."),
-                    listOf("all" to "All"), {}, { retries++ }, {}) { Text(it) }
-            }
-        }
-        compose.onNodeWithText("Seerr is unavailable.").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Try Again").performSemanticsAction(SemanticsActions.OnClick)
-        assertEquals(1, retries)
-    }
-
-    @Test fun retryTransfersFocusToRefreshBeforeTheErrorActionDisappears() {
-        val state = mutableStateOf(SeerrInboxState<String>(loading = false, error = "Seerr is unavailable."))
-        compose.setContent { MaterialTheme {
-            SeerrInboxContent("Requests", "Track requested titles.", "No Requests Here", "", state.value,
-                listOf("all" to "All"), {}, { state.value = state.value.copy(loading = true, error = null) }, {}) { Text(it) }
-        } }
-        compose.onNodeWithContentDescription("Try Again").performSemanticsAction(SemanticsActions.RequestFocus)
-            .performKeyInput { pressKey(Key.Enter) }
-        compose.onNodeWithContentDescription("Try Again").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Refresh").assertIsFocused().assertIsNotEnabled().assertIsDisplayed()
-    }
-
-    @Test fun filterOptionsExposeTheCurrentSelection() {
-        compose.setContent { MaterialTheme {
-            SeerrInboxContent("Requests", "Track requested titles.", "No Requests Here", "",
-                SeerrInboxState<String>(filter = "pending", loading = false),
-                listOf("all" to "All", "pending" to "Pending"), {}, {}, {}) { Text(it) }
-        } }
-        compose.onNodeWithContentDescription("Filter").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNode(hasText("Pending") and hasAnyAncestor(isDialog())).assertIsSelected()
-        compose.onNode(hasText("All") and hasAnyAncestor(isDialog())).assertIsNotSelected()
-    }
-
-    @Test fun choosingFilterWithRemoteClosesPanelAndRestoresTriggerFocus() {
-        var filter = "all"
-        compose.setContent {
-            MaterialTheme {
-                SeerrInboxContent("Requests", "Track requested titles.", "No Requests Here", "",
-                    SeerrInboxState<String>(loading = false), listOf("all" to "All", "pending" to "Pending"),
-                    { filter = it }, {}, {}) { Text(it) }
-            }
-        }
-        compose.onNodeWithContentDescription("Filter").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("Pending")
-            .performSemanticsAction(SemanticsActions.RequestFocus)
-            .performKeyInput { pressKey(Key.DirectionCenter) }
-
-        assertEquals("pending", filter)
-        compose.onNodeWithText("Pending").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Filter").assertIsFocused()
-    }
-
-    @Test fun sameQueryRefreshKeepsTheFocusedInboxRowMounted() {
-        val state = mutableStateOf(SeerrInboxState(items = listOf(1, 2, 3), loading = false))
-        compose.setContent {
-            MaterialTheme {
-                SeerrInboxContent("Requests", "Track requested titles.", "No Requests Here", "", state.value,
-                    listOf("all" to "All"), {}, {}, {}, itemKey = { it }) { id ->
-                    Button(onClick = {}) { Text("Request $id") }
+    @Test fun failedFilterLeavesTheVisibleCardsAndAnotherFilterCanLoadNewItems() {
+        val filters = CopyOnWriteArrayList<String>()
+        TvServer(respond = { request ->
+            if (request.url.encodedPath != "/api/v1/requests") {
+                null
+            } else {
+                val filter = requireNotNull(request.url.queryParameter("filter"))
+                filters += filter
+                when (filter) {
+                    "pending" -> fixtureUnavailable()
+                    "processing" -> requests(request(2, "Processing Title"))
+                    else -> requests(request(1, "Existing Title"))
                 }
             }
+        }).use { fixture ->
+            showRequests(fixture)
+            awaitAction("Existing Title")
+            val existing = action("Existing Title")
+            existing.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            tab("Pending").performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitUntil(5_000) { "pending" in filters }
+            existing.assertIsDisplayed().assertIsFocused()
+            tab("Processing").performSemanticsAction(SemanticsActions.OnClick)
+            awaitAction("Processing Title")
+            action("Processing Title").assertIsDisplayed()
+            existing.assertDoesNotExist()
+            assertEquals(listOf("all", "pending", "processing"), filters)
         }
-        compose.onNodeWithText("Request 2").performSemanticsAction(SemanticsActions.RequestFocus)
-        compose.runOnIdle { state.value = state.value.copy(loading = true) }
-        compose.onNodeWithText("Request 2").assertIsDisplayed().assertIsFocused()
-        compose.runOnIdle { state.value = state.value.copy(loading = false, error = "Refresh temporarily unavailable") }
-        compose.onNodeWithText("Request 2").assertIsDisplayed().assertIsFocused()
-        compose.onNodeWithText("Refresh temporarily unavailable").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Try Again").assertIsDisplayed()
     }
 
-    @Test fun insertingAnInboxRowBeforeFocusKeepsTheFocusedIdentity() {
-        val state = mutableStateOf(SeerrInboxState(items = listOf(1, 2, 3), loading = false))
-        compose.setContent {
-            MaterialTheme {
-                SeerrInboxContent("Requests", "Track requested titles.", "No Requests Here", "", state.value,
-                    listOf("all" to "All"), {}, {}, {}, itemKey = { it }) { id ->
-                    Button(onClick = {}) { Text("Request $id") }
-                }
+    @Test fun insertingACardBeforeTheFocusedRequestKeepsItsIdentity() {
+        val existing = request(2, "Existing Title")
+        TvServer(respond = { request ->
+            if (request.url.encodedPath != "/api/v1/requests") {
+                null
+            } else if (request.url.queryParameter("filter") == "pending") {
+                requests(request(1, "Inserted Title"), existing)
+            } else {
+                requests(existing)
             }
+        }).use { fixture ->
+            showRequests(fixture)
+            awaitAction(existing.title)
+            val card = action(existing.title)
+            card.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            tab("Pending").performSemanticsAction(SemanticsActions.OnClick)
+            awaitAction("Inserted Title")
+            card.assertIsDisplayed().assertIsFocused()
         }
-        compose.onNodeWithText("Request 2").performSemanticsAction(SemanticsActions.RequestFocus)
-        compose.runOnIdle { state.value = state.value.copy(items = listOf(0, 1, 2, 3)) }
-        compose.onNodeWithText("Request 2").assertIsFocused()
     }
 
-    @Test fun remoteCanReadCommentsBelowALongReport() {
-        val graph = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as WatchtowerApp).graph
-        val issue = IssueDetail(1, "movie", 1, "A Long Report", null, null, "open", 1,
-            "A report that extends beyond the visible screen. ".repeat(250), "2026-11-04", List(12) {
+    @Test fun issueDetailDisplaysCommentsBelowALongReport() {
+        val description = "A report that extends beyond the visible screen. ".repeat(50)
+        val summary = IssueSummary(1, "movie", 1, "A Long Report", null, "101", "open", 1, description, "2026-11-04")
+        val detail = IssueDetail(1, "movie", 1, summary.title, null, "101", "open", 1, description,
+            "2026-11-04", List(12) {
                 IssueComment(it, if (it == 11) "Final Conversation Entry" else "Comment $it", "2026-11-04", "Viewer")
             })
-        compose.setContent { MaterialTheme { IssueDetailContent(graph, issue, {}, {}) } }
-        compose.onNodeWithContentDescription("Title Details")
-            .performSemanticsAction(SemanticsActions.RequestFocus)
-            .performKeyInput { repeat(45) { pressKey(Key.DirectionDown) } }
-        compose.onNodeWithText("Final Conversation Entry").assertIsDisplayed()
+        TvServer(respond = { request ->
+            when (request.url.encodedPath) {
+                "/api/v1/issues" -> jsonResponse(WatchtowerJson.encodeToString(ServicePage(listOf(summary), 1, 1, 1)))
+                "/api/v1/issues/1" -> jsonResponse(WatchtowerJson.encodeToString(detail))
+                else -> null
+            }
+        }).use { fixture ->
+            compose.setContent {
+                LumaTheme { LumaIssuesScreen(fixture.session, fixture.graph.api, null, {}, {}, {}) }
+            }
+            awaitAction(summary.title)
+            action(summary.title).performClick()
+            awaitText("Final Conversation Entry")
+            compose.onNodeWithText("Final Conversation Entry").performScrollTo().assertIsDisplayed()
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            compose.onNodeWithText("Final Conversation Entry").assertDoesNotExist()
+            action(summary.title).assertIsDisplayed()
+        }
     }
 
-    @Test fun unconfiguredIntegrationShowsSettingsRecovery() {
-        var settings = 0
-        compose.setContent { MaterialTheme { ServiceUnavailable { settings++ } } }
-        compose.onNodeWithText("Seerr Is Not Configured").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Settings").performSemanticsAction(SemanticsActions.OnClick)
-        assertEquals(1, settings)
+    @Test fun availableRequestOpensItsLibraryTitleFromTheDetailSheet() {
+        val selected = AtomicReference<String>()
+        TvServer(respond = { request ->
+            if (request.url.encodedPath == "/api/v1/requests") {
+                requests(request(1, "A Requested Movie").copy(status = "available", ratingKey = "101"))
+            } else {
+                null
+            }
+        }).use { fixture ->
+            showRequests(fixture) { selected.set(it) }
+            awaitAction("A Requested Movie")
+            action("A Requested Movie").performSemanticsAction(SemanticsActions.RequestFocus)
+                .performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasText("Open in Library") and isFocused()).fetchSemanticsNodes().isNotEmpty()
+            }
+            action("Open in Library").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            assertEquals("101", selected.get())
+            action("Open in Library").assertDoesNotExist()
+        }
+    }
+
+    @Test fun unconfiguredIntegrationHidesItsDestinationsAndKeepsSettingsAvailable() {
+        TvServer().use { fixture ->
+            compose.setContent { LumaApp(fixture.graph) }
+            awaitText("Your Library Is Ready")
+            action("Open Menu").performClick()
+            action("Requests").assertDoesNotExist()
+            action("Issues").assertDoesNotExist()
+            action("Settings").performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    private fun showRequests(fixture: TvServer, open: (String?) -> Unit = {}) {
+        compose.setContent {
+            LumaTheme { LumaRequestsScreen(fixture.session, fixture.graph.api, null, { open(it.ratingKey) }, {}, {}) }
+        }
+    }
+
+    private fun request(id: Int, title: String) =
+        RequestSummary(id, "movie", id, title, null, null, "pending", false, "2026-11-04")
+
+    private fun requests(vararg items: RequestSummary) =
+        jsonResponse(WatchtowerJson.encodeToString(ServicePage(items.toList(), 1, 1, items.size)))
+
+    private fun tab(text: String) =
+        compose.onNode(hasText(text) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+
+    private fun action(text: String) = compose.onNode(hasText(text) and hasClickAction())
+
+    private fun awaitAction(text: String) {
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(text) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun awaitText(text: String) {
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
     }
 }

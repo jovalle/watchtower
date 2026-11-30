@@ -1,74 +1,97 @@
 package io.github.jovalle.watchtower.tv.ui
 
-import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
-import androidx.navigation.toRoute
-import androidx.tv.material3.Button
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
-import io.github.jovalle.watchtower.tv.catalog.DetailsRoute
-import io.github.jovalle.watchtower.tv.catalog.HomeRoute
-import io.github.jovalle.watchtower.tv.catalog.LibraryRoute
-import io.github.jovalle.watchtower.tv.services.RequestsRoute
+import androidx.compose.ui.test.pressKey
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.jovalle.watchtower.tv.api.HomeResponse
+import io.github.jovalle.watchtower.tv.api.HomeRow
+import io.github.jovalle.watchtower.tv.api.MeFeatures
+import io.github.jovalle.watchtower.tv.api.WatchtowerJson
+import io.github.jovalle.watchtower.tv.fixtures.TvServer
+import io.github.jovalle.watchtower.tv.fixtures.fixtureMovie
+import io.github.jovalle.watchtower.tv.fixtures.jsonResponse
+import io.github.jovalle.watchtower.tv.luma.LumaApp
 import org.junit.Rule
 import org.junit.Test
 
 class NavigationRouteTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun selectingAnotherLibraryDoesNotRestoreThePreviousLibrarysArguments() {
-        compose.setContent { MaterialTheme {
-            val navigation = rememberNavController()
-            NavHost(navigation, startDestination = HomeRoute) {
-                composable<HomeRoute> {
-                    Button(onClick = { navigation.navigateFromRail(LibraryRoute("movies", "Movies")) }) { Text("Open Movies") }
+    @Test fun selectingAnotherLibraryUsesItsOwnSectionAndDefaultTab() {
+        TvServer(
+            features = MeFeatures(profiles = false, requests = true, discovery = false, rooms = false),
+            respond = { request ->
+                when (request.url.encodedPath) {
+                    "/api/v1/libraries" -> jsonResponse("""{"items":[
+                        {"sectionId":"movies","type":"movie","title":"Movies"},
+                        {"sectionId":"series","type":"show","title":"Series"}
+                    ]}""")
+                    "/api/v1/requests" -> jsonResponse("""{"items":[],"page":1,"pages":1,"totalResults":0}""")
+                    else -> null
                 }
-                composable<LibraryRoute> { entry ->
-                    Column {
-                        Text("Library ${entry.toRoute<LibraryRoute>().sectionId}")
-                        Button(onClick = { navigation.navigateFromRail(RequestsRoute) }) { Text("Open requests") }
-                    }
-                }
-                composable<RequestsRoute> {
-                    Button(onClick = { navigation.navigateFromRail(LibraryRoute("series", "Series")) }) { Text("Open Series") }
-                }
-            }
-        } }
-        compose.onNodeWithText("Open Movies").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("Library movies").assertIsDisplayed()
-        compose.onNodeWithText("Open requests").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("Open Series").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("Library series").assertIsDisplayed()
+            },
+        ).use { fixture ->
+            compose.setContent { LumaApp(fixture.graph) }
+            awaitText("Your Library Is Ready")
+            action("Open Menu").performClick()
+            awaitText("Movies")
+            action("Movies").performClick()
+            action("Collections").performClick()
+            compose.onNodeWithText("No Collections in Movies").assertIsDisplayed()
+
+            openSidebarFrom("Recommended")
+            action("Requests").performScrollTo().performClick()
+            awaitText("No Requests Here")
+            openSidebarFrom("All")
+            action("Series").performScrollTo().performClick()
+            compose.onNodeWithText("No Collections in Movies").assertDoesNotExist()
+            action("Collections").performClick()
+            compose.onNodeWithText("No Collections in Series").assertIsDisplayed()
+        }
     }
 
-    @Test fun homeFromAnotherSourceReturnsToHomeRatherThanItsSavedDetails() {
-        compose.setContent { MaterialTheme {
-            val navigation = rememberNavController()
-            NavHost(navigation, startDestination = HomeRoute) {
-                composable<HomeRoute> {
-                    Column {
-                        Text("Home content")
-                        Button(onClick = { navigation.navigate(DetailsRoute("movie")) }) { Text("Open details") }
-                    }
-                }
-                composable<DetailsRoute> {
-                    Button(onClick = { navigation.navigateFromRail(RequestsRoute) }) { Text("Open requests") }
-                }
-                composable<RequestsRoute> {
-                    Button(onClick = { navigation.navigateFromRail(HomeRoute) }) { Text("Go Home") }
-                }
+    @Test fun homeFromAnotherDestinationReturnsToTheShelvesAfterOpeningDetails() {
+        val home = HomeResponse(emptyList(), listOf(HomeRow("home", "recently_added", "Recently Added", listOf(fixtureMovie))), emptyList())
+        TvServer(respond = { request ->
+            if (request.url.encodedPath == "/api/v1/home") jsonResponse(WatchtowerJson.encodeToString(home)) else null
+        }).use { fixture ->
+            compose.setContent { LumaApp(fixture.graph) }
+            awaitText("Recently Added")
+            action(fixtureMovie.title).performClick()
+            val play = compose.onNodeWithContentDescription("Play")
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Play") and hasClickAction())
+                    .fetchSemanticsNodes().isNotEmpty()
             }
-        } }
-        compose.onNodeWithText("Open details").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("Open requests").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("Go Home").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("Home content").assertIsDisplayed()
+            play.performSemanticsAction(SemanticsActions.RequestFocus).performKeyInput { pressKey(Key.DirectionLeft) }
+            action("Search").performClick()
+            compose.onNodeWithText("Recently Added").assertDoesNotExist()
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            awaitText("Recently Added")
+            compose.onNodeWithText("Recently Added").assertIsDisplayed()
+            play.assertDoesNotExist()
+        }
     }
+
+    private fun openSidebarFrom(label: String) {
+        action(label).performSemanticsAction(SemanticsActions.RequestFocus)
+            .performKeyInput { pressKey(Key.DirectionLeft) }
+    }
+
+    private fun awaitText(label: String) {
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(label)).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun action(label: String) = compose.onNode(hasText(label) and hasClickAction())
 }

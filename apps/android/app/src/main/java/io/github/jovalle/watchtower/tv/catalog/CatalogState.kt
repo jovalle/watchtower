@@ -1243,6 +1243,30 @@ fun restoredFocusIndex(previousKey: String?, previousIndex: Int, currentKeys: Li
 }
 
 private fun Exception.displayMessage(): String = message?.takeIf { it.isNotBlank() } ?: "Something went wrong. Try again."
+
+internal enum class HomeView { ForYou, Movies, TvShows }
+
+internal fun HomeResponse.filteredForHome(view: HomeView, availableOnly: Boolean): HomeResponse {
+    if (view == HomeView.ForYou && !availableOnly) return this
+
+    fun matches(item: MediaSummary): Boolean {
+        val itemView = when (item.type) {
+            "movie" -> HomeView.Movies
+            "show", "season", "episode" -> HomeView.TvShows
+            else -> null
+        }
+        val isLocalVideo = itemView != null && item.external == null && !item.ratingKey.isNullOrBlank()
+        return (view == HomeView.ForYou || view == itemView) && (!availableOnly || isLocalVideo)
+    }
+
+    return copy(
+        hero = hero.filter(::matches),
+        rows = rows.mapNotNull { row ->
+            row.items.filter(::matches).takeIf { it.isNotEmpty() }?.let { row.copy(items = it) }
+        },
+    )
+}
+
 internal fun focusedHomeItem(home: HomeResponse, focusedKey: String?): MediaSummary? =
     home.rows.asSequence().flatMap { it.items.asSequence() }.firstOrNull { it.stableKey == focusedKey }
         ?: home.rows.firstOrNull { it.items.isNotEmpty() }?.items?.firstOrNull()
@@ -1256,4 +1280,29 @@ internal fun artworkColorPixels(colors: ArtworkColors?): IntArray? {
         if (value.length != 6 || value.any { it !in "0123456789abcdefABCDEF" }) return null
         0xFF000000.toInt() or (value.toIntOrNull(16) ?: return null)
     }.toIntArray()
+}
+
+internal val MediaSummary.stableKey: String
+    get() = ratingKey ?: external?.let { "${it.provider}:${it.type}:${it.id}" } ?: "$type:$title:${year ?: ""}"
+
+internal fun editSearchQuery(current: String, action: String): String = when (action) {
+    "space" -> "$current "
+    "clear" -> ""
+    "backspace" -> if (current.isEmpty()) "" else current.dropLast(
+        if (current.length >= 2 && Character.isLowSurrogate(current.last())) 2 else 1,
+    )
+    else -> current + action
+}
+
+internal fun filteredSearchResults(state: SearchState): List<MediaSummary> {
+    val result = state.result ?: return emptyList()
+    val pool = buildList {
+        if (state.showLibrary) addAll(result.library)
+        if (state.showExternal) addAll(result.external)
+    }
+    return when (state.mediaFilter) {
+        "movies" -> pool.filter { it.type == "movie" }
+        "tv" -> pool.filter { it.type == "show" || it.type == "tv" || it.type == "episode" }
+        else -> pool
+    }
 }

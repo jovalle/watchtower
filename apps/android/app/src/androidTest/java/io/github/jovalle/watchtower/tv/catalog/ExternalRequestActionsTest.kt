@@ -1,88 +1,76 @@
 package io.github.jovalle.watchtower.tv.catalog
 
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.tv.material3.MaterialTheme
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import io.github.jovalle.watchtower.tv.api.CreateRequestBody
+import io.github.jovalle.watchtower.tv.api.ExternalId
 import io.github.jovalle.watchtower.tv.api.RequestAvailability
-import io.github.jovalle.watchtower.tv.api.RequestEntry
-import org.junit.Assert.*
+import io.github.jovalle.watchtower.tv.api.SeasonAvailability
+import io.github.jovalle.watchtower.tv.api.WatchtowerJson
+import io.github.jovalle.watchtower.tv.luma.theme.LumaTheme
+import io.github.jovalle.watchtower.tv.navigation.PlayerRoute
+import java.util.concurrent.atomic.AtomicReference
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
 class ExternalRequestActionsTest {
     @get:Rule val compose = createComposeRule()
-    private fun available(status: String, allowed: Boolean, key: String? = null) =
-        RequestAvailability(status, "available", emptyList(), emptyList(), allowed, key)
 
-    @Test fun pendingMediaDoesNotClaimItIsWaitingForAnApprovalAlreadyGranted() {
-        compose.setContent { MaterialTheme {
-            ExternalRequestActions(RequestState(true, availability = available("pending", false).copy(
-                requests = listOf(RequestEntry(1, "approved", false, true)))), "movie", {}, {}, {}, {}, {})
-        } }
-        compose.onNodeWithText("Pending", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Awaiting Approval", useUnmergedTree = true).assertDoesNotExist()
+    @Test fun availableExternalMoviePlaysTheMatchedLibraryKey() {
+        val external = media("Outside Film").copy(external = ExternalId("tmdb", "72", "movie"))
+        CatalogServer { request ->
+            if (request.url.encodedPath == "/api/v1/requests/availability") {
+                response(RequestAvailability("available", "unknown", emptyList(), emptyList(), false, "101"))
+            } else null
+        }.use { fixture ->
+            val played = mutableListOf<PlayerRoute>()
+            compose.setContent {
+                LumaTheme { fixture.Details(null, external, requestsEnabled = true, onPlay = { played.add(it) }) }
+            }
+
+            compose.waitFor(hasContentDescription("Play"))
+            compose.onNodeWithContentDescription("Play").performClick()
+            compose.runOnIdle { assertEquals("101", played.single().ratingKey) }
+            compose.onNode(action("Request")).assertDoesNotExist()
+            val request = fixture.awaitRequest("requests/availability")
+            assertEquals("movie", request.url.queryParameter("type"))
+            assertEquals("72", request.url.queryParameter("tmdbId"))
+        }
     }
 
-    @Test fun availableMovieOffersItsLocalTitleInsteadOfARequest() {
-        var opened = ""
-        var requests = 0
-        compose.setContent { MaterialTheme {
-            ExternalRequestActions(RequestState(true, availability = available("available", false, "local-42")), "movie",
-                { requests++ }, {}, {}, { opened = it }, {})
-        } }
-        compose.onNodeWithText("Available", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Request").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Open in Library").assertIsFocused().performSemanticsAction(SemanticsActions.OnClick)
-        assertEquals("local-42", opened); assertEquals(0, requests)
-    }
+    @Test fun partialSeriesRequestSendsMissingSelectedSeasonsInOrder() {
+        val show = media("Outside Series", type = "show").copy(external = ExternalId("tmdb", "44", "tv"))
+        val availability = RequestAvailability(
+            "partial", "unknown", emptyList(),
+            listOf(SeasonAvailability(3, "unknown", "unknown"), SeasonAvailability(1, "available", "unknown"),
+                SeasonAvailability(2, "unknown", "unknown")),
+            true,
+        )
+        CatalogServer { request ->
+            when (request.url.encodedPath) {
+                "/api/v1/requests/availability" -> response(availability)
+                "/api/v1/requests" -> response(availability.copy(status = "pending"), 201)
+                else -> null
+            }
+        }.use { fixture ->
+            val toast = AtomicReference<String>()
+            compose.setContent {
+                LumaTheme { fixture.Details(null, show, requestsEnabled = true, onToast = toast::set) }
+            }
+            compose.onNode(action("Request")).performClick()
+            compose.waitFor(action("Season 3"))
+            compose.onNode(action("Season 1")).assertTextContains("Available")
+            compose.onNode(action("Submit Request")).performScrollTo().performClick()
+            compose.waitUntil(10_000) { toast.get() == "Request Submitted" }
 
-    @Test fun partialTvExplainsMissingSeasonsAndKeepsLocalPlaybackReachable() {
-        var requests = 0
-        compose.setContent { MaterialTheme {
-            ExternalRequestActions(RequestState(true, availability = available("partially_available", true, "show-42")), "tv",
-                { requests++ }, {}, {}, {}, {})
-        } }
-        compose.onNodeWithText("Partially Available", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Open in Library").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Request Missing Seasons").assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
-        assertEquals(1, requests)
-    }
-
-    @Test fun checkingAndFailedAvailabilityCannotSubmitARequest() {
-        compose.setContent { MaterialTheme {
-            ExternalRequestActions(RequestState(true, loading = true), "movie", {}, {}, {}, {}, {})
-        } }
-        compose.onNodeWithText("Checking availability…").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Request").assertIsNotEnabled()
-    }
-
-    @Test fun failedAvailabilityOffersFocusedRetry() {
-        var retries = 0
-        compose.setContent { MaterialTheme {
-            ExternalRequestActions(RequestState(true, error = "Availability is temporarily unavailable."), "movie",
-                {}, {}, { retries++ }, {}, {})
-        } }
-        compose.onNodeWithContentDescription("Request").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Retry").assertIsFocused().performSemanticsAction(SemanticsActions.OnClick)
-        assertEquals(1, retries)
-    }
-
-    @Test fun anAlreadyRequestedUnknownTitleExplainsItsStateAndKeepsBackReachable() {
-        compose.setContent { MaterialTheme {
-            ExternalRequestActions(RequestState(true, availability = available("unknown", false)), "movie", {}, {}, {}, {}, {})
-        } }
-        compose.onNodeWithText("Already Requested", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Request").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Back").assertIsFocused()
-    }
-
-    @Test fun mutationKeepsItsActionGeometryAndReportsTheActualOperation() {
-        compose.setContent { MaterialTheme {
-            ExternalRequestActions(RequestState(true, availability = available("unknown", true), mutationInFlight = true), "movie",
-                {}, {}, {}, {}, {})
-        } }
-        compose.onNodeWithContentDescription("Request").assertIsDisplayed().assertIsNotEnabled()
-        compose.onNodeWithText("Saving…").assertIsDisplayed()
+            val availabilityRequest = fixture.awaitRequest("requests/availability")
+            assertEquals("tv", availabilityRequest.url.queryParameter("type"))
+            val request = fixture.awaitRequest("requests")
+            assertEquals("POST", request.method)
+            assertEquals(CreateRequestBody("tv", 44, false, listOf(2, 3)),
+                WatchtowerJson.decodeFromString<CreateRequestBody>(request.body!!.utf8()))
+            compose.onNode(action("Requested")).assertIsDisplayed()
+        }
     }
 }

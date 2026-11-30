@@ -14,7 +14,7 @@ import org.junit.Test
 /** Strict decoding of the shared golden fixtures: any drift between fixture and DTO fails. */
 class ContractFixturesTest {
     private val strict = Json { ignoreUnknownKeys = false }
-    private val root = File(System.getProperty("watchtower.contracts") ?: "../../contracts", "native/v1")
+    private val root = File(System.getProperty("watchtower.contracts") ?: "../../../contracts", "native/v1")
 
     private inline fun <reified T> fixture(name: String): T = decode(serializer(), name)
 

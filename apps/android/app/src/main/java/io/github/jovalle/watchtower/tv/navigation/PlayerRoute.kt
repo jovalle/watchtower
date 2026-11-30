@@ -13,4 +13,10 @@ data class PlayerRoute(
     val startPositionMs: Long? = null,
     val sleepDeadlineElapsedMs: Long? = null,
     val sleepTimerMinutes: Int? = null,
+    val audioStreamId: String? = null,
+    val subtitleStreamId: String? = null,
+    val subtitlesOff: Boolean = false,
+    val quality: String? = null,
+    val roomId: String? = null,
+    val offline: Boolean = false,
 )

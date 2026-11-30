@@ -146,8 +146,10 @@
       "final": true
     }
   ],
+  "chapters": [],
   "nextItem": null,
   "previousItem": null,
+  "queue": [],
   "autoplay": {
     "autoSkipIntro": false,
     "autoPlayNextEpisode": true

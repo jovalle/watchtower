@@ -78,6 +78,43 @@ class CatalogStateTest {
         assertNull(focusedHomeItem(home.copy(hero = emptyList(), rows = emptyList()), null))
     }
 
+    @Test fun homeViewsFilterTheHeroAndShelvesWithoutChangingTheirOrder() {
+        val movie = summary("movie").copy(type = "movie")
+        val episode = summary("episode").copy(type = "episode")
+        val show = summary("show").copy(type = "show")
+        val home = HomeResponse(listOf(show, movie), listOf(
+            HomeRow("continue", "continue_watching", "Continue Watching", listOf(episode)),
+            HomeRow("recent", "recently_added", "Recently Added", listOf(movie, show)),
+        ), listOf("Trending could not be loaded."))
+
+        val tv = home.filteredForHome(HomeView.TvShows, availableOnly = false)
+        assertEquals(listOf(show), tv.hero)
+        assertEquals(listOf("continue", "recent"), tv.rows.map { it.id })
+        assertEquals(listOf(listOf(episode), listOf(show)), tv.rows.map { it.items })
+        assertEquals(home.errors, tv.errors)
+
+        val movies = home.filteredForHome(HomeView.Movies, availableOnly = false)
+        assertEquals(listOf(movie), movies.hero)
+        assertEquals(listOf(listOf(movie)), movies.rows.map { it.items })
+        assertEquals(home, home.filteredForHome(HomeView.ForYou, availableOnly = false))
+    }
+
+    @Test fun homeAvailabilityUsesLocalKeysAndExcludesExternalOrUnplayableEntries() {
+        val local = summary("local").copy(type = "movie")
+        val external = local.copy(ratingKey = null, external = ExternalId("tmdb", "99", "movie"))
+        val externalWithKey = external.copy(ratingKey = "ambiguous")
+        val missing = local.copy(ratingKey = " ")
+        val nonVideo = local.copy(type = "person")
+        val home = HomeResponse(listOf(external, local), listOf(
+            HomeRow("trending", "trending", "Trending Now", listOf(external, externalWithKey, missing, nonVideo, local)),
+        ), emptyList())
+
+        val filtered = home.filteredForHome(HomeView.ForYou, availableOnly = true)
+        assertEquals(listOf(local), filtered.hero)
+        assertEquals(listOf(local), filtered.rows.single().items)
+        assertEquals(emptyList<HomeRow>(), home.filteredForHome(HomeView.TvShows, availableOnly = true).rows)
+    }
+
     @Test fun returningToLoadedEpisodeSupersedesAnUnfinishedPreview() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val first = detail("episode").copy(ratingKey = "a")

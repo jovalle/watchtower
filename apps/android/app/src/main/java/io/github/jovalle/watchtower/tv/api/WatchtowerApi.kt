@@ -51,6 +51,12 @@ class WatchtowerApi(private val http: HttpClients, val json: Json = WatchtowerJs
 
     suspend fun profiles(s: SessionSnapshot): Items<HomeProfile> = decode(authed(s, get(s.baseUrl, "profiles")))
 
+    suspend fun avatarSettings(s: SessionSnapshot): AvatarSettings =
+        decode(authed(s, get(s.baseUrl, "profile")))
+
+    suspend fun selectAvatar(s: SessionSnapshot, avatarId: String?): AvatarSettings =
+        decode(authed(s, Request.Builder().url(url(s.baseUrl, "profile")).patch(encode(AvatarSelection(avatarId))).build()))
+
     suspend fun switchProfile(s: SessionSnapshot, body: SwitchProfileRequest): MeResponse =
         decode(authed(s, post(s.baseUrl, "profiles/switch", encode(body))))
 
@@ -115,11 +121,28 @@ class WatchtowerApi(private val http: HttpClients, val json: Json = WatchtowerJs
     suspend fun mediaRatings(s: SessionSnapshot, ratingKey: String): MediaRatingsResponse =
         decode(authed(s, Request.Builder().url(url(s.baseUrl, "media", ratingKey, "ratings")).get().build()))
 
+    suspend fun mediaExtras(s: SessionSnapshot, ratingKey: String, region: String): MediaExtras {
+        val endpoint = url(s.baseUrl, "media", ratingKey, "extras").newBuilder().addQueryParameter("region", region).build()
+        return decode(authed(s, Request.Builder().url(endpoint).get().build()))
+    }
+
     suspend fun person(s: SessionSnapshot, ratingKey: String, personId: String): PersonProfile =
         decode(authed(s, Request.Builder().url(url(s.baseUrl, "media", ratingKey, "cast", personId)).get().build()))
 
     suspend fun children(s: SessionSnapshot, ratingKey: String, limit: Int = 100, cursor: String? = null): Page<MediaSummary> =
         decode(authed(s, Request.Builder().url(paged(url(s.baseUrl, "media", ratingKey, "children"), limit, cursor)).get().build()))
+
+    suspend fun allChildren(s: SessionSnapshot, ratingKey: String): List<MediaSummary> {
+        val items = mutableListOf<MediaSummary>()
+        val seenCursors = mutableSetOf<String>()
+        var cursor: String? = null
+        do {
+            val page = children(s, ratingKey, cursor = cursor)
+            items.addAll(page.items)
+            cursor = page.nextCursor?.takeIf(seenCursors::add)
+        } while (cursor != null)
+        return items.filter { it.ratingKey != null }.distinctBy { it.ratingKey }
+    }
 
     suspend fun adjacent(s: SessionSnapshot, ratingKey: String): AdjacentResponse =
         decode(authed(s, Request.Builder().url(url(s.baseUrl, "media", ratingKey, "adjacent")).get().build()))
@@ -156,6 +179,34 @@ class WatchtowerApi(private val http: HttpClients, val json: Json = WatchtowerJs
     }
 
     suspend fun playlists(s: SessionSnapshot): Items<PlaylistSummary> = decode(authed(s, get(s.baseUrl, "playlists")))
+
+    suspend fun createPlaylist(s: SessionSnapshot, body: CreatePlaylistBody): PlaylistSummary =
+        decode(authed(s, post(s.baseUrl, "playlists", encode(body))))
+
+    suspend fun deletePlaylist(s: SessionSnapshot, playlistId: String) {
+        authed(s, Request.Builder().url(url(s.baseUrl, "playlists", playlistId)).delete().build())
+    }
+
+    suspend fun lists(s: SessionSnapshot): Items<WatchtowerListSummary> = decode(authed(s, get(s.baseUrl, "lists")))
+
+    suspend fun createList(s: SessionSnapshot, body: CreateListBody): WatchtowerListDetail =
+        decode(authed(s, post(s.baseUrl, "lists", encode(body))))
+
+    suspend fun listDetail(s: SessionSnapshot, listId: String): WatchtowerListDetail =
+        decode(authed(s, Request.Builder().url(url(s.baseUrl, "lists", listId)).get().build()))
+
+    suspend fun updateList(s: SessionSnapshot, listId: String, body: UpdateListBody): WatchtowerListDetail =
+        decode(authed(s, Request.Builder().url(url(s.baseUrl, "lists", listId)).patch(encode(body)).build()))
+
+    suspend fun deleteList(s: SessionSnapshot, listId: String) {
+        authed(s, Request.Builder().url(url(s.baseUrl, "lists", listId)).delete().build())
+    }
+
+    suspend fun addListItem(s: SessionSnapshot, listId: String, body: AddListItemBody): WatchtowerListDetail =
+        decode(authed(s, Request.Builder().url(url(s.baseUrl, "lists", listId, "items")).post(encode(body)).build()))
+
+    suspend fun removeListItem(s: SessionSnapshot, listId: String, itemId: String): WatchtowerListDetail =
+        decode(authed(s, Request.Builder().url(url(s.baseUrl, "lists", listId, "items", itemId)).delete().build()))
 
     suspend fun playlistItems(s: SessionSnapshot, playlistId: String, limit: Int = 50, cursor: String? = null): Page<PlaylistItem> =
         decode(authed(s, Request.Builder().url(paged(url(s.baseUrl, "playlists", playlistId, "items"), limit, cursor)).get().build()))
@@ -198,9 +249,35 @@ class WatchtowerApi(private val http: HttpClients, val json: Json = WatchtowerJs
     suspend fun createRequest(s: SessionSnapshot, body: CreateRequestBody): RequestAvailability =
         decode(authed(s, post(s.baseUrl, "requests", encode(body))))
 
+    suspend fun cancelRequest(s: SessionSnapshot, id: Int) {
+        authed(s, Request.Builder().url(url(s.baseUrl, "requests", id.toString())).delete().build())
+    }
+
     suspend fun createIssue(s: SessionSnapshot, body: CreateIssueBody) {
         authed(s, post(s.baseUrl, "issues", encode(body)))
     }
+
+    suspend fun updateIssue(s: SessionSnapshot, id: Int, body: UpdateIssueBody): IssueDetail =
+        decode(authed(s, post(s.baseUrl, "issues/$id", encode(body))))
+
+    suspend fun discover(s: SessionSnapshot, expanded: Boolean = false): DiscoverResponse {
+        val target = url(s.baseUrl, "discover").newBuilder().apply {
+            if (expanded) addQueryParameter("feeds", "expanded")
+        }.build()
+        return decode(authed(s, Request.Builder().url(target).get().build()))
+    }
+
+    suspend fun notifications(s: SessionSnapshot): NotificationsResponse =
+        decode(authed(s, get(s.baseUrl, "notifications")))
+
+    suspend fun activeStreams(s: SessionSnapshot, all: Boolean): ActiveStreamsResponse {
+        val target = url(s.baseUrl, "streams").newBuilder()
+            .addQueryParameter("scope", if (all) "all" else "mine").build()
+        return decode(authed(s, Request.Builder().url(target).get().build()))
+    }
+
+    suspend fun markNotificationsRead(s: SessionSnapshot, markRead: String): NotificationsResponse =
+        decode(authed(s, post(s.baseUrl, "notifications", encode(MarkNotificationsReadBody(markRead)))))
 
     // Playback.
     suspend fun createPlayback(s: SessionSnapshot, body: PlaybackRequest): PlaybackDescriptor =

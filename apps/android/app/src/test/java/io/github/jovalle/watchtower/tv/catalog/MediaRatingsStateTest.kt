@@ -31,7 +31,7 @@ class MediaRatingsStateTest {
 
     @Test fun delayedOptionalRatingsLeaveLoadedDetailsAndPlaybackReady() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val root = File(System.getProperty("watchtower.contracts") ?: "../../contracts", "native/v1")
+        val root = File(System.getProperty("watchtower.contracts") ?: "../../../contracts", "native/v1")
         val detail = WatchtowerJson.decodeFromString<MediaDetail>(File(root, "media-detail-movie.json").readText())
         val ratingKey = requireNotNull(detail.ratingKey)
         val delayed = CompletableDeferred<MediaRatingsResponse>()

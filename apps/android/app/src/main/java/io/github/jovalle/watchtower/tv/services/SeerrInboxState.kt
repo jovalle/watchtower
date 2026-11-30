@@ -82,11 +82,18 @@ class SeerrInboxViewModel<T>(
     }
 }
 
-data class SeerrIssueDetailState(val issue: IssueDetail? = null, val loading: Boolean = true, val error: String? = null)
+data class SeerrIssueDetailState(
+    val issue: IssueDetail? = null,
+    val loading: Boolean = true,
+    val error: String? = null,
+    val mutating: Boolean = false,
+    val mutationError: String? = null,
+)
 
 class SeerrIssueDetailViewModel(
     private val current: () -> SessionSnapshot?,
     identityChanges: Flow<IdentityChange>,
+    private val mutateIssue: (suspend (SessionSnapshot, String, String?) -> IssueDetail)? = null,
     private val loadIssue: suspend (SessionSnapshot) -> IssueDetail,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SeerrIssueDetailState())
@@ -116,6 +123,28 @@ class SeerrIssueDetailViewModel(
                 throw cancelled
             } catch (error: Exception) {
                 if (ticket == generation && current() == owner) _state.value = SeerrIssueDetailState(loading = false, error = error.serviceMessage())
+            }
+        }
+    }
+
+    fun update(action: String, message: String? = null, onDone: () -> Unit = {}) {
+        val perform = mutateIssue ?: return
+        val owner = current() ?: return
+        if (_state.value.mutating) return
+        _state.value = _state.value.copy(mutating = true, mutationError = null)
+        viewModelScope.launch {
+            try {
+                val updated = perform(owner, action, message)
+                if (current() == owner) {
+                    _state.value = _state.value.copy(issue = updated, mutating = false, mutationError = null)
+                    onDone()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (current() == owner) {
+                    _state.value = _state.value.copy(mutating = false, mutationError = error.serviceMessage())
+                }
             }
         }
     }

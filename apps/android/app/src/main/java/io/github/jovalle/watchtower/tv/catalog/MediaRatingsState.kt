@@ -2,6 +2,7 @@ package io.github.jovalle.watchtower.tv.catalog
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.jovalle.watchtower.tv.api.MemberRating
 import io.github.jovalle.watchtower.tv.api.ProviderRating
 import io.github.jovalle.watchtower.tv.api.SessionSnapshot
 import io.github.jovalle.watchtower.tv.auth.IdentityChange
@@ -14,6 +15,7 @@ import kotlinx.coroutines.launch
 
 data class MediaRatingsState(
     val ratings: List<ProviderRating>? = null,
+    val memberRatings: List<MemberRating> = emptyList(),
     val warnings: List<String> = emptyList(),
     val loading: Boolean = true,
     val error: String? = null,
@@ -53,7 +55,12 @@ class MediaRatingsViewModel(
             try {
                 val response = data.mediaRatings(snapshot, ratingKey)
                 if (ticket == generation && current() == snapshot) {
-                    _state.value = MediaRatingsState(response.ratings, response.warnings, loading = false)
+                    _state.value = MediaRatingsState(
+                        ratings = response.ratings,
+                        memberRatings = response.memberRatings,
+                        warnings = response.warnings,
+                        loading = false,
+                    )
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

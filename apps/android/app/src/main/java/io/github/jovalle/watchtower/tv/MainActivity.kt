@@ -2,11 +2,11 @@ package io.github.jovalle.watchtower.tv
 
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import io.github.jovalle.watchtower.tv.ui.AppRoot
+import androidx.fragment.app.FragmentActivity
+import io.github.jovalle.watchtower.tv.luma.LumaApp
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val graph get() = (application as WatchtowerApp).graph
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -15,7 +15,7 @@ class MainActivity : ComponentActivity() {
         if (shouldAcceptLaunchDeepLink(launchUri, savedInstanceState?.getString(STATE_CONSUMED_LAUNCH_URI))) {
             graph.acceptDeepLink(intent)
         }
-        setContent { AppRoot(graph) }
+        setContent { LumaApp(graph) }
     }
 
     override fun onNewIntent(intent: Intent) {

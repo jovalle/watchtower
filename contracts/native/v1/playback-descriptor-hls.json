@@ -134,6 +134,7 @@
       "final": false
     }
   ],
+  "chapters": [],
   "nextItem": {
     "ratingKey": "7004",
     "type": "episode",
@@ -161,6 +162,7 @@
     "ratings": []
   },
   "previousItem": null,
+  "queue": [],
   "autoplay": {
     "autoSkipIntro": false,
     "autoPlayNextEpisode": true

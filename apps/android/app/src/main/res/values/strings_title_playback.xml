@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_playback_show">Show Settings</string>
+    <string name="title_playback_season">Season Settings</string>
+    <string name="title_playback_episode">Episode Settings</string>
+    <string name="title_playback_movie">Movie Settings</string>
+    <string name="title_playback_inherit">Use Inherited Settings</string>
+    <string name="title_playback_value">%1$s (%2$s)</string>
+    <string name="title_playback_reset">Reset Playback Choices</string>
+</resources>

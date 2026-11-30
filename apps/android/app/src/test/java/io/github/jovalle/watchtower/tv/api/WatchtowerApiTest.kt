@@ -2,6 +2,7 @@ package io.github.jovalle.watchtower.tv.api
 
 import java.io.IOException
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.After
@@ -71,8 +72,34 @@ class WatchtowerApiTest {
         assertEquals("7", request.headers[IDENTITY_VERSION_HEADER])
     }
 
+    @Test fun movieAndTvRequestBodiesOnlyIncludeSeasonsWhenSelected() = runTest {
+        val cases = listOf(
+            CreateRequestBody("movie", 101) to """{"type":"movie","tmdbId":101,"is4k":false}""",
+            CreateRequestBody("movie", 101, is4k = true) to """{"type":"movie","tmdbId":101,"is4k":true}""",
+            CreateRequestBody("tv", 101) to """{"type":"tv","tmdbId":101,"is4k":false}""",
+            CreateRequestBody("tv", 101, is4k = true) to """{"type":"tv","tmdbId":101,"is4k":true}""",
+            CreateRequestBody("tv", 101, seasons = listOf(0, 2)) to
+                """{"type":"tv","tmdbId":101,"is4k":false,"seasons":[0,2]}""",
+            CreateRequestBody("tv", 101, is4k = true, seasons = listOf(3)) to
+                """{"type":"tv","tmdbId":101,"is4k":true,"seasons":[3]}""",
+        )
+        for ((body, expected) in cases) {
+            server.enqueue(json(201, """{"status":"processing","status4k":"pending","requests":[],"seasons":[],"canRequest":false}"""))
+            val availability = api.createRequest(snapshot, body)
+            val request = server.takeRequest()
+            assertEquals("POST", request.method)
+            assertEquals("/api/v1/requests", request.url.encodedPath)
+            assertEquals("Bearer wtd_test_token", request.headers["Authorization"])
+            assertEquals("7", request.headers[IDENTITY_VERSION_HEADER])
+            assertEquals(Json.parseToJsonElement(expected), Json.parseToJsonElement(request.body!!.utf8()))
+            assertEquals("processing", availability.status)
+            assertEquals("pending", availability.status4k)
+            assertEquals(false, availability.canRequest)
+        }
+    }
+
     @Test fun meAndRevocationOmitIdentityVersion() = runTest {
-        server.enqueue(json(200, java.io.File(System.getProperty("watchtower.contracts") ?: "../../contracts", "native/v1/me.json").readText()))
+        server.enqueue(json(200, java.io.File(System.getProperty("watchtower.contracts") ?: "../../../contracts", "native/v1/me.json").readText()))
         server.enqueue(MockResponse.Builder().code(204).build())
         api.me(snapshot)
         api.signOut(snapshot)

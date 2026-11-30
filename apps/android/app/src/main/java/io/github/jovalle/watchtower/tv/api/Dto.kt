@@ -1,8 +1,10 @@
 package io.github.jovalle.watchtower.tv.api
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
-// Wire DTOs for Watchtower native API v1. Source of truth: app/lib/native/contract.ts and
+// Wire DTOs for Watchtower native API v1. Source of truth: apps/web/app/lib/native/contract.ts and
 // contracts/native/v1 fixtures. Positions/durations are milliseconds; IDs are server-scoped strings.
 
 @Serializable
@@ -41,7 +43,7 @@ data class PairingInfo(val verificationPath: String, val platforms: List<String>
 @Serializable
 data class CreateDeviceAuthorizationRequest(
     val deviceName: String,
-    val platform: String = "android-tv",
+    val platform: String,
     val model: String?,
     val appVersion: String?,
 )
@@ -86,6 +88,9 @@ data class ProfileSummary(
     val restricted: Boolean,
     val owner: Boolean,
     val protected: Boolean,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val thumbUrl: String? = null,
 )
 
 @Serializable
@@ -100,7 +105,28 @@ data class MeResponse(
 )
 
 @Serializable
-data class ServerInfo(val machineId: String, val name: String)
+data class ServerInfo(
+    val machineId: String,
+    val name: String,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val version: String? = null,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val platform: String? = null,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val url: String? = null,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val connectionType: String? = null,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val latencyMs: Long? = null,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val watchtowerVersion: String? = null,
+)
 
 @Serializable
 data class AccountInfo(val userId: String, val title: String)
@@ -130,7 +156,23 @@ data class HomeProfile(
     val protected: Boolean,
     val admin: Boolean,
     val current: Boolean,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val thumbUrl: String? = null,
 )
+
+@Serializable
+data class AvatarPreset(val id: String, val label: String, val src: String)
+
+@Serializable
+data class AvatarSettings(
+    val avatarId: String?,
+    val plexThumbUrl: String?,
+    val presets: List<AvatarPreset>,
+)
+
+@Serializable
+data class AvatarSelection(val avatarId: String?)
 
 @Serializable
 data class SwitchProfileRequest(val profileId: String, val pin: String?, val expectedIdentityVersion: Long)
@@ -183,6 +225,16 @@ data class LibraryFiltersResponse(val genres: List<String>, val years: List<Int>
 
 @Serializable
 data class Marker(val type: String, val startMs: Long, val endMs: Long, val final: Boolean)
+
+@Serializable
+data class MediaChapter(
+    val id: String,
+    val index: Int,
+    val title: String,
+    val startMs: Long,
+    val endMs: Long,
+    val thumbUrl: String? = null,
+)
 
 @Serializable
 data class AudioTrack(
@@ -254,7 +306,25 @@ data class Person(val name: String, val role: String?, val thumbUrl: String?, va
 data class ProviderRating(val source: String, val kind: String, val value: Double, val maxValue: Int)
 
 @Serializable
-data class MediaRatingsResponse(val ratings: List<ProviderRating> = emptyList(), val warnings: List<String> = emptyList())
+data class ViewingProvider(val id: Int, val name: String, val offer: String)
+
+@Serializable
+data class MediaExtras(val trailerId: String?, val providers: List<ViewingProvider>, val providersUnavailable: Boolean, val region: String)
+
+@Serializable
+data class MemberRating(
+    val userId: String,
+    val userTitle: String,
+    val rating: Double,
+    val updatedAtMs: Long,
+)
+
+@Serializable
+data class MediaRatingsResponse(
+    val ratings: List<ProviderRating> = emptyList(),
+    val warnings: List<String> = emptyList(),
+    val memberRatings: List<MemberRating> = emptyList(),
+)
 
 @Serializable
 data class PersonProfile(
@@ -318,6 +388,7 @@ data class MediaDetail(
     val guids: Guids,
     val versions: List<MediaVersion>,
     val markers: List<Marker>,
+    val chapters: List<MediaChapter> = emptyList(),
     val onWatchlist: Boolean?,
     val playable: Boolean,
     val clearLogoUrl: String? = null,
@@ -404,6 +475,76 @@ data class PlaylistItem(
 data class CollectionSummary(val collectionId: String, val title: String, val itemCount: Int, val thumbUrl: String?)
 
 @Serializable
+data class WatchtowerListItem(
+    val itemId: String,
+    val ratingKey: String? = null,
+    val external: ExternalId? = null,
+    val type: String,
+    val title: String,
+    val year: Int? = null,
+    val posterUrl: String? = null,
+    val addedByUserId: String = "",
+    val addedByTitle: String = "",
+    val addedAtMs: Long = 0L,
+)
+
+@Serializable
+data class WatchtowerListSummary(
+    val listId: String,
+    val title: String,
+    val description: String? = null,
+    val visibility: String = "private",
+    val ownerUserId: String = "",
+    val ownerTitle: String = "",
+    val itemCount: Int = 0,
+    val thumbUrls: List<String> = emptyList(),
+    val canEdit: Boolean = false,
+    val canContribute: Boolean = false,
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L,
+)
+
+@Serializable
+data class WatchtowerListDetail(
+    val listId: String,
+    val title: String,
+    val description: String? = null,
+    val visibility: String = "private",
+    val ownerUserId: String = "",
+    val ownerTitle: String = "",
+    val itemCount: Int = 0,
+    val thumbUrls: List<String> = emptyList(),
+    val canEdit: Boolean = false,
+    val canContribute: Boolean = false,
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L,
+    val items: List<WatchtowerListItem> = emptyList(),
+)
+
+@Serializable
+data class CreateListBody(val title: String, val description: String? = null, val visibility: String = "private")
+
+@Serializable
+data class UpdateListBody(
+    val title: String? = null,
+    val description: String? = null,
+    val visibility: String? = null,
+    val orderedItemIds: List<String>? = null,
+)
+
+@Serializable
+data class AddListItemBody(
+    val ratingKey: String? = null,
+    val external: ExternalId? = null,
+    val title: String? = null,
+    val year: Int? = null,
+    val posterUrl: String? = null,
+)
+
+@Serializable
+data class CreatePlaylistBody(val title: String, val ratingKey: String? = null)
+
+@Serializable
 data class RatingKeyBody(val ratingKey: String)
 
 @Serializable
@@ -437,10 +578,97 @@ data class RequestAvailability(
 )
 
 @Serializable
-data class CreateRequestBody(val type: String, val tmdbId: Int)
+data class CreateRequestBody(
+    val type: String,
+    val tmdbId: Int,
+    val is4k: Boolean = false,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val seasons: List<Int>? = null,
+)
 
 @Serializable
 data class CreateIssueBody(val type: String, val tmdbId: Int, val issueType: Int, val message: String)
+
+@Serializable
+data class UpdateIssueBody(val action: String, val message: String? = null)
+
+@Serializable
+data class DiscoverItem(
+    val tmdbId: Int,
+    val type: String,
+    val title: String,
+    val year: Int? = null,
+    val posterUrl: String? = null,
+    val backdropUrl: String? = null,
+    val summary: String? = null,
+    val status: String = "unknown",
+    val ratingKey: String? = null,
+)
+
+@Serializable
+data class DiscoverRow(val id: String, val title: String, val items: List<DiscoverItem>)
+
+@Serializable
+data class DiscoverResponse(val rows: List<DiscoverRow> = emptyList(), val errors: List<String> = emptyList())
+
+@Serializable
+data class NotificationItem(
+    val id: String,
+    val title: String,
+    val state: String,
+    val type: String? = null,
+    val tmdbId: Int? = null,
+    val ratingKey: String? = null,
+    val posterUrl: String? = null,
+    val createdAtMs: Long,
+    val read: Boolean,
+)
+
+@Serializable
+data class NotificationsResponse(
+    val items: List<NotificationItem> = emptyList(),
+    val unreadCount: Int = 0,
+    val error: String? = null,
+)
+
+@Serializable
+data class MarkNotificationsReadBody(val markRead: String)
+
+@Serializable
+data class ActiveStreamsResponse(val items: List<ActiveStream>, val canViewAll: Boolean = false)
+
+@Serializable
+data class ActiveStream(
+    val id: String,
+    val title: String,
+    val viewer: String? = null,
+    val player: String? = null,
+    val product: String? = null,
+    val state: String? = null,
+    val positionMs: Long? = null,
+    val durationMs: Long? = null,
+    val bandwidthKbps: Int? = null,
+    val location: String? = null,
+    val relayed: Boolean? = null,
+    val secure: Boolean? = null,
+    val decision: String? = null,
+    val videoDecision: String? = null,
+    val audioDecision: String? = null,
+    val subtitleDecision: String? = null,
+    val sourceVideoCodec: String? = null,
+    val sourceAudioCodec: String? = null,
+    val sourceHeight: Int? = null,
+    val videoCodec: String? = null,
+    val audioCodec: String? = null,
+    val audioChannels: Int? = null,
+    val height: Int? = null,
+    val container: String? = null,
+    val protocol: String? = null,
+    val hardwareTranscode: Boolean? = null,
+    val transcodeSpeed: Double? = null,
+    val transcodeThrottled: Boolean? = null,
+)
 
 @Serializable
 data class DeviceCapabilities(
@@ -479,6 +707,7 @@ data class AudioCapability(val codec: String, val maxChannels: Int, val passthro
 @Serializable
 data class AudioOutputCapability(val type: String, val maxChannels: Int)
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class PlaybackRequest(
     val ratingKey: String,
@@ -493,6 +722,8 @@ data class PlaybackRequest(
     val replacesPlaybackId: String?,
     /** start | quality_change | track_change | seek_reload | decoder_fallback | part_change | retry */
     val reason: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val target: String? = null,
 )
 
 @Serializable
@@ -573,8 +804,10 @@ data class PlaybackDescriptor(
     val quality: QualityInfo,
     val tracks: PlaybackTracks,
     val markers: List<Marker>,
+    val chapters: List<MediaChapter> = emptyList(),
     val nextItem: MediaSummary?,
     val previousItem: MediaSummary?,
+    val queue: List<MediaSummary> = emptyList(),
     val autoplay: Autoplay,
     val heartbeatIntervalMs: Long,
     val timelineIntervalMs: Long,

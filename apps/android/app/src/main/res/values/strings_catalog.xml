@@ -1,12 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="server_title">Connect to Watchtower</string>
-    <string name="server_prompt">Enter your Watchtower server address</string>
+    <string name="server_title">Find Watchtower</string>
+    <string name="server_prompt">Enter your Watchtower server address.</string>
+    <string name="server_searching">Searching for Watchtower Servers…</string>
+    <string name="server_refreshing">Searching…</string>
+    <string name="server_none">No Watchtower servers found.</string>
+    <string name="server_search_again">Search Again</string>
+    <string name="server_manual">Enter Server Address</string>
     <string name="connecting">Connecting…</string>
     <string name="continue_action">Continue</string>
     <string name="pair_title">Link This TV</string>
-    <string name="requesting_code">Requesting a pairing code…</string>
-    <string name="pair_instructions">Open this address on a signed-in phone, then enter the code.</string>
+    <string name="requesting_code">Requesting a Pairing Code…</string>
+    <string name="pair_instructions">Scan the QR code with your phone or enter the code at the address below. Sign in with Plex to approve this TV.</string>
     <string name="pair_approved">Linked. Loading your profile…</string>
     <string name="pair_denied">The link request was denied.</string>
     <string name="pair_expired">The pairing code expired.</string>
@@ -17,6 +22,10 @@
     <string name="choose_profile">Who’s watching?</string>
     <string name="pin_required">PIN required</string>
     <string name="enter_pin_for">Enter the PIN for %1$s</string>
+    <plurals name="pin_digits_entered">
+        <item quantity="one">%d digit entered</item>
+        <item quantity="other">%d digits entered</item>
+    </plurals>
     <string name="loading">Loading…</string>
     <string name="catalog_close">Close</string>
     <string name="cancel">Cancel</string>
@@ -61,7 +70,6 @@
     <string name="remove_playlist_message">Remove %1$s from this playlist?</string>
     <string name="remove_action">Remove</string>
     <string name="add_to_playlist">Add to Playlist</string>
-    <string name="choose_playlist">Choose a Playlist</string>
     <string name="no_playlists">No Writable Playlists</string>
     <string name="versions">Versions</string>
     <string name="editions">Editions</string>
@@ -77,7 +85,6 @@
     <string name="issue_audio">Audio</string>
     <string name="issue_subtitles">Subtitles</string>
     <string name="issue_other">Other</string>
-    <string name="selected_option">%1$s, selected</string>
     <string name="issue_message_description">Optional issue message</string>
     <string name="submit_issue">Submit</string>
     <string name="request_media">Request</string>
@@ -98,10 +105,10 @@
     <string name="minutes_left">%1$d minutes left</string>
     <string name="duration_minutes">%1$d min</string>
     <string name="audience_rating">Audience %1$.1f</string>
-    <string name="metadata_separator"> • </string>
-    <string name="metadata_separator_spaced">  •  </string>
+    <string name="metadata_separator">   </string>
+    <string name="metadata_separator_spaced">   </string>
     <string name="accessibility_separator">, </string>
-    <string name="selected_marker"> •</string>
+    <string name="selected_marker"> ✓</string>
     <string name="server_preferences">Server Preferences</string>
     <string name="local_playback">Playback Defaults</string>
     <string name="linked_devices">Linked Devices</string>
