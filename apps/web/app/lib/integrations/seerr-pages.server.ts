@@ -1,4 +1,5 @@
 import type { SeerrClient, SeerrMedia } from "./seerr.server";
+import { seerrPosterUrl } from "./artwork";
 
 export function listParams(request: Request, filters: string[]) {
   const params = new URL(request.url).searchParams;
@@ -31,9 +32,7 @@ export async function mediaTitles<T extends { media: SeerrMedia }>(
       return {
         ...item,
         title: title?.title || title?.name || `Title #${item.media.tmdbId}`,
-        posterUrl: title?.posterPath
-          ? `https://image.tmdb.org/t/p/w185${title.posterPath}`
-          : null,
+        posterUrl: seerrPosterUrl(title?.posterPath),
       };
     })
   );

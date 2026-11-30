@@ -1,4 +1,4 @@
-import { Form, Link, useNavigation, useSearchParams } from "@remix-run/react";
+import { Link, useNavigation, useSearchParams } from "@remix-run/react";
 import type { ReactNode } from "react";
 import { Container, PageHeader } from "~/components/layout";
 import { buttonStyles } from "~/components/ui/Button";
@@ -30,17 +30,19 @@ export function SeerrError({ error }: { error: string }) {
 export function SeerrPage({
   title,
   description,
+  actions,
   children,
 }: {
   title: string;
-  description: string;
+  description?: string;
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   const navigation = useNavigation();
   return (
     <Container size="wide" className="pb-16 pt-8">
-      <div aria-busy={navigation.state !== "idle"}>
-        <PageHeader title={title} description={description} />
+      <div aria-busy={navigation.state !== "idle"} className="max-w-5xl">
+        <PageHeader title={title} description={description} actions={actions} />
         {children}
       </div>
     </Container>
@@ -50,30 +52,39 @@ export function SeerrPage({
 export function ListFilter({
   value,
   options,
+  label = "Filter by Status",
+  counts,
 }: {
   value: string;
-  options: string[];
+  options: readonly string[];
+  label?: string;
+  counts?: Record<string, number>;
 }) {
+  const [params] = useSearchParams();
   return (
-    <Form method="get" className="mb-6 flex flex-wrap items-center gap-3">
-      <label htmlFor="status-filter" className="text-sm">
-        Status
-      </label>
-      <select
-        id="status-filter"
-        name="filter"
-        defaultValue={value}
-        key={value}
-        className={inputClass}
-      >
-        {options.map((option) => (
-          <option key={option} value={option}>
+    <nav aria-label={label} className="mb-6 flex flex-wrap gap-x-5 border-b border-border-subtle">
+      {options.map((option) => {
+        const query = new URLSearchParams(params);
+        query.delete("page");
+        if (option === "all") query.delete("filter");
+        else query.set("filter", option);
+        const active = value === option;
+        return (
+          <Link
+            key={option}
+            to={{ search: query.toString() }}
+            preventScrollReset
+            aria-current={active ? "page" : undefined}
+            className={`inline-flex min-h-11 items-center gap-2 border-b-2 px-1 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-primary ${active ? "border-accent-primary text-accent-primary" : "border-transparent text-foreground-secondary hover:text-foreground-primary"}`}
+          >
             {option[0].toUpperCase() + option.slice(1)}
-          </option>
-        ))}
-      </select>
-      <button className={controlClass}>Apply</button>
-    </Form>
+            {counts?.[option] !== undefined && (
+              <span className="rounded-full bg-background-elevated px-2 text-xs leading-5 tabular-nums">{counts[option]}</span>
+            )}
+          </Link>
+        );
+      })}
+    </nav>
   );
 }
 

@@ -362,6 +362,10 @@ describe("native playback negotiation", () => {
         showCollections: true,
         discoveryDisabled: false,
       },
+      profile: {
+        nickname: null,
+        avatarId: null,
+      },
     });
     const upstream = vi.fn(async (input: string | URL) => {
       const url = new URL(String(input));

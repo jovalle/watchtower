@@ -17,7 +17,7 @@ import {
  * Generate a stable client ID from SESSION_SECRET.
  * This ensures the same client ID is used across restarts.
  */
-function getClientId(): string {
+export function getPlexClientId(): string {
   const hash = createHash("sha256").update(env.SESSION_SECRET).digest("hex");
   // Format as UUID: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
   return [
@@ -34,7 +34,7 @@ function getClientId(): string {
  */
 function createPlexOauth(forwardUrl?: string): PlexOauth {
   const clientDetails: IPlexClientDetails = {
-    clientIdentifier: getClientId(),
+    clientIdentifier: getPlexClientId(),
     product: PLEX_HEADERS["X-Plex-Product"],
     device: PLEX_HEADERS["X-Plex-Device"],
     version: PLEX_HEADERS["X-Plex-Version"],
@@ -81,7 +81,7 @@ export async function completeLogin(pinId: number): Promise<string | null> {
 }
 
 /**
- * Plex user information from the API.
+ * Plex user information from the API, optionally enriched with Watchtower profile overrides.
  */
 export interface PlexUser {
   id: number;
@@ -90,6 +90,14 @@ export interface PlexUser {
   email: string;
   thumb: string;
   title: string;
+  /** Original Plex-derived display name before Watchtower nickname override. */
+  plexTitle?: string;
+  /** Original Plex-derived avatar URL before Watchtower avatar override. */
+  plexThumb?: string;
+  /** Custom Watchtower nickname override, or null when using Plex name. */
+  nickname?: string | null;
+  /** Custom Watchtower preset avatar ID, or null when using Plex avatar. */
+  avatarId?: string | null;
 }
 
 /**
@@ -102,7 +110,7 @@ export async function getPlexUser(token: string): Promise<PlexUser | null> {
       headers: {
         Accept: "application/json",
         "X-Plex-Token": token,
-        "X-Plex-Client-Identifier": getClientId(),
+        "X-Plex-Client-Identifier": getPlexClientId(),
         "X-Plex-Product": PLEX_HEADERS["X-Plex-Product"],
         "X-Plex-Version": PLEX_HEADERS["X-Plex-Version"],
       },
@@ -160,7 +168,7 @@ export async function listOwnedServers(token: string): Promise<OwnedServer[]> {
       headers: {
         Accept: "application/json",
         "X-Plex-Token": token,
-        "X-Plex-Client-Identifier": getClientId(),
+        "X-Plex-Client-Identifier": getPlexClientId(),
       },
       signal: AbortSignal.timeout(PLEX_REQUEST_TIMEOUT),
     }
@@ -224,7 +232,7 @@ async function checkUserServerAccessDetailed(
         headers: {
           Accept: "application/json",
           "X-Plex-Token": token,
-          "X-Plex-Client-Identifier": getClientId(),
+          "X-Plex-Client-Identifier": getPlexClientId(),
         },
         signal: controller.signal,
       }

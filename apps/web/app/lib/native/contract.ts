@@ -1,6 +1,6 @@
 /**
  * Watchtower native client API v1 wire contract (TV track owner).
- * Mirrors docs/handoffs/android-tv/CONTRACT.md and contracts/native/v1 fixtures.
+ * Mirrors the contracts/native/v1 fixtures, which the web and Android test suites both check.
  * Types only: every route validates input at runtime. Times/positions are integer milliseconds,
  * IDs are server-scoped strings, and nullable fields mean "unknown or not applicable".
  */
@@ -56,10 +56,15 @@ export interface InstanceResponse {
   configured: boolean;
   features: { pairing: boolean; profiles: boolean; rooms: boolean };
   compatibility: { minClientVersionCode: number | null; upgradeMessage: string | null };
-  pairing: { verificationPath: string };
+  pairing: { verificationPath: string; platforms: DevicePlatform[] };
 }
 
-export type DevicePlatform = "android-tv";
+export const DEVICE_PLATFORMS = ["android-tv", "android"] as const;
+export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];
+
+export function devicePlatformLabel(platform: DevicePlatform): string {
+  return platform === "android" ? "Android" : "Android TV";
+}
 
 export interface CreateDeviceAuthorizationRequest {
   deviceName: string;
@@ -102,13 +107,25 @@ export interface ProfileSummary {
   restricted: boolean;
   owner: boolean;
   protected: boolean;
+  thumbUrl?: string | null;
+}
+
+export interface ServerInfoSummary {
+  machineId: string;
+  name: string;
+  version?: string | null;
+  platform?: string | null;
+  url?: string | null;
+  connectionType?: string | null;
+  latencyMs?: number | null;
+  watchtowerVersion?: string | null;
 }
 
 export interface MeResponse {
   deviceSessionId: string;
   identityVersion: number;
   expiresAtMs: number;
-  server: { machineId: string; name: string };
+  server: ServerInfoSummary;
   account: { userId: string; title: string };
   profile: ProfileSummary;
   features: { profiles: boolean; requests: boolean; discovery: boolean; rooms: boolean };
@@ -133,6 +150,7 @@ export interface HomeProfile {
   protected: boolean;
   admin: boolean;
   current: boolean;
+  thumbUrl?: string | null;
 }
 
 export interface ProfilesResponse {
@@ -246,10 +264,19 @@ export interface LibraryFiltersResponse {
 }
 
 export interface Marker {
-  type: "intro" | "credits";
+  type: "intro" | "credits" | "recap";
   startMs: number;
   endMs: number;
   final: boolean;
+}
+
+export interface MediaChapter {
+  id: string;
+  index: number;
+  title: string;
+  startMs: number;
+  endMs: number;
+  thumbUrl: string | null;
 }
 
 export type SubtitleFormat = "text" | "styled" | "image" | "unknown";
@@ -327,9 +354,17 @@ export interface ProviderRating {
   maxValue: 10 | 100;
 }
 
+export interface MemberRating {
+  userId: string;
+  userTitle: string;
+  rating: number;
+  updatedAtMs: number;
+}
+
 export interface MediaRatingsResponse {
   ratings: ProviderRating[];
   warnings: string[];
+  memberRatings?: MemberRating[];
 }
 
 export interface PersonProfile {
@@ -366,6 +401,7 @@ export interface MediaDetail extends MediaSummary {
   guids: { imdb: string | null; tmdb: string | null; tvdb: string | null; plex: string | null };
   versions: MediaVersion[];
   markers: Marker[];
+  chapters?: MediaChapter[];
   onWatchlist: boolean | null;
   playable: boolean;
 }
@@ -426,6 +462,40 @@ export interface CollectionSummary {
   title: string;
   itemCount: number;
   thumbUrl: string | null;
+}
+
+export type ListVisibility = "private" | "shared" | "collaborative";
+
+export interface WatchtowerListItem {
+  itemId: string;
+  ratingKey: string | null;
+  external: ExternalId | null;
+  type: "movie" | "show" | "episode";
+  title: string;
+  year: number | null;
+  posterUrl: string | null;
+  addedByUserId: string;
+  addedByTitle: string;
+  addedAtMs: number;
+}
+
+export interface WatchtowerListSummary {
+  listId: string;
+  title: string;
+  description: string | null;
+  visibility: ListVisibility;
+  ownerUserId: string;
+  ownerTitle: string;
+  itemCount: number;
+  thumbUrls: string[];
+  canEdit: boolean;
+  canContribute: boolean;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface WatchtowerListDetail extends WatchtowerListSummary {
+  items: WatchtowerListItem[];
 }
 
 export interface Preferences {
@@ -494,6 +564,8 @@ export interface IssueDetail extends IssueSummary {
 export interface CreateRequestBody {
   type: "movie" | "tv";
   tmdbId: number;
+  is4k?: boolean;
+  seasons?: number[] | "all";
 }
 
 export interface CreateIssueBody {
@@ -501,6 +573,52 @@ export interface CreateIssueBody {
   tmdbId: number;
   issueType: 1 | 2 | 3 | 4;
   message: string;
+}
+
+export interface UpdateIssueBody {
+  action: "comment" | "open" | "resolved";
+  message?: string;
+}
+
+export interface DiscoverItem {
+  tmdbId: number;
+  type: "movie" | "show";
+  title: string;
+  year: number | null;
+  posterUrl: string | null;
+  backdropUrl: string | null;
+  summary: string | null;
+  status: RequestStatus;
+  ratingKey: string | null;
+}
+
+export interface DiscoverRow {
+  id: string;
+  title: string;
+  items: DiscoverItem[];
+}
+
+export interface DiscoverResponse {
+  rows: DiscoverRow[];
+  errors: string[];
+}
+
+export interface NotificationItem {
+  id: string;
+  title: string;
+  state: string;
+  type: "movie" | "show" | null;
+  tmdbId: number | null;
+  ratingKey: string | null;
+  posterUrl: string | null;
+  createdAtMs: number;
+  read: boolean;
+}
+
+export interface NotificationsResponse {
+  items: NotificationItem[];
+  unreadCount: number;
+  error: string | null;
 }
 
 export type VideoCodec = "h264" | "hevc" | "vp9" | "av1" | "mpeg2video" | "mpeg4" | "vc1";
@@ -555,7 +673,9 @@ export interface PlaybackRequest {
   mediaId: string | null;
   /** Absolute full-item position. null resumes from the effective user's saved offset; 0 starts over. */
   startPositionMs: number | null;
+  /** Cast can retain an originating track ID from another part of the selected version. */
   audioStreamId: string | null;
+  /** Cast can retain an originating track ID from another part of the selected version. */
   subtitleStreamId: string | null;
   subtitlesOff: boolean;
   quality: string;
@@ -563,6 +683,8 @@ export interface PlaybackRequest {
   capabilities: DeviceCapabilities;
   replacesPlaybackId: string | null;
   reason: PlaybackReason;
+  /** Receiver profile for playback delivered to a Google Cast device. */
+  target?: "google-cast";
 }
 
 export type PlaybackMethod = "direct_play" | "direct_stream" | "transcode";
@@ -617,8 +739,10 @@ export interface PlaybackDescriptor {
     sidecarUrl: string | null;
   };
   markers: Marker[];
+  chapters?: MediaChapter[];
   nextItem: MediaSummary | null;
   previousItem: MediaSummary | null;
+  queue?: MediaSummary[];
   autoplay: { autoSkipIntro: boolean; autoPlayNextEpisode: boolean };
   heartbeatIntervalMs: number;
   timelineIntervalMs: number;

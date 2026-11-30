@@ -2,6 +2,10 @@
  * User settings types for per-user configuration storage.
  */
 
+import type { UserProfileSettings } from "~/lib/profile";
+
+export type { UserProfileSettings };
+
 export interface UserPreferences {
   autoSkipIntro: boolean;
   autoPlayNextEpisode: boolean;
@@ -18,6 +22,7 @@ export interface UserSettings {
   traktUsername: string | null;
   imdbWatchlistIds: string[]; // Format: ur12345678 or ls12345678
   preferences: UserPreferences;
+  profile: UserProfileSettings;
   updatedAt: number; // Unix timestamp
 }
 

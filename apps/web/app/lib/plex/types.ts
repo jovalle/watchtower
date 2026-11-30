@@ -148,14 +148,26 @@ export interface PlexTag {
 }
 
 /**
- * Intro/credits marker; offsets are in milliseconds.
+ * Intro/recap/credits marker; offsets are in milliseconds.
  */
 export interface PlexMarker {
   id?: number;
-  type: "intro" | "credits" | (string & {});
+  type: "intro" | "credits" | "recap" | (string & {});
   startTimeOffset: number;
   endTimeOffset: number;
   final?: boolean;
+}
+
+/**
+ * Chapter marker; offsets are in milliseconds.
+ */
+export interface PlexChapter {
+  id?: number;
+  index?: number;
+  tag?: string;
+  startTimeOffset: number;
+  endTimeOffset: number;
+  thumb?: string;
 }
 
 export interface PlexRating {
@@ -188,11 +200,14 @@ export interface PlexMetadata extends PlexMediaItem {
   Similar?: Array<{ id?: number; tag: string; ratingKey?: string }>;
   // External IDs (IMDb, TMDB, TVDB, etc.)
   Guid?: Array<{ id: string }>;
-  // Intro/credits markers (only present with includeMarkers=1)
+  // Intro/recap/credits markers (only present with includeMarkers=1)
   Marker?: PlexMarker[];
+  // Chapter markers
+  Chapter?: PlexChapter[];
   // Media/stream info
   Media?: Array<{
     id: number;
+    selected?: boolean;
     duration?: number;
     bitrate?: number;
     width?: number;
@@ -214,6 +229,7 @@ export interface PlexMetadata extends PlexMediaItem {
       file?: string;
       size?: number;
       container?: string;
+      decision?: string;
       Stream?: PlexStream[];
     }>;
   }>;
@@ -388,6 +404,7 @@ export interface PlexStream {
   displayTitle?: string;
   selected?: boolean;
   default?: boolean;
+  decision?: string;
   bitrate?: number;
   // Subtitle-specific: set for external subtitle files (/library/streams/{id})
   key?: string;
@@ -475,7 +492,7 @@ export interface PlexSessionUser {
  * Active playback session combining media, player, session, and user info.
  * Extends PlexMediaItem with session-specific properties.
  */
-export interface PlexActiveSession extends PlexMediaItem {
+export interface PlexActiveSession extends PlexMediaItem, Pick<PlexMetadata, "Media"> {
   Session?: PlexSession;
   Player?: PlexPlayer;
   User?: PlexSessionUser;

@@ -6,17 +6,28 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
+import { randomUUID } from "node:crypto";
 import { env } from "~/lib/env.server";
+import { DEFAULT_PROFILE } from "~/lib/profile";
 import type {
   UserSettings,
   UserPreferences,
+  UserProfileSettings,
   ValidationCache,
   TraktValidationCache,
   IMDBValidationCache,
 } from "./types";
 
+export { DEFAULT_PROFILE };
+
 // Storage configuration
 const SETTINGS_DIR = "settings";
+const pendingWrites = new Map<number, Promise<void>>();
+
+type SettingsUpdate = Partial<Omit<UserSettings, "version" | "updatedAt" | "profile" | "preferences">> & {
+  profile?: Partial<UserProfileSettings>;
+  preferences?: Partial<UserPreferences>;
+};
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
   autoSkipIntro: false,
@@ -58,6 +69,7 @@ export function getDefaultSettings(): UserSettings {
     traktUsername: null,
     imdbWatchlistIds: [],
     preferences: { ...DEFAULT_PREFERENCES },
+    profile: { ...DEFAULT_PROFILE },
     updatedAt: Date.now(),
   };
 }
@@ -81,11 +93,12 @@ export async function getUserSettings(
     }
 
     console.log(`[UserSettings] Loaded settings for user ${userId}`);
-    // Older files predate preferences; fill any missing keys with defaults.
+    // Older files predate preferences/profile; fill any missing keys with defaults.
     return {
       ...getDefaultSettings(),
       ...settings,
       preferences: { ...DEFAULT_PREFERENCES, ...settings.preferences },
+      profile: { ...DEFAULT_PROFILE, ...settings.profile },
     };
   } catch {
     // File doesn't exist or is invalid
@@ -94,13 +107,37 @@ export async function getUserSettings(
 }
 
 /**
+ * Load only the user's Watchtower profile overrides (nickname/avatar).
+ * Returns defaults when no settings file exists.
+ */
+export async function getUserProfile(
+  userId: number
+): Promise<UserProfileSettings> {
+  const settings = await getUserSettings(userId);
+  return settings?.profile ?? { ...DEFAULT_PROFILE };
+}
+
+/**
  * Save user settings to storage.
  * Merges partial settings with existing settings or defaults.
  */
 export async function setUserSettings(
   userId: number,
-  settings: Partial<Omit<UserSettings, "version" | "updatedAt">>
+  settings: SettingsUpdate,
 ): Promise<void> {
+  const pending = pendingWrites.get(userId) ?? Promise.resolve();
+  const write = pending.catch(() => {}).then(() => writeUserSettings(userId, settings));
+  pendingWrites.set(userId, write);
+  try {
+    await write;
+  } finally {
+    if (pendingWrites.get(userId) === write) pendingWrites.delete(userId);
+  }
+}
+
+async function writeUserSettings(userId: number, settings: SettingsUpdate): Promise<void> {
+  const target = getSettingsPath(userId);
+  const temporary = `${target}.${randomUUID()}.tmp`;
   try {
     await ensureSettingsDir();
 
@@ -111,16 +148,17 @@ export async function setUserSettings(
     const updated: UserSettings = {
       ...existing,
       ...settings,
+      profile: { ...DEFAULT_PROFILE, ...existing.profile, ...settings.profile },
+      preferences: { ...existing.preferences, ...settings.preferences },
       version: 1,
       updatedAt: Date.now(),
     };
 
-    await fs.writeFile(
-      getSettingsPath(userId),
-      JSON.stringify(updated, null, 2)
-    );
+    await fs.writeFile(temporary, JSON.stringify(updated, null, 2));
+    await fs.rename(temporary, target);
     console.log(`[UserSettings] Saved settings for user ${userId}`);
   } catch (error) {
+    await fs.rm(temporary, { force: true }).catch(() => {});
     console.error(
       `[UserSettings] Failed to save settings for user ${userId}:`,
       error

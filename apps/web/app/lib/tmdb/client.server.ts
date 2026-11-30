@@ -25,25 +25,41 @@ const TMDB_REQUEST_TIMEOUT = 10000; // 10 seconds
 
 export interface TMDBVideo {
   key: string;
+  name?: string;
   site: string;
   type: string;
   official?: boolean;
 }
 
-const VIDEO_TYPE_RANK = ["Trailer", "Teaser", "Clip"];
+export interface TMDBWatchProvider {
+  provider_id: number;
+  provider_name: string;
+  display_priority: number;
+}
 
-export function pickTrailerKey(videos: TMDBVideo[]): string | null {
+export type WatchOffer = "flatrate" | "free" | "ads" | "rent" | "buy";
+
+const VIDEO_TYPE_RANK = ["Trailer", "Teaser", "Clip"];
+// shortcut: use TMDB video names to identify signed cuts until the API exposes a variant field.
+const SIGNED_TRAILER = /\b(?:B?ASL|sign[\s-]+language)\b/i;
+const STANDARD_TRAILER = /^official trailer$/i;
+
+export function pickTrailerKey(videos: TMDBVideo[], trailerOnly = false): string | null {
   const candidates = videos
     .filter(
       (v) =>
         v.site === "YouTube" &&
         /^[\w-]{6,20}$/.test(v.key) &&
-        VIDEO_TYPE_RANK.includes(v.type)
+        VIDEO_TYPE_RANK.includes(v.type) &&
+        (!trailerOnly || (v.type === "Trailer" && !SIGNED_TRAILER.test(v.name ?? "")))
     )
     .sort(
       (a, b) =>
         VIDEO_TYPE_RANK.indexOf(a.type) - VIDEO_TYPE_RANK.indexOf(b.type) ||
-        Number(b.official === true) - Number(a.official === true)
+        Number(b.official === true) - Number(a.official === true) ||
+        (trailerOnly
+          ? Number(STANDARD_TRAILER.test(b.name?.trim() ?? "")) - Number(STANDARD_TRAILER.test(a.name?.trim() ?? ""))
+          : 0)
     );
   return candidates[0]?.key ?? null;
 }
@@ -274,17 +290,24 @@ export class TMDBClient {
   }
 
   /**
-   * Get the best YouTube trailer key for a title: official trailers first, then trailers, teasers, clips.
+   * Get the best YouTube video key for a title. Trailer-only requests prefer the standard official cut.
    */
   async getTrailerKey(
     type: "movie" | "show",
-    tmdbId: number
+    tmdbId: number,
+    trailerOnly = false,
   ): Promise<string | null> {
     const result = await this.request<{ results: TMDBVideo[] }>(
       `/${type === "movie" ? "movie" : "tv"}/${tmdbId}/videos`
     );
     if (!result.success) return null;
-    return pickTrailerKey(result.data.results);
+    return pickTrailerKey(result.data.results, trailerOnly);
+  }
+
+  getWatchProviders(type: "movie" | "show", tmdbId: number) {
+    return this.request<{ results: Record<string, Partial<Record<WatchOffer, TMDBWatchProvider[]>>> }>(
+      `/${type === "movie" ? "movie" : "tv"}/${tmdbId}/watch/providers`
+    );
   }
 
   /**
@@ -311,6 +334,30 @@ export class TMDBClient {
         data.push(this.showToRecommendation(item));
     }
     return { success: true, data };
+  }
+
+  async getBrowseList(
+    type: "movie" | "tv",
+    feed: "popular" | "now_playing" | "on_the_air" | "upcoming" | "season",
+    season?: { start: string; end: string },
+  ): Promise<TMDBResult<TMDBRecommendation[]>> {
+    let path = `/${type}/${feed}`;
+    if (season) {
+      const date = type === "movie" ? "primary_release_date" : "first_air_date";
+      const params = new URLSearchParams({
+        [`${date}.gte`]: season.start,
+        [`${date}.lte`]: season.end,
+        include_adult: "false",
+        sort_by: "popularity.desc",
+      });
+      path = `/discover/${type}?${params}`;
+    }
+    if (type === "movie") {
+      const result = await this.request<TMDBPaginatedResponse<TMDBMovie>>(path);
+      return result.success ? { success: true, data: result.data.results.map((movie) => this.movieToRecommendation(movie)) } : result;
+    }
+    const result = await this.request<TMDBPaginatedResponse<TMDBShow>>(path);
+    return result.success ? { success: true, data: result.data.results.map((show) => this.showToRecommendation(show)) } : result;
   }
 
   /**

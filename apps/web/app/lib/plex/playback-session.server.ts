@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { LRUCache } from "lru-cache";
+import type { DevicePlatform } from "~/lib/native/contract";
 
 // ponytail: active sessions belong to one process; use shared storage before load-balancing multiple app processes.
 export interface PlaybackSession {
@@ -13,6 +14,8 @@ export interface PlaybackSession {
   scope: string;
   native?: {
     deviceSessionId: string;
+    devicePlatform: DevicePlatform;
+    deviceName: string;
     identityVersion: number;
     mediaId: string;
     mediaIndex: number;
@@ -56,6 +59,8 @@ export function registerNativePlaybackSession(
   session: string,
   principal: { deviceSessionId: string; identityVersion: number; serverUrl: string; serverToken: string },
   input: {
+    devicePlatform?: DevicePlatform;
+    deviceName?: string;
     ratingKey: string;
     clientId: string;
     mediaId: string;
@@ -80,6 +85,8 @@ export function registerNativePlaybackSession(
     scope: principal.deviceSessionId,
     native: {
       deviceSessionId: principal.deviceSessionId,
+      devicePlatform: input.devicePlatform ?? "android-tv",
+      deviceName: input.deviceName ?? "Watchtower TV",
       identityVersion: principal.identityVersion,
       mediaId: input.mediaId,
       mediaIndex: input.mediaIndex ?? 0,

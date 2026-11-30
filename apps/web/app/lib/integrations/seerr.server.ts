@@ -162,8 +162,10 @@ export class SeerrClient {
   async createRequest(
     type: SeerrMediaType,
     tmdbId: number,
-    seerrUserId: number
+    seerrUserId: number,
+    options?: { is4k?: boolean; seasons?: number[] | "all" }
   ): Promise<void> {
+    const seasons = type === "tv" ? (options?.seasons ?? "all") : undefined;
     const result = await this.request<{ id?: number; message?: string }>(
       "/request",
       {
@@ -171,7 +173,8 @@ export class SeerrClient {
         body: JSON.stringify({
           mediaType: type,
           mediaId: tmdbId,
-          ...(type === "tv" ? { seasons: "all" } : {}),
+          ...(options?.is4k ? { is4k: true } : {}),
+          ...(seasons !== undefined ? { seasons } : {}),
         }),
       },
       seerrUserId

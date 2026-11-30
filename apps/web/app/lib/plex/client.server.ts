@@ -771,9 +771,10 @@ export class PlexClient {
    */
   async setStreamSelection(
     partId: number,
-    selection: { audioStreamID?: number; subtitleStreamID?: number }
+    selection: { audioStreamID?: number; subtitleStreamID?: number },
+    allParts = true
   ): Promise<PlexResult<void>> {
-    const params = new URLSearchParams({ allParts: "1" });
+    const params = new URLSearchParams({ allParts: allParts ? "1" : "0" });
     for (const [key, value] of Object.entries(selection)) {
       if (value !== undefined) params.set(key, String(value));
     }
@@ -1380,6 +1381,69 @@ export class PlexClient {
       success: true,
       data: result.data.MediaContainer.Metadata || [],
     };
+  }
+
+  async createPlaylist(
+    title: string,
+    itemRatingKey?: string
+  ): Promise<PlexResult<PlexPlaylist>> {
+    const trimmed = title.trim();
+    if (!trimmed) {
+      return { success: false, error: { code: 400, message: "Playlist title is required", status: 400 } };
+    }
+    const params = new URLSearchParams({ type: "video", title: trimmed, smart: "0" });
+    if (itemRatingKey) {
+      const identityResult = await this.getServerIdentity();
+      if (!identityResult.success) return identityResult;
+      const uri = `server://${identityResult.data.machineIdentifier}/com.plexapp.plugins.library/library/metadata/${itemRatingKey}`;
+      params.set("uri", uri);
+    }
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), PLEX_REQUEST_TIMEOUT);
+      const response = await fetch(`${this.serverUrl}/playlists?${params.toString()}`, {
+        method: "POST",
+        headers: this.getHeaders(),
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+      if (!response.ok) {
+        return { success: false, error: { code: response.status, message: `HTTP ${response.status}: ${response.statusText}`, status: response.status } };
+      }
+      const data = (await response.json()) as { MediaContainer?: { Metadata?: PlexPlaylist[] } };
+      const created = data.MediaContainer?.Metadata?.[0];
+      if (!created) {
+        return { success: false, error: { code: 502, message: "Plex did not return the created playlist", status: 502 } };
+      }
+      return { success: true, data: created };
+    } catch (error) {
+      return {
+        success: false,
+        error: { code: -1, message: error instanceof Error ? (error.name === "AbortError" ? "Request timed out" : error.message) : "Unknown error occurred" },
+      };
+    }
+  }
+
+  async deletePlaylist(playlistRatingKey: string): Promise<PlexResult<void>> {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), PLEX_REQUEST_TIMEOUT);
+      const response = await fetch(`${this.serverUrl}/playlists/${encodeURIComponent(playlistRatingKey)}`, {
+        method: "DELETE",
+        headers: this.getHeaders(),
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+      if (!response.ok) {
+        return { success: false, error: { code: response.status, message: `HTTP ${response.status}: ${response.statusText}`, status: response.status } };
+      }
+      return { success: true, data: undefined };
+    } catch (error) {
+      return {
+        success: false,
+        error: { code: -1, message: error instanceof Error ? (error.name === "AbortError" ? "Request timed out" : error.message) : "Unknown error occurred" },
+      };
+    }
   }
 
   /**

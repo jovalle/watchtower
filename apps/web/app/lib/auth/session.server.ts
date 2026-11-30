@@ -151,6 +151,11 @@ export async function createUserSession(
   existingSession?: Awaited<ReturnType<typeof getSession>>
 ) {
   const session = existingSession ?? (await sessionStorage.getSession());
+  if (session.get("plexToken") !== plexToken) {
+    session.unset("serverToken");
+    session.unset("serverMachineId");
+    session.unset("isOwner");
+  }
   session.set("plexToken", plexToken);
   // Clear any pending auth state
   session.unset("pendingPinId");

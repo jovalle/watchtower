@@ -6,6 +6,8 @@ import type {
   AudioTrack,
   CollectionSummary,
   HdrType,
+  Marker,
+  MediaChapter,
   MediaDetail,
   MediaSummary,
   MediaVersion,
@@ -81,6 +83,15 @@ export function imageUrl(
 ): string | null {
   if (!source) return null;
   return `/api/v1/images?src=${encodeURIComponent(source)}&w=${width}&h=${height}`;
+}
+
+export function plexAvatarUrl(source: unknown): string | null {
+  if (typeof source !== "string" || !source.startsWith("https://") || /x-plex-token/i.test(source)) return null;
+  const safe = resolveImageUrl(source, "", "https://plex.invalid");
+  if (!safe) return null;
+  const url = new URL(safe);
+  if (url.username || url.password) return null;
+  return imageUrl(safe, 128, 128);
 }
 
 export function mediaSummary(item: PlexMediaItem): MediaSummary {
@@ -192,7 +203,7 @@ export function mediaVersions(metadata: ExtendedMetadata): MediaVersion[] {
     const labels = [resolution, hdr?.toUpperCase(), media.videoCodec?.toUpperCase(), media.audioCodec ? `${media.audioCodec.toUpperCase()}${audioChannels ? ` ${audioChannels}` : ""}` : null].filter(Boolean);
     return {
       mediaId: String(media.id),
-      label: labels.join(" · ") || `Version ${media.id}`,
+      label: labels.join(" ") || `Version ${media.id}`,
       container: media.container ?? null,
       videoCodec: media.videoCodec ?? null,
       videoProfile: media.videoProfile ?? null,
@@ -231,6 +242,34 @@ export function castPersonId(role: PlexRole): string {
     : `name:${createHash("sha256").update(JSON.stringify([role.tag, role.role ?? null])).digest("hex").slice(0, 16)}`;
 }
 
+export function mediaMarkers(metadata: PlexMetadata): Marker[] {
+  return (metadata.Marker ?? [])
+    .filter((marker) => marker.type === "intro" || marker.type === "credits" || marker.type === "recap")
+    .map((marker) => ({
+      type: marker.type as Marker["type"],
+      startMs: marker.startTimeOffset,
+      endMs: marker.endTimeOffset,
+      final: Boolean(marker.final),
+    }));
+}
+
+export function mediaChapters(metadata: PlexMetadata): MediaChapter[] {
+  return (metadata.Chapter ?? [])
+    .filter((chapter) => Number.isFinite(chapter.startTimeOffset) && Number.isFinite(chapter.endTimeOffset) && chapter.endTimeOffset > chapter.startTimeOffset)
+    .map((chapter, idx) => {
+      const index = typeof chapter.index === "number" && chapter.index > 0 ? chapter.index : idx + 1;
+      const title = chapter.tag?.trim() || `Chapter ${index}`;
+      return {
+        id: String(chapter.id ?? index),
+        index,
+        title,
+        startMs: Math.max(0, Math.round(chapter.startTimeOffset)),
+        endMs: Math.max(0, Math.round(chapter.endTimeOffset)),
+        thumbUrl: imageUrl(chapter.thumb, 320, 180),
+      };
+    });
+}
+
 export function mediaDetail(metadata: PlexMetadata): MediaDetail {
   const extended = metadata as ExtendedMetadata;
   return {
@@ -250,7 +289,8 @@ export function mediaDetail(metadata: PlexMetadata): MediaDetail {
     editions: [],
     guids: { imdb: guid(metadata, "imdb"), tmdb: guid(metadata, "tmdb"), tvdb: guid(metadata, "tvdb"), plex: metadata.guid?.startsWith("plex://") ? metadata.guid : null },
     versions: mediaVersions(extended),
-    markers: (metadata.Marker ?? []).filter((marker) => marker.type === "intro" || marker.type === "credits").map((marker) => ({ type: marker.type as "intro" | "credits", startMs: marker.startTimeOffset, endMs: marker.endTimeOffset, final: Boolean(marker.final) })),
+    markers: mediaMarkers(metadata),
+    chapters: mediaChapters(metadata),
     onWatchlist: null,
     playable: Boolean(metadata.Media?.some((media) => media.Part?.length)),
   };

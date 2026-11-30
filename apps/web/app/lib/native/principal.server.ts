@@ -2,6 +2,8 @@ import { getPlexToken, getServerToken, getSession, isServerOwner } from "~/lib/a
 import { getCurrentUser } from "~/lib/auth/user.server";
 import { checkServerAccessDetailed } from "~/lib/auth/plex.server";
 import { getServerConfig } from "~/lib/config/server-config.server";
+import { getAvatarSrc } from "~/lib/profile";
+import { getUserSettings } from "~/lib/settings/storage.server";
 import { sha256 } from "./crypto.server";
 import {
   findDeviceSession,
@@ -147,6 +149,16 @@ export async function requireNativePrincipal(
       Math.max(1, Math.ceil((retryAtMs - now) / 1000)),
     );
   }
+  const parsedUserId = Number(record.profile.userId);
+  const userSettings = Number.isInteger(parsedUserId)
+    ? await getUserSettings(parsedUserId).catch(() => null)
+    : null;
+  const customAvatarUrl = getAvatarSrc(userSettings?.profile?.avatarId);
+  const resolvedProfile = {
+    ...record.profile,
+    title: userSettings?.profile?.nickname || record.profile.title,
+    ...(customAvatarUrl ? { thumbUrl: customAvatarUrl } : {}),
+  };
   if (record.lastSeenAtMs === null || Date.now() - record.lastSeenAtMs >= LAST_SEEN_WRITE_MS) {
     void updateDeviceSession(record.tokenHash, (stored) => {
       stored.lastSeenAtMs = Date.now();
@@ -164,7 +176,7 @@ export async function requireNativePrincipal(
     serverToken: credentials.serverToken,
     plexToken: credentials.plexToken,
     isOwner: record.isOwner,
-    profile: Object.freeze({ ...record.profile }),
+    profile: Object.freeze(resolvedProfile),
   });
 }
 

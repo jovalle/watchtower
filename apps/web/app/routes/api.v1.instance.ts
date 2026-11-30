@@ -1,7 +1,7 @@
 import type { LoaderFunctionArgs } from "@remix-run/node";
 import packageJson from "../../package.json";
 import { getServerConfig } from "~/lib/config/server-config.server";
-import type { InstanceResponse } from "~/lib/native/contract";
+import { DEVICE_PLATFORMS, type InstanceResponse } from "~/lib/native/contract";
 import { nativeJson, requireMethod, withNativeErrors } from "~/lib/native/http.server";
 
 export async function loader({ request }: LoaderFunctionArgs) {
@@ -18,7 +18,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
         rooms: false,
       },
       compatibility: { minClientVersionCode: null, upgradeMessage: null },
-      pairing: { verificationPath: "/link" },
+      pairing: { verificationPath: "/link", platforms: [...DEVICE_PLATFORMS] },
     } satisfies InstanceResponse;
     return nativeJson(response, requestId);
   });
