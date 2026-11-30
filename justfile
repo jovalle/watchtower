@@ -2,28 +2,60 @@
 default:
     @just --list
 
-# Run Remix/Vite with live reload. Example: just dev 9021
+# Run Remix/Vite with live reload. Example: just serve 9021
 # An occupied port fails instead of silently changing the login origin.
-dev port="9001" host="127.0.0.1":
-    bun run dev --host {{ quote(host) }} --port {{ quote(port) }} --strictPort
+serve port="9001" host="127.0.0.1":
+    bun run --cwd apps/web dev --host {{ quote(host) }} --port {{ quote(port) }} --strictPort
 
 # Run the same lint, type, and test checks as CI.
 check:
-    bun run lint
-    bun run typecheck
-    bun run test
+    bun run --cwd apps/web lint
+    bun run --cwd apps/web typecheck
+    bun run --cwd apps/web test
 
-# Run the test suite once.
-test:
-    bun run test
+# Run web tests or exercise Watch Together on two physical devices.
+[positional-arguments]
+test target="web" *args:
+    #!/bin/sh
+    set -eu
+    target=$1
+    shift
+    case "$target" in
+        web) exec bun run --cwd apps/web test "$@" ;;
+        physical) exec python3 apps/android/scripts/physical/suite.py "$@" ;;
+        *) printf 'Unknown test target: %s\n' "$target" >&2; exit 2 ;;
+    esac
 
-# Build the production client and server.
+# Build the production web app.
 build:
-    bun run build
+    bun run --cwd apps/web build
+
+# Deploy Watchtower* (debug) to a Shield or phone. Example: just deploy phone --launch
+[positional-arguments]
+deploy target *args:
+    #!/usr/bin/env bash
+    case "$1" in
+        shield)
+            shift
+            exec bash apps/android/scripts/shield/deploy.sh "$@"
+            ;;
+        phone)
+            shift
+            exec bash apps/android/scripts/phone/deploy.sh "$@"
+            ;;
+        *)
+            printf 'Unknown deployment target: %s\n' "$1" >&2
+            exit 2
+            ;;
+    esac
+
+# Build and launch the debug app on the Google TV emulator.
+emulate:
+    bash apps/android/scripts/emulator/deploy.sh
 
 # Serve the production build (run just build first; no live reload).
 start:
-    bun run start
+    bun run --cwd apps/web start
 
 # Preview release notes with git-cliff. Example: just release-notes --latest
 release-notes *args="--unreleased --bump":

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="movie_audio_stream">Audio Stream</string>
+    <string name="movie_playback_settings">Playback Settings</string>
+    <string name="movie_play_version">Play Version</string>
+    <string name="movie_add_to_list">Add to List</string>
+    <string name="movie_choose_list">Choose a List</string>
+    <string name="movie_list_done">Done</string>
+    <string name="movie_watch_trailer">Watch Trailer</string>
+    <string name="movie_no_trailer">No trailer is available for this title.</string>
+    <string name="movie_manage">Manage</string>
+    <string name="movie_admin_in_plex">Use Plex to edit artwork, update matches, or manage library files.</string>
+    <string name="movie_more_ways_to_watch">More Ways to Watch</string>
+    <string name="movie_watch_on_server">Play on This Server</string>
+    <string name="movie_streaming_availability">Streaming Availability</string>
+    <string name="movie_link_unavailable">This device could not open YouTube.</string>
+    <string name="movie_extras_unavailable">Trailer and streaming data are temporarily unavailable.</string>
+    <string name="movie_extras_needs_update">Update your Watchtower server to load trailers and streaming providers.</string>
+    <string name="movie_no_providers">No streaming providers found for %1$s.</string>
+    <string name="movie_offer_subscription">Subscription</string>
+    <string name="movie_offer_free">Free</string>
+    <string name="movie_offer_ads">Free with Ads</string>
+    <string name="movie_offer_rent">Rent</string>
+    <string name="movie_offer_buy">Buy</string>
+    <string name="movie_provider_attribution">TMDB and JustWatch (%1$s)</string>
+</resources>

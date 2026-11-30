@@ -1,10 +1,6 @@
 # Dependencies
 node_modules/
 
-# Build output
-/build
-/.cache
-
 # Environment
 .env
 .env.local
@@ -35,11 +31,18 @@ local/
 # Local data cache (logos, metadata)
 .claude/
 .planning/
+.playwright-mcp/
 .serena/
 data/
 
 # TypeScript
 *.tsbuildinfo
+
+# Infisical project link
+/.infisical.yaml
+
+# Python
+__pycache__/
 
 # Local management
 commit-changes.sh
