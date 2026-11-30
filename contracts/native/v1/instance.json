@@ -5,5 +5,5 @@
   "configured": true,
   "features": { "pairing": true, "profiles": false, "rooms": false },
   "compatibility": { "minClientVersionCode": null, "upgradeMessage": null },
-  "pairing": { "verificationPath": "/link" }
+  "pairing": { "verificationPath": "/link", "platforms": ["android-tv", "android"] }
 }

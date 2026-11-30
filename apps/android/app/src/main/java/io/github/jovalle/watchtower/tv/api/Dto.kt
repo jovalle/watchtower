@@ -36,7 +36,7 @@ data class InstanceFeatures(val pairing: Boolean, val profiles: Boolean, val roo
 data class Compatibility(val minClientVersionCode: Int?, val upgradeMessage: String?)
 
 @Serializable
-data class PairingInfo(val verificationPath: String)
+data class PairingInfo(val verificationPath: String, val platforms: List<String> = listOf("android-tv"))
 
 @Serializable
 data class CreateDeviceAuthorizationRequest(
