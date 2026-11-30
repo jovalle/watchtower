@@ -2,6 +2,29 @@
 
 All notable changes to Watchtower are documented here. Versions follow [Semantic Versioning](https://semver.org) and notes are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.1.0](https://github.com/jovalle/watchtower/compare/v2.0.0...v2.1.0) (2026-11-30)
+
+### 🚀 Features
+
+- **android:** Open Plex pairing on first launch ([`9613cd5`](https://github.com/jovalle/watchtower/commit/9613cd5b03c0ce45c109e9c6b0b13ca2db183f64))
+- **web:** Add stable Android APK download ([`ded056a`](https://github.com/jovalle/watchtower/commit/ded056aebf0602e593f6c791c8a5d6620813ff8e))
+
+### 📚 Documentation
+
+- **android:** Document the stable APK download ([`f3caef9`](https://github.com/jovalle/watchtower/commit/f3caef9969e9da4924c2eac06c512c7601dad565))
+- **android:** Add the verified Downloader code ([`ec08c33`](https://github.com/jovalle/watchtower/commit/ec08c3322b936cb4c83d19994bbf98308a842694))
+- **android:** Clarify server setup on current builds ([`a3155fb`](https://github.com/jovalle/watchtower/commit/a3155fb8871f33e208f0cd1bf8183eee999d08ef))
+
+### 🐳 Upgrade
+
+```sh
+docker pull ghcr.io/jovalle/watchtower:2.1.0
+```
+
+**Full Changelog**: [`v2.0.0...v2.1.0`](https://github.com/jovalle/watchtower/compare/v2.0.0...v2.1.0)
+
+<sub>5 commits</sub>
+
 ## [2.0.0](https://github.com/jovalle/watchtower/compare/v1.9.0...v2.0.0) (2026-11-30)
 
 > [!WARNING]
