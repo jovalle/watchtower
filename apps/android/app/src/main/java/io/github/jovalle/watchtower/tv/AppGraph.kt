@@ -59,6 +59,7 @@ class AppGraph(private val app: Application) {
         appScope = appScope,
         device = device,
         allowCleartext = BuildConfig.ALLOW_CLEARTEXT,
+        configuredServer = BuildConfig.DISCOVERY_URL,
     )
     val rooms = RoomManager(
         transport = RoomApi(http),

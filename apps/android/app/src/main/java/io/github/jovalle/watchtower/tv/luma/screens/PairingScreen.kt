@@ -43,7 +43,6 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.jovalle.watchtower.tv.BuildConfig
 import io.github.jovalle.watchtower.tv.R
 import io.github.jovalle.watchtower.tv.api.HomeProfile
 import io.github.jovalle.watchtower.tv.api.ServerAddress
@@ -72,24 +71,9 @@ fun LumaServerSetupScreen(
     sessionManager: SessionManager,
 ) {
     val scope = rememberCoroutineScope()
-    var address by remember {
-        mutableStateOf(
-            initialAddress?.takeIf { it.isNotBlank() }
-                ?: BuildConfig.DISCOVERY_URL.takeIf { it.isNotBlank() }
-                ?: "https://watchtower.zip",
-        )
-    }
+    var address by remember { mutableStateOf(initialAddress.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember(message) { mutableStateOf(message) }
-
-    // Auto-connect if pre-configured discovery URL exists and no prior error
-    LaunchedEffect(Unit) {
-        if (initialAddress == null && message == null && BuildConfig.DISCOVERY_URL.isNotBlank()) {
-            busy = true
-            error = sessionManager.chooseServer(BuildConfig.DISCOVERY_URL)
-            busy = false
-        }
-    }
 
     Box(
         modifier = Modifier.fillMaxSize().background(LumaColors.Black),
@@ -229,7 +213,7 @@ internal fun LumaPairingPanel(
                     horizontalAlignment = alignment,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("Link This Device", style = LumaType.ScreenTitle, textAlign = textAlign)
+                    Text("Sign In with Plex", style = LumaType.ScreenTitle, textAlign = textAlign)
                     if (!message.isNullOrBlank()) {
                         Text(message, style = LumaType.Meta.copy(color = LumaColors.Gold), textAlign = textAlign)
                     }
@@ -293,7 +277,7 @@ internal fun LumaPairingPanel(
                 }
             }
 
-            LumaPillButton("Change Server", modifier = buttonSize, onClick = onChangeServer)
+            LumaPillButton("Use Another Watchtower", modifier = buttonSize, onClick = onChangeServer)
         }
     }
 }

@@ -34,7 +34,7 @@ adb -s emulator-5554 reverse tcp:9031 tcp:9031
 adb -s emulator-5554 install -r ../android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Launch Watchtower, select **Enter Server Address**, and enter `http://127.0.0.1:9031`. After typing, close the TV keyboard with Back, then press Down and Select on **Continue**. Approve the displayed code from `apps/web/`:
+Launch Watchtower, select **Use Another Watchtower**, and enter `http://127.0.0.1:9031`. After typing, close the TV keyboard with Back, then press Down and Select on **Continue**. Approve the displayed code from `apps/web/`:
 
 ```sh
 bun scripts/tv-e2e/pair.ts BCDF-GHJK

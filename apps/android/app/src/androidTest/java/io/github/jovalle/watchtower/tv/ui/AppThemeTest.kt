@@ -21,7 +21,7 @@ class AppThemeTest {
                 LumaPairingPanel(PairingState.Expired, "watchtower.test", null, onRetry = {}, onChangeServer = {})
             }
         }
-        val heading = compose.onNodeWithText("Link This Device").assertIsDisplayed()
+        val heading = compose.onNodeWithText("Sign In with Plex").assertIsDisplayed()
         val pixels = heading.captureToImage().toPixelMap()
         var brightPixels = 0
         var darkPixels = 0
