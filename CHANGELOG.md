@@ -2,6 +2,41 @@
 
 All notable changes to Watchtower are documented here. Versions follow [Semantic Versioning](https://semver.org) and notes are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.1.1](https://github.com/jovalle/watchtower/compare/v2.1.0...v2.1.1) (2026-11-30)
+
+### 🐛 Bug Fixes
+
+- **deps:** Update dependency org.jetbrains.kotlinx:kotlinx-serialization-json to v1.13.0 ([`27fb5a1`](https://github.com/jovalle/watchtower/commit/27fb5a11f5773885d706b996a1776937b6638d49)) by @renovate[bot]
+
+<details>
+<summary><strong>🔧 Maintenance</strong> (13)</summary>
+
+- **deps:** Update actions/setup-java action to v6.3.0 ([`e99096a`](https://github.com/jovalle/watchtower/commit/e99096a477af168dd1930f1434517fbd77e737ae)) by @renovate[bot]
+- **deps:** Update gradle to v9.9.3 ([`6ef816a`](https://github.com/jovalle/watchtower/commit/6ef816af5f2f74ccde3aae27979afe76fe389ae7)) by @renovate[bot]
+- **deps:** Update dependency com.android.application to v9.5.3 ([`fdc77d5`](https://github.com/jovalle/watchtower/commit/fdc77d5c13f5bdd83d249a8cb98be7f5e1fb4e53)) by @renovate[bot]
+- **deps:** Update gradle/actions action to v6.4.1 ([`fd45d7e`](https://github.com/jovalle/watchtower/commit/fd45d7e6844a557ee04da81324d06b4bd844311c)) by @renovate[bot]
+- **deps:** Update dependency @testing-library/jest-dom to v8 ([`5c956aa`](https://github.com/jovalle/watchtower/commit/5c956aaafadfa4e023ec3932191fd939ae8c80ca)) by @renovate[bot]
+- **deps:** Update dependency conventional-changelog-conventionalcommits to v10 ([`03fdd62`](https://github.com/jovalle/watchtower/commit/03fdd625c96430fd2e37dca2fbf0f24db689a5dc)) by @renovate[bot]
+- **deps:** Update dependency java-jdk to v25 ([`24bc2e0`](https://github.com/jovalle/watchtower/commit/24bc2e0d72b573b735e1beab52da2ed79bb9a6d9)) by @renovate[bot]
+- **android:** Integrate the JDK 25 workflow update ([`651ecfa`](https://github.com/jovalle/watchtower/commit/651ecfa8e8967d9f7b1deace8b6ba657e61d4657)) in [#38](https://github.com/jovalle/watchtower/pull/38)
+- **deps:** Update dependency jsdom to v31 ([`36d53e7`](https://github.com/jovalle/watchtower/commit/36d53e77c3de8d12d95f94fb92446b4367aaa5c7)) by @renovate[bot]
+- **deps:** Integrate the jsdom 31 lockfile ([`29f60a8`](https://github.com/jovalle/watchtower/commit/29f60a819fddf670b924108b800dadea67119bf6)) in [#39](https://github.com/jovalle/watchtower/pull/39)
+- **deps:** Update dependency lint-staged to v17 ([`55bde62`](https://github.com/jovalle/watchtower/commit/55bde6206a9460613b9309dc2d328db9e6f0396b)) by @renovate[bot]
+- **deps:** Integrate the lint-staged 17 lockfile ([`59ccf3e`](https://github.com/jovalle/watchtower/commit/59ccf3eb0239f2570c49be426b5f4752b3a82f66)) in [#40](https://github.com/jovalle/watchtower/pull/40)
+- **deps:** Align web tooling requirements ([`24f85a7`](https://github.com/jovalle/watchtower/commit/24f85a7ace5c3d814a8be1adc7af26fc16bc3502))
+
+</details>
+
+### 🐳 Upgrade
+
+```sh
+docker pull ghcr.io/jovalle/watchtower:2.1.1
+```
+
+**Full Changelog**: [`v2.1.0...v2.1.1`](https://github.com/jovalle/watchtower/compare/v2.1.0...v2.1.1)
+
+<sub>14 commits</sub>
+
 ## [2.1.0](https://github.com/jovalle/watchtower/compare/v2.0.0...v2.1.0) (2026-11-30)
 
 ### 🚀 Features
