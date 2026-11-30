@@ -2,7 +2,7 @@
 # Upgrade and cross-channel signing compatibility check on one emulator (ANDROID_SERIAL).
 # Uses the local Android debug key and a throwaway TEST-ONLY key generated under tmp/ (never a release key).
 set -euo pipefail
-root="$(cd "$(dirname "$0")/../.." && pwd)"
+root="$(cd "$(dirname "$0")/../../../.." && pwd)"
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 bt="$ANDROID_HOME/build-tools/36.0.0"
@@ -12,8 +12,8 @@ work="$root/tmp/tv/signing-test"
 rm -rf "$work" && mkdir -p "$work"
 
 build() { # versionCode -> unsigned release APK copy
-  (cd "$root/android-tv" && ./gradlew :app:assembleRelease "-Pwatchtower.tv.versionCode=$1" --console=plain -q)
-  cp "$root/android-tv/app/build/outputs/apk/release/app-release-unsigned.apk" "$work/v$1-unsigned.apk"
+  (cd "$root/apps/android" && ./gradlew :app:assembleRelease "-Pwatchtower.tv.versionCode=$1" --console=plain -q)
+  cp "$root/apps/android/app/build/outputs/apk/release/app-release-unsigned.apk" "$work/v$1-unsigned.apk"
 }
 sign() { # in out keystore pass alias
   cp "$1" "$2"

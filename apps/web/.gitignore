@@ -1,0 +1,10 @@
+# Build output
+/build
+/.cache
+
+# Testing
+/coverage
+
+# Local data and scratch output
+/data
+/tmp

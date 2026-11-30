@@ -14,7 +14,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "export-library": "tsx scripts/export-library.ts",
-    "prepare": "husky"
+    "prepare": "git rev-parse && { git config --unset-all core.hooksPath; git config jsh.hooks true; } || true"
   },
   "dependencies": {
     "@remix-run/express": "^2.17.2",
@@ -55,7 +55,6 @@
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "eslint-plugin-react": "^7.37.2",
     "eslint-plugin-react-hooks": "^5.0.0",
-    "husky": "^9.1.7",
     "jsdom": "^27.4.0",
     "lint-staged": "^16.2.7",
     "postcss": "^8.4.49",

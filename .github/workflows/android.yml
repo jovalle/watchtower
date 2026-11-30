@@ -1,18 +1,18 @@
-name: Android TV
+name: Android
 
 on:
   push:
     branches: [main, develop]
     paths:
-      - "android-tv/**"
-      - "contracts/native/**"
-      - ".github/workflows/android-tv.yml"
+      - "apps/android/**"
+      - "contracts/**"
+      - ".github/workflows/android.yml"
   pull_request:
     branches: [main, develop]
     paths:
-      - "android-tv/**"
-      - "contracts/native/**"
-      - ".github/workflows/android-tv.yml"
+      - "apps/android/**"
+      - "contracts/**"
+      - ".github/workflows/android.yml"
   workflow_dispatch:
     inputs:
       instrumentation:
@@ -23,7 +23,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: android-tv-${{ github.ref }}
+  group: android-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -38,7 +38,7 @@ jobs:
       contents: read
     defaults:
       run:
-        working-directory: android-tv
+        working-directory: apps/android
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -73,13 +73,13 @@ jobs:
       - name: Upload builds
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: android-tv-builds
+          name: android-builds
           path: |
-            android-tv/app/build/outputs/apk/debug/*.apk
-            android-tv/app/build/outputs/apk/release/*.apk
-            android-tv/app/build/outputs/app-release-unsigned.aab
-            android-tv/app/build/outputs/mapping/release/mapping.txt
-            android-tv/app/build/outputs/SHA256SUMS
+            apps/android/app/build/outputs/apk/debug/*.apk
+            apps/android/app/build/outputs/apk/release/*.apk
+            apps/android/app/build/outputs/app-release-unsigned.aab
+            apps/android/app/build/outputs/mapping/release/mapping.txt
+            apps/android/app/build/outputs/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
 
@@ -87,10 +87,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: android-tv-reports
+          name: android-reports
           path: |
-            android-tv/app/build/reports
-            android-tv/app/build/test-results
+            apps/android/app/build/reports
+            apps/android/app/build/test-results
           if-no-files-found: ignore
           retention-days: 14
 
@@ -132,16 +132,16 @@ jobs:
           profile: tv_1080p
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot-save -gpu swiftshader_indirect
-          working-directory: android-tv
+          working-directory: apps/android
           script: ./gradlew :app:connectedDebugAndroidTest --console=plain
 
       - name: Upload instrumentation reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: android-tv-instrumentation
+          name: android-instrumentation
           path: |
-            android-tv/app/build/reports/androidTests
-            android-tv/app/build/outputs/androidTest-results
+            apps/android/app/build/reports/androidTests
+            apps/android/app/build/outputs/androidTest-results
           if-no-files-found: ignore
           retention-days: 14

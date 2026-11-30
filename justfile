@@ -2,28 +2,28 @@
 default:
     @just --list
 
-# Run Remix/Vite with live reload. Example: just dev 9021
+# Run Remix/Vite with live reload. Example: just serve 9021
 # An occupied port fails instead of silently changing the login origin.
-dev port="9001" host="127.0.0.1":
-    bun run dev --host {{ quote(host) }} --port {{ quote(port) }} --strictPort
+serve port="9001" host="127.0.0.1":
+    bun run --cwd apps/web dev --host {{ quote(host) }} --port {{ quote(port) }} --strictPort
 
 # Run the same lint, type, and test checks as CI.
 check:
-    bun run lint
-    bun run typecheck
-    bun run test
+    bun run --cwd apps/web lint
+    bun run --cwd apps/web typecheck
+    bun run --cwd apps/web test
 
 # Run the test suite once.
 test:
-    bun run test
+    bun run --cwd apps/web test
 
-# Build the production client and server.
+# Build the production web app.
 build:
-    bun run build
+    bun run --cwd apps/web build
 
 # Serve the production build (run just build first; no live reload).
 start:
-    bun run start
+    bun run --cwd apps/web start
 
 # Preview release notes with git-cliff. Example: just release-notes --latest
 release-notes *args="--unreleased --bump":

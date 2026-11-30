@@ -81,7 +81,7 @@ android {
 }
 
 tasks.withType<Test>().configureEach {
-    systemProperty("watchtower.contracts", rootProject.projectDir.resolve("../contracts").absolutePath)
+    systemProperty("watchtower.contracts", rootProject.projectDir.resolve("../../contracts").canonicalPath)
 }
 
 dependencies {

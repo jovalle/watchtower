@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Audits native libraries in an APK for ABI coverage and 16 KB page-size compatibility (zip + ELF alignment).
-# Usage: scripts/tv-e2e/audit-16kb.sh <apk>
+# Usage: apps/android/scripts/release/audit-16kb.sh <apk>
 set -euo pipefail
 apk="$1"
 bt="${ANDROID_HOME:-$HOME/Library/Android/sdk}/build-tools/36.0.0"
