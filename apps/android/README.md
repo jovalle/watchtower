@@ -4,6 +4,14 @@ Watchtower for Android is one native Kotlin APK for Android TV, Google TV, and A
 
 `MainActivity` checks for the leanback feature at startup. TVs get the Luma TV interface; phones get the touch interface with casting and offline downloads. Both share pairing, the API client, playback, and Watch Together. TVs pair as `platform: "android-tv"` and phones as `platform: "android"`.
 
+## Install Watchtower
+
+On Android TV or Google TV, open [Downloader by AFTVnews](https://play.google.com/store/apps/details?id=com.esaba.downloader) and enter `https://watchtower.zip/android.apk`. If Android prompts you, choose **Settings** and allow Downloader to install apps. Return to the installer and choose **Install**. Open **Watchtower** and pair it with your server.
+
+On a phone, [download the APK](https://watchtower.zip/android.apk) in your browser and open the downloaded file to install it.
+
+To update, use the same URL and install the new version over the existing app. For version-specific downloads and checksums, see [GitHub Releases](https://github.com/jovalle/watchtower/releases).
+
 ## Requirements
 
 - macOS, Linux, or Windows with an Android SDK installation.
