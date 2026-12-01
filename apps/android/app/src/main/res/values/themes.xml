@@ -9,8 +9,9 @@
         <item name="android:windowBackground">@color/background</item>
         <item name="android:colorBackground">@color/background</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
         <item name="colorPrimary">#FF23201C</item>
         <item name="colorAccent">#FFF5B544</item>
     </style>
-    <color name="background">#FF0A0A0A</color>
+    <color name="background">#FF100F0E</color>
 </resources>

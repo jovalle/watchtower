@@ -1,8 +1,11 @@
 package io.github.jovalle.watchtower.tv
 
 import android.content.Intent
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.fragment.app.FragmentActivity
 import io.github.jovalle.watchtower.tv.luma.LumaApp
 
@@ -10,7 +13,13 @@ class MainActivity : FragmentActivity() {
     private val graph get() = (application as WatchtowerApp).graph
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        if (!graph.isTelevision) setTheme(R.style.Theme_Watchtower_Phone)
+        if (!graph.isTelevision) {
+            setTheme(R.style.Theme_Watchtower_Phone)
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+                navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            )
+        }
         super.onCreate(savedInstanceState)
         if (!graph.isTelevision) {
             graph.caster

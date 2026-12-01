@@ -13,6 +13,7 @@ import coil3.disk.DiskCache
 import coil3.map.Mapper
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
 import io.github.jovalle.watchtower.tv.api.HttpClients
 import io.github.jovalle.watchtower.tv.api.SessionSnapshot
 import io.github.jovalle.watchtower.tv.api.WatchtowerApi
@@ -121,6 +122,7 @@ class AppGraph(private val app: Application) {
         imageLoader?.second?.shutdown()
         val client = http.forSession(snapshot)
         val loader = ImageLoader.Builder(app)
+            .crossfade(220)
             .components {
                 add(
                     Mapper<String, String> { data, _ ->
