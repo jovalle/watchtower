@@ -612,11 +612,21 @@ describe("artwork warmer (warmer.server)", () => {
 
     startArtworkWarm({ localConcurrency: 1, localDelayMs: 50, externalDelayMs: 0 });
 
-    // Allow discovery + real fs checks (hasCachedImage) + initial 429 request to run
-    for (let i = 0; i < 100 && imageCallTimes.length === 0; i++) {
-      await vi.advanceTimersByTimeAsync(20);
+    // Allow discovery + real fs checks (hasCachedImage/initDiskCache) + initial 429 request
+    // while advancing only the single 50ms localDelayMs interval between metadata batch and item 1.
+    for (
+      let i = 0;
+      i < 200 && !fetchMock.mock.calls.some(([u]) => String(u).includes("/library/metadata/"));
+      i++
+    ) {
       await realTick();
     }
+    await realTick();
+    await vi.advanceTimersByTimeAsync(50);
+    for (let i = 0; i < 200 && imageCallTimes.length === 0; i++) {
+      await realTick();
+    }
+    await realTick();
     expect(imageCallTimes).toHaveLength(1);
     expect(imageCallTimes[0].source).toBe("/library/metadata/1/thumb/111");
 
@@ -627,14 +637,14 @@ describe("artwork warmer (warmer.server)", () => {
 
     // Advance past first Retry-After (2s total from initial 429) -> retry 1 fires
     await vi.advanceTimersByTimeAsync(600);
-    for (let i = 0; i < 50 && imageCallTimes.length < 2; i++) {
+    for (let i = 0; i < 100 && imageCallTimes.length < 2; i++) {
       await realTick();
     }
     expect(imageCallTimes.length).toBeGreaterThanOrEqual(2);
     expect(imageCallTimes[1].at - imageCallTimes[0].at).toBeGreaterThanOrEqual(2000);
 
     // Advance past retry 2 (4s) + item 2 backoff (8s) + disk writes/prune
-    for (let i = 0; i < 100 && getArtworkWarmStatus().running; i++) {
+    for (let i = 0; i < 200 && getArtworkWarmStatus().running; i++) {
       await vi.advanceTimersByTimeAsync(1000);
       await realTick();
     }
@@ -741,14 +751,14 @@ describe("artwork warmer (warmer.server)", () => {
     expect(fetchMock).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(2_000);
-    for (let i = 0; i < 100 && mod.getArtworkWarmStatus().running; i++) {
+    for (let i = 0; i < 200 && mod.getArtworkWarmStatus().running; i++) {
       await realTick();
     }
     expect(mod.getArtworkWarmStatus().running).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(6 * 60 * 60 * 1000);
-    for (let i = 0; i < 100 && (fetchMock.mock.calls.length < 2 || mod.getArtworkWarmStatus().running); i++) {
+    for (let i = 0; i < 200 && (fetchMock.mock.calls.length < 2 || mod.getArtworkWarmStatus().running); i++) {
       await realTick();
     }
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -794,8 +804,21 @@ describe("artwork warmer (warmer.server)", () => {
       externalDelayMs: 500,
     });
 
-    for (let i = 0; i < 100 && getArtworkWarmStatus().running; i++) {
-      await vi.advanceTimersByTimeAsync(500);
+    // Wait for the 1st external portrait fetch before advancing fake timers so real fs I/O
+    // inside getOrFetchCachedImage cannot consume the 500ms pacing interval.
+    for (let i = 0; i < 200 && externalCallTimes.length < 1; i++) {
+      await realTick();
+    }
+    expect(externalCallTimes).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(500);
+    for (let i = 0; i < 200 && externalCallTimes.length < 2; i++) {
+      await realTick();
+    }
+    expect(externalCallTimes).toHaveLength(2);
+
+    await vi.advanceTimersByTimeAsync(500);
+    for (let i = 0; i < 200 && (externalCallTimes.length < 3 || getArtworkWarmStatus().running); i++) {
       await realTick();
     }
 
@@ -870,10 +893,11 @@ describe("artwork warmer (warmer.server)", () => {
     startArtworkWarm({ localConcurrency: 1, localDelayMs: 0, externalDelayMs: 0 });
 
     // Run through 404, HTML, and first 429 (Retry-After: 120 -> capped at 60s)
-    for (let i = 0; i < 100 && !imageCalls.some((c) => c.url === "/library/metadata/3/thumb/cap"); i++) {
-      await vi.advanceTimersByTimeAsync(10);
+    // without advancing fake timers so real fs latency cannot drift the 60s timer.
+    for (let i = 0; i < 200 && !imageCalls.some((c) => c.url === "/library/metadata/3/thumb/cap"); i++) {
       await realTick();
     }
+    await realTick();
 
     // 404 must not trigger fallbackUrl
     expect(imageCalls.some((c) => c.url === "fallback:/library/metadata/1/thumb/404")).toBe(false);
@@ -884,9 +908,7 @@ describe("artwork warmer (warmer.server)", () => {
     expect(imageCalls.filter((c) => c.url === "/library/metadata/3/thumb/cap")).toHaveLength(1);
 
     await vi.advanceTimersByTimeAsync(1_500);
-    await realTick();
-    for (let i = 0; i < 100 && getArtworkWarmStatus().running; i++) {
-      await vi.advanceTimersByTimeAsync(100);
+    for (let i = 0; i < 200 && getArtworkWarmStatus().running; i++) {
       await realTick();
     }
 

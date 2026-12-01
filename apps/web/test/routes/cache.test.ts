@@ -96,6 +96,13 @@ vi.mock("~/lib/cache/warmer.server", () => ({
 
 import { action, loader } from "~/routes/api.cache";
 import SettingsPage from "~/routes/app.settings";
+import { Toaster } from "~/components/ui";
+
+async function flushAsync(turns = 5) {
+  for (let i = 0; i < turns; i++) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+}
 
 beforeEach(() => {
   mocks.dataPath = mkdtempSync(join(tmpdir(), "wt-cache-route-"));
@@ -416,7 +423,14 @@ function renderSettings(isOwner: boolean) {
       loader: () => loaderData,
     },
   ]);
-  return render(React.createElement(RouterProvider, { router }));
+  return render(
+    React.createElement(
+      React.Fragment,
+      null,
+      React.createElement(RouterProvider, { router }),
+      React.createElement(Toaster)
+    )
+  );
 }
 
 describe("SettingsPage Artwork Cache panel", () => {
@@ -541,13 +555,16 @@ describe("SettingsPage Artwork Cache panel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear Artwork Cache" }));
     expect(screen.getByRole("button", { name: "Confirm Clear" })).toBeInTheDocument();
 
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
     fireEvent.click(screen.getByRole("button", { name: "Warm Artwork Cache" }));
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Stop Warming" })).toBeInTheDocument();
+    await act(async () => {
+      await flushAsync();
     });
+
+    expect(screen.getByRole("button", { name: "Stop Warming" })).toBeInTheDocument();
+    expect(screen.getByText("Warming Catalog Artwork...")).toBeInTheDocument();
+    expect(screen.getByText("Artwork warming started")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Confirm Clear" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Clear Artwork Cache" })).toBeDisabled();
     expect(fetchMock).toHaveBeenCalledWith(
@@ -562,19 +579,21 @@ describe("SettingsPage Artwork Cache panel", () => {
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
+      await flushAsync();
     });
     expect(fetchMock.mock.calls.length).toBeGreaterThan(callsAfterWarm);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
+      await flushAsync();
     });
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Warm Artwork Cache" })).toBeInTheDocument();
-    });
+    expect(screen.getByRole("button", { name: "Warm Artwork Cache" })).toBeInTheDocument();
+    expect(screen.getByText("Warming Complete")).toBeInTheDocument();
 
     const callsAfterDone = fetchMock.mock.calls.length;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6000);
+      await flushAsync();
     });
     expect(fetchMock.mock.calls.length).toBe(callsAfterDone);
 
@@ -590,6 +609,7 @@ describe("SettingsPage Artwork Cache panel", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Warm Artwork Cache" })).toBeInTheDocument();
     });
+    expect(screen.getByText("Warming Stopped")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Clear Artwork Cache" })).toBeEnabled();
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/cache",
@@ -607,5 +627,375 @@ describe("SettingsPage Artwork Cache panel", () => {
     });
     expect(screen.getByText("0 cached files")).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith("/api/cache?scope=images", { method: "DELETE" });
+  });
+
+  it("renders title-cased phase headings for seasons/cast, episodes, and failed runs", async () => {
+    let phase: WarmStatus["phase"] = "seasons_and_cast";
+    let running = true;
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/cache") {
+        return Response.json({
+          images: {
+            diskBytes: 1024,
+            diskMaxBytes: 2048 * 1024 * 1024,
+            diskItems: 1,
+            memorySize: 0,
+            memoryItems: 0,
+            memoryMaxSize: 100 * 1024 * 1024,
+            cacheDir: "/tmp/images",
+          },
+          warmer: {
+            running,
+            phase,
+            total: 10,
+            completed: 2,
+            skipped: 0,
+            failed: 0,
+            bytesWritten: 200,
+            startedAt: 1700000000000,
+            finishedAt: running ? null : 1700000002000,
+            lastError: phase === "error" ? "Upstream failure" : null,
+          },
+        });
+      }
+      return Response.json({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    renderSettings(true);
+    await act(async () => {
+      await flushAsync();
+    });
+    expect(screen.getByText("Warming Seasons and Cast...")).toBeInTheDocument();
+
+    phase = "episodes";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+      await flushAsync();
+    });
+    expect(screen.getByText("Warming Episode Stills...")).toBeInTheDocument();
+
+    phase = "error";
+    running = false;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+      await flushAsync();
+    });
+    expect(screen.getByText("Warming Failed")).toBeInTheDocument();
+    expect(screen.getByText("Upstream failure")).toBeInTheDocument();
+  });
+
+  it("polls sequentially without overlap, ignores aborted poll results after Stop Warming, and stops on 403 and unmount", async () => {
+    const pollResolvers: Array<(res: Response) => void> = [];
+    let pollCalls = 0;
+    let currentPhase: WarmStatus["phase"] = "idle";
+    let currentRunning = false;
+
+    const makeStatsResponse = (
+      warmerOverrides: Partial<WarmStatus> = {}
+    ) =>
+      Response.json({
+        images: {
+          diskBytes: 1024,
+          diskMaxBytes: 2048 * 1024 * 1024,
+          diskItems: 2,
+          memorySize: 0,
+          memoryItems: 0,
+          memoryMaxSize: 100 * 1024 * 1024,
+          cacheDir: "/tmp/images",
+        },
+        warmer: {
+          running: currentRunning,
+          phase: currentPhase,
+          total: 10,
+          completed: 0,
+          skipped: 0,
+          failed: 0,
+          bytesWritten: 0,
+          startedAt: null,
+          finishedAt: null,
+          lastError: null,
+          ...warmerOverrides,
+        },
+      });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+
+      if (url === "/api/cache" && method === "GET") {
+        if (!currentRunning && currentPhase === "idle") {
+          return makeStatsResponse();
+        }
+        if (!currentRunning && currentPhase === "stopped") {
+          return makeStatsResponse({ running: false, phase: "stopped" });
+        }
+        pollCalls += 1;
+        return new Promise<Response>((resolve) => {
+          pollResolvers.push(resolve);
+        });
+      }
+
+      if (url === "/api/cache" && method === "POST") {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        if (body.action === "warm") {
+          currentRunning = true;
+          currentPhase = "catalog";
+          return Response.json({
+            ok: true,
+            warmer: {
+              running: true,
+              phase: "catalog",
+              total: 10,
+              completed: 0,
+              skipped: 0,
+              failed: 0,
+              bytesWritten: 0,
+              startedAt: 1700000000000,
+              finishedAt: null,
+              lastError: null,
+            },
+          });
+        }
+        if (body.action === "stop") {
+          currentRunning = false;
+          currentPhase = "stopped";
+          return Response.json({
+            ok: true,
+            warmer: {
+              running: false,
+              phase: "stopped",
+              total: 10,
+              completed: 1,
+              skipped: 0,
+              failed: 0,
+              bytesWritten: 0,
+              startedAt: 1700000000000,
+              finishedAt: 1700000003000,
+              lastError: null,
+            },
+          });
+        }
+      }
+
+      return Response.json({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    renderSettings(true);
+    await act(async () => {
+      await flushAsync();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Warm Artwork Cache" }));
+    await act(async () => {
+      await flushAsync();
+    });
+    expect(screen.getByText("Warming Catalog Artwork...")).toBeInTheDocument();
+
+    // Advance 2000ms -> first poll starts and stays pending
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+      await flushAsync();
+    });
+    expect(pollCalls).toBe(1);
+
+    // Advancing another 6000ms while poll #1 is still in flight must NOT overlap a second poll
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+      await flushAsync();
+    });
+    expect(pollCalls).toBe(1);
+
+    // Resolve poll #1 -> next poll only schedules 2000ms AFTER poll #1 finished
+    const resolveFirstPoll = pollResolvers.shift();
+    expect(resolveFirstPoll).toBeTypeOf("function");
+    await act(async () => {
+      resolveFirstPoll?.(makeStatsResponse({ running: true, phase: "catalog", completed: 3 }));
+      await flushAsync();
+    });
+    expect(pollCalls).toBe(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1999);
+      await flushAsync();
+    });
+    expect(pollCalls).toBe(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+      await flushAsync();
+    });
+    expect(pollCalls).toBe(2);
+
+    // Stop warming while poll #2 is in flight, then resolve stale poll #2 with running: true
+    const resolveStalePoll = pollResolvers.shift();
+    expect(resolveStalePoll).toBeTypeOf("function");
+    fireEvent.click(screen.getByRole("button", { name: "Stop Warming" }));
+    await act(async () => {
+      await flushAsync();
+    });
+    expect(screen.getByText("Warming Stopped")).toBeInTheDocument();
+
+    await act(async () => {
+      resolveStalePoll?.(makeStatsResponse({ running: true, phase: "catalog", completed: 99 }));
+      await flushAsync();
+    });
+    expect(screen.getByText("Warming Stopped")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Warm Artwork Cache" })).toBeInTheDocument();
+
+    // Verify 403 during active polling stops polling cleanly and surfaces error
+    pollCalls = 0;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url === "/api/cache" && method === "POST") {
+        currentRunning = true;
+        currentPhase = "catalog";
+        return Response.json({
+          ok: true,
+          warmer: {
+            running: true,
+            phase: "catalog",
+            total: 10,
+            completed: 0,
+            skipped: 0,
+            failed: 0,
+            bytesWritten: 0,
+            startedAt: 1700000000000,
+            finishedAt: null,
+            lastError: null,
+          },
+        });
+      }
+      if (url === "/api/cache" && method === "GET") {
+        pollCalls += 1;
+        return Response.json(
+          { error: "Only the server owner can manage the cache" },
+          { status: 403 }
+        );
+      }
+      return Response.json({});
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Warm Artwork Cache" }));
+    await act(async () => {
+      await flushAsync();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+      await flushAsync();
+    });
+    expect(pollCalls).toBe(1);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Only the server owner can manage the cache"
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+      await flushAsync();
+    });
+    expect(pollCalls).toBe(1);
+
+    // Unmount stops an active polling timer cleanly
+    cleanup();
+    pollCalls = 0;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url === "/api/cache" && method === "GET") {
+        pollCalls += 1;
+        return makeStatsResponse({ running: true, phase: "catalog" });
+      }
+      return Response.json({});
+    });
+
+    const { unmount: unmountRunning } = renderSettings(true);
+    await act(async () => {
+      await flushAsync();
+    });
+    expect(pollCalls).toBe(1);
+
+    unmountRunning();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+      await flushAsync();
+    });
+    expect(pollCalls).toBe(1);
+  });
+
+  it("surfaces error state instead of toast when POST warm returns phase=error", async () => {
+    let warmLastError: string | null = "Plex server is not configured";
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url === "/api/cache" && method === "GET") {
+        return Response.json({
+          images: {
+            diskBytes: 0,
+            diskMaxBytes: 2048 * 1024 * 1024,
+            diskItems: 0,
+            memorySize: 0,
+            memoryItems: 0,
+            memoryMaxSize: 100 * 1024 * 1024,
+            cacheDir: "/tmp/images",
+          },
+          warmer: {
+            running: false,
+            phase: "idle",
+            total: 0,
+            completed: 0,
+            skipped: 0,
+            failed: 0,
+            bytesWritten: 0,
+            startedAt: null,
+            finishedAt: null,
+            lastError: null,
+          },
+        });
+      }
+      if (url === "/api/cache" && method === "POST") {
+        return Response.json({
+          ok: true,
+          warmer: {
+            running: false,
+            phase: "error",
+            total: 0,
+            completed: 0,
+            skipped: 0,
+            failed: 0,
+            bytesWritten: 0,
+            startedAt: null,
+            finishedAt: 1700000001000,
+            lastError: warmLastError,
+          },
+        });
+      }
+      return Response.json({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderSettings(true);
+    await waitFor(() => {
+      expect(screen.getByText("0 MB / 2,048 MB")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Warm Artwork Cache" }));
+    await waitFor(() => {
+      expect(screen.getByText("Warming Failed")).toBeInTheDocument();
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("Plex server is not configured");
+    expect(screen.queryByText("Artwork warming started")).not.toBeInTheDocument();
+
+    warmLastError = null;
+    fireEvent.click(screen.getByRole("button", { name: "Warm Artwork Cache" }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Failed to start artwork warming");
+    });
+    expect(screen.queryByText("Artwork warming started")).not.toBeInTheDocument();
   });
 });

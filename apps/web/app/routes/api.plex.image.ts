@@ -21,6 +21,15 @@ import {
 } from "~/lib/cache/image-cache.server";
 import { resolveImageTarget } from "~/lib/plex/image-proxy.server";
 
+function parseQueryDimension(value: string | null): number | null {
+  if (value === null) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 4000) return null;
+  return parsed;
+}
+
 function responseFromFetchError(error: ImageFetchError, path: string): Response {
   if (error.kind === "rate_limited") {
     return new Response(
@@ -92,6 +101,8 @@ function responseFromFetchError(error: ImageFetchError, path: string): Response 
 export async function loader({ request }: LoaderFunctionArgs) {
   const url = new URL(request.url);
   const path = url.searchParams.get("path");
+  const width = parseQueryDimension(url.searchParams.get("width"));
+  const height = parseQueryDimension(url.searchParams.get("height"));
 
   // Use the user's server token if available, otherwise fall back to the
   // admin PLEX_TOKEN for unauthenticated image requests (e.g. guest users
@@ -106,7 +117,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
     return new Response("Missing path parameter", { status: 400 });
   }
 
-  const target = resolveImageTarget(path, token, env.PLEX_SERVER_URL);
+  const target = resolveImageTarget(path, token, env.PLEX_SERVER_URL, {
+    width,
+    height,
+  });
   if (!target) {
     return new Response("Image path not allowed", { status: 400 });
   }
@@ -123,6 +137,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
           headers: {
             Accept: "image/*",
           },
+          signal: AbortSignal.timeout(10_000),
         });
 
         if (!plexResponse.ok && plexResponse.status !== 404 && target.fallbackUrl) {
@@ -131,6 +146,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
             headers: {
               Accept: "image/*",
             },
+            signal: AbortSignal.timeout(10_000),
           });
         }
 

@@ -196,17 +196,17 @@ function formatMegabytes(bytes: number): string {
 function formatWarmPhase(phase: WarmPhase): string {
   switch (phase) {
     case "catalog":
-      return "Warming catalog artwork...";
+      return "Warming Catalog Artwork...";
     case "seasons_and_cast":
-      return "Warming seasons and cast...";
+      return "Warming Seasons and Cast...";
     case "episodes":
-      return "Warming episode stills...";
+      return "Warming Episode Stills...";
     case "done":
-      return "Warming complete";
+      return "Warming Complete";
     case "stopped":
-      return "Warming stopped";
+      return "Warming Stopped";
     case "error":
-      return "Warming failed";
+      return "Warming Failed";
     case "idle":
     default:
       return "Idle";
@@ -221,42 +221,96 @@ function ArtworkCachePanel() {
   const [clearStatus, setClearStatus] = useState<ClearCacheStatus>("idle");
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+  const mountAbortRef = useRef<AbortController | null>(null);
+  const pollAbortRef = useRef<AbortController | null>(null);
 
-  const refreshCacheStatus = useCallback(async (signal?: AbortSignal) => {
-    const response = await fetch("/api/cache", { signal });
-    const data = await response.json().catch(() => null);
-    if (!response.ok) {
-      throw new Error(data?.error || "Failed to load artwork cache status");
-    }
-    if (data?.images && data?.warmer) {
-      setImages(data.images);
-      setWarmer(data.warmer);
-    }
-  }, []);
+  const refreshCacheStatus = useCallback(
+    async (signal?: AbortSignal): Promise<WarmStatus | null> => {
+      const response = await fetch("/api/cache", { signal });
+      if (signal?.aborted) return null;
+      const data = await response.json().catch(() => null);
+      if (signal?.aborted) return null;
+      if (!response.ok) {
+        const error = new Error(
+          data?.error || "Failed to load artwork cache status"
+        ) as Error & { status?: number };
+        error.status = response.status;
+        throw error;
+      }
+      if (data?.images && data?.warmer) {
+        setImages(data.images);
+        setWarmer(data.warmer);
+        return data.warmer as WarmStatus;
+      }
+      return null;
+    },
+    []
+  );
 
   useEffect(() => {
     const controller = new AbortController();
+    mountAbortRef.current = controller;
     void refreshCacheStatus(controller.signal).catch((err) => {
       if (controller.signal.aborted) return;
       setErrorMessage(
         err instanceof Error ? err.message : "Failed to load artwork cache status"
       );
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (mountAbortRef.current === controller) {
+        mountAbortRef.current = null;
+      }
+    };
   }, [refreshCacheStatus]);
 
   useEffect(() => {
     if (!warmer?.running) return;
     const controller = new AbortController();
-    const timer = setInterval(() => {
-      void refreshCacheStatus(controller.signal).catch(() => {
+    pollAbortRef.current = controller;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleNext = () => {
+      if (controller.signal.aborted) return;
+      timer = setTimeout(() => {
+        void pollOnce();
+      }, 2000);
+    };
+
+    const pollOnce = async () => {
+      if (controller.signal.aborted) return;
+      let shouldContinue = true;
+      try {
+        const nextWarmer = await refreshCacheStatus(controller.signal);
+        if (nextWarmer && !nextWarmer.running) {
+          shouldContinue = false;
+        }
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        const status = (err as { status?: number } | null)?.status;
+        if (status === 401 || status === 403) {
+          shouldContinue = false;
+          setErrorMessage(
+            err instanceof Error ? err.message : "Failed to load artwork cache status"
+          );
+        }
         // Ignore transient polling failures while warming is active
-      });
-    }, 2000);
+      }
+      if (shouldContinue && !controller.signal.aborted) {
+        scheduleNext();
+      }
+    };
+
+    scheduleNext();
 
     return () => {
       controller.abort();
-      clearInterval(timer);
+      if (pollAbortRef.current === controller) {
+        pollAbortRef.current = null;
+      }
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
     };
   }, [warmer?.running, refreshCacheStatus]);
 
@@ -295,12 +349,18 @@ function ArtworkCachePanel() {
               : "Failed to stop artwork warming")
         );
       }
+      mountAbortRef.current?.abort();
+      pollAbortRef.current?.abort();
       if (data?.warmer) {
         setWarmer(data.warmer);
       }
       if (action === "stop") {
         await refreshCacheStatus().catch(() => {});
         toast("Artwork warming stopped");
+      } else if (data?.warmer?.phase === "error") {
+        setErrorMessage(
+          data.warmer.lastError || "Failed to start artwork warming"
+        );
       } else {
         toast("Artwork warming started");
       }
@@ -330,6 +390,8 @@ function ArtworkCachePanel() {
       if (!response.ok) {
         throw new Error(data?.error || "Failed to clear artwork cache");
       }
+      mountAbortRef.current?.abort();
+      pollAbortRef.current?.abort();
       await refreshCacheStatus().catch(() => {});
       setClearStatus("success");
       setStatusMessage("Artwork cache cleared");
@@ -346,6 +408,9 @@ function ArtworkCachePanel() {
     ? Math.min(100, Math.round((images.diskBytes / Math.max(1, images.diskMaxBytes)) * 100))
     : 0;
   const processed = warmer ? warmer.completed + warmer.skipped + warmer.failed : 0;
+  const showsWarmerCard = Boolean(
+    warmer && (warmer.running || warmer.phase !== "idle" || warmer.total > 0)
+  );
 
   return (
     <div className="mt-6 border-t border-border-subtle pt-6">
@@ -382,7 +447,7 @@ function ArtworkCachePanel() {
         </div>
       )}
 
-      {warmer && (warmer.running || warmer.phase !== "idle" || warmer.total > 0) && (
+      {showsWarmerCard && warmer && (
         <div className="mb-4 rounded-md border border-border-subtle bg-background-primary/40 p-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-2 font-medium text-foreground-primary">
@@ -520,7 +585,7 @@ function ArtworkCachePanel() {
         </div>
       )}
 
-      {errorMessage && (
+      {errorMessage && !(showsWarmerCard && warmer?.lastError === errorMessage) && (
         <div
           role="alert"
           className="mt-3 flex min-w-0 items-center gap-2 break-words text-red-400 [&>svg]:shrink-0"

@@ -358,8 +358,93 @@ describe("image proxy routes", () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
       "http://plex:32400/photo/:/transcode?width=400&height=600&minSize=1&upscale=1&format=webp&url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2&X-Plex-Token=session-tok"
     );
+    expect(fetchMock.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
     expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
       "http://plex:32400/library/metadata/1/thumb/2?X-Plex-Token=session-tok"
+    );
+    expect(fetchMock.mock.calls[1]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("api.plex.image parses top-level width/height query params, ignores invalid values, and matches embedded/native cache keys", async () => {
+    fetchMock.mockImplementation(async () =>
+      new Response(Uint8Array.from([1, 2, 3]), {
+        status: 200,
+        headers: { "Content-Type": "image/webp" },
+      })
+    );
+
+    const topLevelRes = await plexImageLoader({
+      request: new Request(
+        "http://localhost/api/plex/image?path=" +
+          encodeURIComponent("/library/metadata/1/thumb/2") +
+          "&width=400&height=600"
+      ),
+      params: {},
+      context: {},
+    });
+
+    expect(topLevelRes.status).toBe(200);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      "http://plex:32400/photo/:/transcode?width=400&height=600&minSize=1&upscale=1&format=webp&url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2&X-Plex-Token=session-tok"
+    );
+    expect(fetchMock.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+
+    await plexImageLoader({
+      request: new Request(
+        "http://localhost/api/plex/image?path=" +
+          encodeURIComponent("/library/metadata/1/thumb/2?width=400&height=600")
+      ),
+      params: {},
+      context: {},
+    });
+
+    await nativeImageLoader({
+      request: new Request(
+        "http://localhost/api/v1/images?src=" +
+          encodeURIComponent("/library/metadata/1/thumb/2") +
+          "&w=400&h=600"
+      ),
+      params: {},
+      context: {},
+    });
+
+    const [topLevelKey, , topLevelOpts] = mockGetOrFetchCachedImage.mock.calls[0]!;
+    const [embeddedKey, , embeddedOpts] = mockGetOrFetchCachedImage.mock.calls[1]!;
+    const [nativeKey, , nativeOpts] = mockGetOrFetchCachedImage.mock.calls[2]!;
+    expect(topLevelKey).toBe(embeddedKey);
+    expect(topLevelKey).toBe(nativeKey);
+    expect(topLevelOpts).toEqual({ immutable: true });
+    expect(embeddedOpts).toEqual({ immutable: true });
+    expect(nativeOpts).toEqual({ immutable: true });
+
+    fetchMock.mockClear();
+    const invalidDimsRes = await plexImageLoader({
+      request: new Request(
+        "http://localhost/api/plex/image?path=" +
+          encodeURIComponent("/library/metadata/1/thumb/2") +
+          "&width=0&height=4001"
+      ),
+      params: {},
+      context: {},
+    });
+    expect(invalidDimsRes.status).toBe(200);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      "http://plex:32400/library/metadata/1/thumb/2?X-Plex-Token=session-tok"
+    );
+
+    fetchMock.mockClear();
+    const invalidWithEmbeddedRes = await plexImageLoader({
+      request: new Request(
+        "http://localhost/api/plex/image?path=" +
+          encodeURIComponent("/library/metadata/1/thumb/2?width=400&height=600") +
+          "&width=abc&height=-5"
+      ),
+      params: {},
+      context: {},
+    });
+    expect(invalidWithEmbeddedRes.status).toBe(200);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      "http://plex:32400/photo/:/transcode?width=400&height=600&minSize=1&upscale=1&format=webp&url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2&X-Plex-Token=session-tok"
     );
   });
 
