@@ -130,6 +130,13 @@ async function handleDelete(request: Request) {
   }
   const scope: CacheScope = scopeParam;
 
+  if ((scope === "images" || scope === "all") && getArtworkWarmStatus().running) {
+    return json(
+      { error: "Stop artwork warming before clearing the artwork cache." },
+      { status: 409 }
+    );
+  }
+
   if (scope === "images") {
     await clearCache();
     console.log("[Cache API] Cleared artwork disk cache");

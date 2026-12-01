@@ -5,6 +5,7 @@ import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WarmStatus } from "~/lib/cache/warmer.server";
 
 const mocks = vi.hoisted(() => ({
   dataPath: "",
@@ -50,9 +51,9 @@ const mocks = vi.hoisted(() => ({
     finishedAt: 1700000005000,
     lastError: null,
   })),
-  getArtworkWarmStatus: vi.fn(() => ({
+  getArtworkWarmStatus: vi.fn((): WarmStatus => ({
     running: false,
-    phase: "idle" as const,
+    phase: "idle",
     total: 0,
     completed: 0,
     skipped: 0,
@@ -294,6 +295,93 @@ describe("api.cache route", () => {
     });
     expect(invalidScopeRes.status).toBe(400);
   });
+
+  it("returns 409 on DELETE scope=images or scope=all while warmer is running, while scope=plex succeeds", async () => {
+    const plexDir = join(mocks.dataPath, "plex");
+    mkdirSync(plexDir, { recursive: true });
+    writeFileSync(join(plexDir, "library.json"), "{}");
+
+    mocks.getArtworkWarmStatus.mockReturnValueOnce({
+      running: true,
+      phase: "catalog",
+      total: 100,
+      completed: 10,
+      skipped: 0,
+      failed: 0,
+      bytesWritten: 1024,
+      startedAt: 1700000000000,
+      finishedAt: null,
+      lastError: null,
+    });
+
+    const imagesRes = await action({
+      request: makeRequest("http://watchtower.test/api/cache?scope=images", {
+        method: "DELETE",
+      }),
+      params: {},
+      context: {},
+    });
+    expect(imagesRes.status).toBe(409);
+    expect(await imagesRes.json()).toEqual({
+      error: "Stop artwork warming before clearing the artwork cache.",
+    });
+    expect(mocks.clearCache).not.toHaveBeenCalled();
+
+    mocks.getArtworkWarmStatus.mockReturnValueOnce({
+      running: true,
+      phase: "episodes",
+      total: 100,
+      completed: 50,
+      skipped: 0,
+      failed: 0,
+      bytesWritten: 2048,
+      startedAt: 1700000000000,
+      finishedAt: null,
+      lastError: null,
+    });
+
+    const allRes = await action({
+      request: makeRequest("http://watchtower.test/api/cache?scope=all", {
+        method: "DELETE",
+      }),
+      params: {},
+      context: {},
+    });
+    expect(allRes.status).toBe(409);
+    expect(await allRes.json()).toEqual({
+      error: "Stop artwork warming before clearing the artwork cache.",
+    });
+    expect(mocks.clearCache).not.toHaveBeenCalled();
+    expect(existsSync(join(plexDir, "library.json"))).toBe(true);
+
+    mocks.getArtworkWarmStatus.mockReturnValueOnce({
+      running: true,
+      phase: "catalog",
+      total: 100,
+      completed: 10,
+      skipped: 0,
+      failed: 0,
+      bytesWritten: 1024,
+      startedAt: 1700000000000,
+      finishedAt: null,
+      lastError: null,
+    });
+
+    const plexRes = await action({
+      request: makeRequest("http://watchtower.test/api/cache?scope=plex", {
+        method: "DELETE",
+      }),
+      params: {},
+      context: {},
+    });
+    expect(plexRes.status).toBe(200);
+    expect(await plexRes.json()).toEqual({
+      success: true,
+      cleared: 1,
+    });
+    expect(mocks.clearCache).not.toHaveBeenCalled();
+    expect(existsSync(join(plexDir, "library.json"))).toBe(false);
+  });
 });
 
 function renderSettings(isOwner: boolean) {
@@ -449,6 +537,10 @@ describe("SettingsPage Artwork Cache panel", () => {
     fireEvent.click(checkbox);
     expect(checkbox).not.toBeChecked();
 
+    // Open clear confirmation, then start warming: confirmation should collapse and clear button stay disabled while running
+    fireEvent.click(screen.getByRole("button", { name: "Clear Artwork Cache" }));
+    expect(screen.getByRole("button", { name: "Confirm Clear" })).toBeInTheDocument();
+
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
 
     fireEvent.click(screen.getByRole("button", { name: "Warm Artwork Cache" }));
@@ -456,6 +548,8 @@ describe("SettingsPage Artwork Cache panel", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Stop Warming" })).toBeInTheDocument();
     });
+    expect(screen.queryByRole("button", { name: "Confirm Clear" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Clear Artwork Cache" })).toBeDisabled();
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/cache",
       expect.objectContaining({
@@ -486,15 +580,17 @@ describe("SettingsPage Artwork Cache panel", () => {
 
     vi.useRealTimers();
 
-    // Also verify Stop Warming flow
+    // Also verify Stop Warming flow and Clear Artwork Cache disabled state while running
     fireEvent.click(screen.getByRole("button", { name: "Warm Artwork Cache" }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Stop Warming" })).toBeInTheDocument();
     });
+    expect(screen.getByRole("button", { name: "Clear Artwork Cache" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Stop Warming" }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Warm Artwork Cache" })).toBeInTheDocument();
     });
+    expect(screen.getByRole("button", { name: "Clear Artwork Cache" })).toBeEnabled();
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/cache",
       expect.objectContaining({

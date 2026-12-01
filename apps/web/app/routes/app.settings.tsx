@@ -267,6 +267,12 @@ function ArtworkCachePanel() {
     }
   }, [clearStatus]);
 
+  useEffect(() => {
+    if (warmer?.running && clearStatus === "confirming") {
+      setClearStatus("idle");
+    }
+  }, [warmer?.running, clearStatus]);
+
   const handleWarmAction = async (action: "warm" | "stop") => {
     setBusyAction(action);
     setErrorMessage("");
@@ -464,7 +470,7 @@ function ArtworkCachePanel() {
           </button>
         )}
 
-        {clearStatus === "confirming" ? (
+        {clearStatus === "confirming" && !warmer?.running ? (
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -489,7 +495,7 @@ function ArtworkCachePanel() {
           <button
             type="button"
             onClick={() => setClearStatus("confirming")}
-            disabled={clearStatus === "clearing"}
+            disabled={clearStatus === "clearing" || Boolean(warmer?.running)}
             className={buttonStyles({ variant: "secondary", size: "sm", className: "gap-2" })}
           >
             {clearStatus === "clearing" ? (
