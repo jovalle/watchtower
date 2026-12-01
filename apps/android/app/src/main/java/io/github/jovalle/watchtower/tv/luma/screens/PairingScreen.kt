@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.jovalle.watchtower.tv.BuildConfig
 import io.github.jovalle.watchtower.tv.R
 import io.github.jovalle.watchtower.tv.api.HomeProfile
 import io.github.jovalle.watchtower.tv.api.ServerAddress

@@ -73,6 +73,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -1091,10 +1092,20 @@ private fun PlaybackScrubber(
     val bufferedColor = Color.White.copy(alpha = 0.42f)
     val trackColor = Color.White.copy(alpha = 0.20f)
 
+    val sliderState = remember { SliderState(value = fraction) }
+    LaunchedEffect(fraction) {
+        if (sliderState.value != fraction) {
+            sliderState.value = fraction
+        }
+    }
+
     Column(Modifier.fillMaxWidth()) {
         Slider(
-            value = fraction,
-            onValueChange = onDrag,
+            state = sliderState,
+            onValueChange = { next ->
+                sliderState.value = next
+                onDrag(next)
+            },
             onValueChangeFinished = onCommit,
             enabled = enabled && duration > 1L,
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Playback Position" },
