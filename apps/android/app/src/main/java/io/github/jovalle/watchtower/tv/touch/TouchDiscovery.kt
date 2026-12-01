@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -135,6 +136,7 @@ internal fun TouchSearchBrowse(
     onOpen: (String) -> Unit,
     onExternal: (DiscoverItem) -> Unit,
     compact: Boolean,
+    scroll: LazyListState,
     header: (@Composable () -> Unit)? = null,
 ) {
     val local = home?.getOrNull()
@@ -142,6 +144,7 @@ internal fun TouchSearchBrowse(
     val library = local?.rows.orEmpty().filter { it.kind in setOf("recently_added", "recommendations", "collection") }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
+        state = scroll,
         contentPadding = PaddingValues(vertical = if (compact) 12.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 16.dp else 24.dp),
     ) {

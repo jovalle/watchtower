@@ -97,9 +97,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -118,6 +120,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -1206,6 +1209,7 @@ internal fun TouchSearch(
 
     var query by rememberSaveable { mutableStateOf("") }
     val grid = rememberLazyGridState()
+    val browseScroll = rememberLazyListState()
     val keyboard = LocalSoftwareKeyboardController.current
     val compact = toolbarAction != null
     val term = query.trim()
@@ -1215,8 +1219,9 @@ internal fun TouchSearch(
     var searchError by remember(session) { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(grid.isScrollInProgress) {
-        if (grid.isScrollInProgress) keyboard?.hide()
+    val scrolling = if (term.length >= 2) grid.isScrollInProgress else browseScroll.isScrollInProgress
+    LaunchedEffect(scrolling) {
+        if (scrolling) keyboard?.hide()
     }
 
     LaunchedEffect(session, term, retry) {
@@ -1388,7 +1393,7 @@ internal fun TouchSearch(
                     }
                 }
             }) else null
-            TouchSearchBrowse(home, discovery, imageLoader, onBrowseRetry, onOpen, onExternal, compact, header = recentHeader)
+            TouchSearchBrowse(home, discovery, imageLoader, onBrowseRetry, onOpen, onExternal, compact, browseScroll, header = recentHeader)
         }
     }
 }
@@ -2568,6 +2573,7 @@ private fun TouchDetailsContent(
             },
         )
         draftRating?.let { draft ->
+            val displayStars = (draft * 2).roundToInt() / 2f
             fun saveRating(value: Double?) {
                 draftRating = null
                 update("Unable to save your rating. Try again.") {
@@ -2595,19 +2601,35 @@ private fun TouchDetailsContent(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             for (star in 1..5) {
-                                val filled = draft >= star - 0.25f
+                                val fill = (displayStars - (star - 1)).coerceIn(0f, 1f)
                                 IconButton(
                                     onClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         draftRating = star.toFloat()
                                     },
                                 ) {
-                                    Icon(
-                                        painterResource(if (filled) R.drawable.symbol_star_filled else R.drawable.symbol_star),
-                                        contentDescription = if (star == 1) "1 Star" else "$star Stars",
-                                        modifier = Modifier.size(30.dp),
-                                        tint = if (filled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                    )
+                                    Box {
+                                        Icon(
+                                            painterResource(R.drawable.symbol_star),
+                                            contentDescription = if (star == 1) "1 Star" else "$star Stars",
+                                            modifier = Modifier.size(30.dp),
+                                            tint = MaterialTheme.colorScheme.outline,
+                                        )
+                                        if (fill > 0f) {
+                                            Icon(
+                                                painterResource(R.drawable.symbol_star_filled),
+                                                contentDescription = null,
+                                                modifier = Modifier.matchParentSize().drawWithContent {
+                                                    val rtl = layoutDirection == LayoutDirection.Rtl
+                                                    clipRect(
+                                                        left = if (rtl) size.width * (1f - fill) else 0f,
+                                                        right = if (rtl) size.width else size.width * fill,
+                                                    ) { this@drawWithContent.drawContent() }
+                                                },
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

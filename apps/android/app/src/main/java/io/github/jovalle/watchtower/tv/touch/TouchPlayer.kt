@@ -16,7 +16,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -26,11 +25,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -373,9 +373,10 @@ internal fun TouchPlayer(
         val latestLocked by rememberUpdatedState(screenLocked)
         val latestMayControl by rememberUpdatedState(mayControl)
 
-        Box(Modifier.fillMaxSize().onSizeChanged { surfaceWidthPx = it.width }) {
+        BoxWithConstraints(Modifier.fillMaxSize().onSizeChanged { surfaceWidthPx = it.width }) {
+            val maxQuickActionsPerRow = if (maxWidth < 480.dp) 3 else Int.MAX_VALUE
             TouchVideoSurface(controller, state, pip.anchor)
-            if (pip.active) return@Box
+            if (pip.active) return@BoxWithConstraints
 
             // Gesture layer: single tap toggles controls (or lock hint); double-tap left/right thirds seeks -10s/+10s.
             Box(
@@ -547,14 +548,6 @@ internal fun TouchPlayer(
                         },
                     )
 
-                    val status = when {
-                        state.terminalRoom -> state.roomMessage ?: "This room has ended."
-                        room?.status == RoomConnectionStatus.RECONNECTING -> "Reconnecting to Room…"
-                        activeRoom?.isHost == false && activeRoom.snapshot?.policy?.controlMode == "host_only" ->
-                            "The host controls playback."
-                        else -> state.roomMessage
-                    }
-
                     if (!state.loading && !state.buffering && !state.terminalRoom && state.error == null) {
                         if (state.postPlayMovie) {
                             Surface(
@@ -600,167 +593,176 @@ internal fun TouchPlayer(
                             )
                         }
                     }
-
-                    if (state.error == null) {
-                        Column(
-                            Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .92f))))
-                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            if (status != null) {
-                                Text(
-                                    status,
-                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White,
-                                )
-                            }
-                            if (pipError) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        "Picture-in-picture is unavailable. Check Android settings.",
-                                        modifier = Modifier.weight(1f),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color.White,
-                                    )
-                                    TextButton(onClick = { pipError = false }) { Text("Dismiss") }
-                                }
-                            }
-                            casting.error?.takeIf { route.roomId == null && !route.offline }?.let { message ->
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Color.White)
-                                    TextButton(onClick = caster::clearError) { Text("Dismiss") }
-                                }
-                            }
-                            if (activeRoom?.canResyncPlayback == true || hostDecision) {
-                                TextButton(onClick = { roomOptions = true }) { Text("Sync Options") }
-                            }
-                            state.nextDeadlineMs?.let { deadline ->
-                                NextEpisodeCountdown(
-                                    title = state.descriptor?.nextItem?.title,
-                                    deadlineMs = deadline,
-                                    canCancel = room == null || room.isHost,
-                                    onPlay = controller::playNextNow,
-                                    onCancel = controller::cancelNextCountdown,
-                                )
-                            }
-                            if (!state.terminalRoom && !state.postPlayMovie) {
-                                PlaybackScrubber(
-                                    state = state,
-                                    dragPosition = dragPosition,
-                                    enabled = mayControl,
-                                    showRemaining = showRemainingTime,
-                                    onToggleRemaining = {
-                                        interact()
-                                        showRemainingTime = !showRemainingTime
-                                    },
-                                    onDrag = { dragPosition = it },
-                                    onCommit = {
-                                        dragPosition?.let { controller.submit(PlaybackIntent.SeekTo((it * state.durationMs).toLong())) }
-                                        dragPosition = null
-                                        interact()
-                                    },
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    if (state.room == null) {
-                                        PlayerQuickAction(
-                                            icon = R.drawable.symbol_forward,
-                                            label = if (state.playbackSpeed == 1f) "Speed" else state.playbackSpeed.touchSpeedLabel(),
-                                            active = state.playbackSpeed != 1f,
-                                            onClick = { interact(); settings = PlaybackSection.SPEED },
-                                        )
-                                    }
-                                    PlayerQuickAction(
-                                        icon = R.drawable.symbol_lock,
-                                        label = "Lock",
-                                        onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            screenLocked = true
-                                            lockHintVisible = true
-                                            lockHintPulse++
-                                        },
-                                    )
-                                    if (canOpenSettings) {
-                                        PlayerQuickAction(
-                                            icon = R.drawable.symbol_subtitles,
-                                            label = "Subtitles & Audio",
-                                            onClick = { interact(); settings = PlaybackSection.SUBTITLES },
-                                        )
-                                        PlayerQuickAction(
-                                            icon = R.drawable.symbol_grid,
-                                            label = state.videoDisplayMode.touchLabel(),
-                                            active = state.videoDisplayMode != VideoDisplayMode.LETTERBOX,
-                                            onClick = { interact(); settings = PlaybackSection.DISPLAY },
-                                        )
-                                    }
-                                    pip.launch?.let { launch ->
-                                        PlayerQuickAction(
-                                            icon = R.drawable.symbol_pip,
-                                            label = "PiP",
-                                            onClick = {
-                                                pipError = !launch()
-                                                interact()
-                                            },
-                                        )
-                                    }
-                                    PlayerQuickAction(
-                                        icon = R.drawable.symbol_rotate,
-                                        label = if (landscapeLocked) "Unlock Rotation" else "Rotate",
-                                        active = landscapeLocked,
-                                        onClick = {
-                                            interact()
-                                            landscapeLocked = !landscapeLocked
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
 
-            // Independent floating Skip Intro / Skip Credits pill (always visible even when controls are hidden!).
             val skipCue = state.activeSkipCue
             val showSkip = !screenLocked && skipCue != null && mayControl && state.nextDeadlineMs == null && !state.postPlayMovie
-            val skipBottomPadding by animateDpAsState(if (showControls) 160.dp else 24.dp, label = "Skip Cue Offset")
-            AnimatedVisibility(
-                visible = showSkip,
-                enter = fadeIn() + scaleIn(initialScale = 0.92f),
-                exit = fadeOut() + scaleOut(targetScale = 0.92f),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                    .padding(end = 20.dp, bottom = skipBottomPadding),
+            Column(
+                Modifier.align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
             ) {
-                Button(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        controller.skipIntro()
-                    },
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-                    modifier = Modifier.heightIn(min = 48.dp),
+                AnimatedVisibility(
+                    visible = showSkip,
+                    enter = fadeIn() + scaleIn(initialScale = 0.92f),
+                    exit = fadeOut() + scaleOut(targetScale = 0.92f),
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .padding(end = 20.dp, bottom = if (showControls) 12.dp else 24.dp),
                 ) {
-                    Text(
-                        if (skipCue?.type == "credits") "Skip Credits" else "Skip Intro",
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Icon(painterResource(R.drawable.symbol_next), null, Modifier.size(18.dp))
+                    Button(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            controller.skipIntro()
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            if (skipCue?.type == "credits") "Skip Credits" else "Skip Intro",
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Icon(painterResource(R.drawable.symbol_next), null, Modifier.size(18.dp))
+                    }
+                }
+                AnimatedVisibility(
+                    visible = showControls && state.error == null,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                ) {
+                    val status = when {
+                        state.terminalRoom -> state.roomMessage ?: "This room has ended."
+                        room?.status == RoomConnectionStatus.RECONNECTING -> "Reconnecting to Room…"
+                        activeRoom?.isHost == false && activeRoom.snapshot?.policy?.controlMode == "host_only" ->
+                            "The host controls playback."
+                        else -> state.roomMessage
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .92f))))
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (status != null) {
+                            Text(
+                                status,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White,
+                            )
+                        }
+                        if (pipError) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    "Picture-in-picture is unavailable. Check Android settings.",
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White,
+                                )
+                                TextButton(onClick = { pipError = false }) { Text("Dismiss") }
+                            }
+                        }
+                        casting.error?.takeIf { route.roomId == null && !route.offline }?.let { message ->
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Color.White)
+                                TextButton(onClick = caster::clearError) { Text("Dismiss") }
+                            }
+                        }
+                        if (activeRoom?.canResyncPlayback == true || hostDecision) {
+                            TextButton(onClick = { roomOptions = true }) { Text("Sync Options") }
+                        }
+                        state.nextDeadlineMs?.let { deadline ->
+                            NextEpisodeCountdown(
+                                title = state.descriptor?.nextItem?.title,
+                                deadlineMs = deadline,
+                                canCancel = room == null || room.isHost,
+                                onPlay = controller::playNextNow,
+                                onCancel = controller::cancelNextCountdown,
+                            )
+                        }
+                        if (!state.terminalRoom && !state.postPlayMovie) {
+                            PlaybackScrubber(
+                                state = state,
+                                dragPosition = dragPosition,
+                                enabled = mayControl,
+                                showRemaining = showRemainingTime,
+                                onToggleRemaining = {
+                                    interact()
+                                    showRemainingTime = !showRemainingTime
+                                },
+                                onDrag = { dragPosition = it },
+                                onCommit = {
+                                    dragPosition?.let { controller.submit(PlaybackIntent.SeekTo((it * state.durationMs).toLong())) }
+                                    dragPosition = null
+                                    interact()
+                                },
+                            )
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                                maxItemsInEachRow = maxQuickActionsPerRow,
+                            ) {
+                                if (state.room == null) {
+                                    PlayerQuickAction(
+                                        icon = R.drawable.symbol_forward,
+                                        label = if (state.playbackSpeed == 1f) "Speed" else state.playbackSpeed.touchSpeedLabel(),
+                                        active = state.playbackSpeed != 1f,
+                                        onClick = { interact(); settings = PlaybackSection.SPEED },
+                                    )
+                                }
+                                PlayerQuickAction(
+                                    icon = R.drawable.symbol_lock,
+                                    label = "Lock",
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        screenLocked = true
+                                        lockHintVisible = true
+                                        lockHintPulse++
+                                    },
+                                )
+                                if (canOpenSettings) {
+                                    PlayerQuickAction(
+                                        icon = R.drawable.symbol_subtitles,
+                                        label = "Subtitles & Audio",
+                                        onClick = { interact(); settings = PlaybackSection.SUBTITLES },
+                                    )
+                                    PlayerQuickAction(
+                                        icon = R.drawable.symbol_grid,
+                                        label = state.videoDisplayMode.touchLabel(),
+                                        active = state.videoDisplayMode != VideoDisplayMode.LETTERBOX,
+                                        onClick = { interact(); settings = PlaybackSection.DISPLAY },
+                                    )
+                                }
+                                pip.launch?.let { launch ->
+                                    PlayerQuickAction(
+                                        icon = R.drawable.symbol_pip,
+                                        label = "PiP",
+                                        onClick = {
+                                            pipError = !launch()
+                                            interact()
+                                        },
+                                    )
+                                }
+                                PlayerQuickAction(
+                                    icon = R.drawable.symbol_rotate,
+                                    label = if (landscapeLocked) "Unlock Rotation" else "Rotate",
+                                    active = landscapeLocked,
+                                    onClick = {
+                                        interact()
+                                        landscapeLocked = !landscapeLocked
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -914,7 +916,8 @@ private fun PlayerQuickAction(
             label,
             style = MaterialTheme.typography.labelMedium,
             color = if (active) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.9f),
-            maxLines = 1,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
