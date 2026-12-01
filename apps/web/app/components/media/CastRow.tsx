@@ -37,21 +37,20 @@ function CastCard({ id, name, character, photoUrl }: CastCardProps) {
       <Typography
         variant="caption"
         as="p"
-        className="truncate text-center text-foreground-primary group-hover:text-accent-primary"
+        className="truncate text-center leading-5 text-foreground-primary group-hover:text-accent-primary"
       >
         {name}
       </Typography>
 
-      {/* Character name */}
-      {character && (
-        <Typography
-          variant="caption"
-          as="p"
-          className="truncate text-center text-foreground-muted"
-        >
-          {character}
-        </Typography>
-      )}
+      {/* Character name (always reserves 1 line so wrap rows stay aligned) */}
+      <Typography
+        variant="caption"
+        as="p"
+        aria-hidden={!character || undefined}
+        className="min-h-[1.25rem] truncate text-center leading-5 text-foreground-muted"
+      >
+        {character || "\u00A0"}
+      </Typography>
     </div>
   );
 

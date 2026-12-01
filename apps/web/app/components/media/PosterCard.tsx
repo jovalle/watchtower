@@ -298,19 +298,19 @@ export function PosterCard({
         )}
       </div>
 
-      {/* Title and metadata below poster (no logo case) */}
+      {/* Title and metadata below poster (fixed 2-line slot prevents row height drift) */}
       {!logoUrl && (
         <div className="mt-2 px-1">
-          <h3 className="truncate text-sm font-medium text-foreground-primary">
+          <h3 className="truncate text-sm font-medium leading-5 text-foreground-primary">
             {title}
           </h3>
-          {/* Plex-style subtitle: year + score (on same line) */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs text-foreground-muted">
-              <span>
+          {/* Plex-style subtitle: year + score (always reserves 1 line height) */}
+          <div className="flex min-h-[1.25rem] items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2 text-xs leading-5 text-foreground-muted">
+              <span className="truncate">
                 {addedAt
                   ? `Added ${formatDate(addedAt)}`
-                  : year ?? ""}
+                  : year || "\u00A0"}
               </span>
               {/* Score display inline with year when sorting by score */}
               {showScore && score !== undefined && score > 0 && (

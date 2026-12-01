@@ -1727,13 +1727,13 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                         <div className="flex min-w-0 flex-1 flex-col justify-center sm:mt-2">
                           <Typography
                             variant="body"
-                            className="text-sm font-medium line-clamp-2 group-hover:text-accent-primary sm:text-base sm:line-clamp-1"
+                            className="min-h-[2.5rem] text-sm font-medium leading-5 line-clamp-2 group-hover:text-accent-primary sm:min-h-[1.5rem] sm:text-base sm:leading-6 sm:line-clamp-1"
                           >
                             {episode.title}
                           </Typography>
                           <Typography
                             variant="caption"
-                            className="flex items-center gap-2.5 text-foreground-muted"
+                            className="flex min-h-[1.25rem] items-center gap-2.5 leading-5 text-foreground-muted"
                           >
                             <span>Episode {episode.index}</span>
                             {episode.duration && <span>{episode.duration}</span>}
@@ -1800,13 +1800,13 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                           <div className="mt-2">
                             <Typography
                               variant="body"
-                              className="text-sm font-medium sm:text-base"
+                              className="truncate text-sm font-medium leading-5 sm:text-base sm:leading-6"
                             >
                               {season.title}
                             </Typography>
                             <Typography
                               variant="caption"
-                              className="text-foreground-muted"
+                              className="block min-h-[1.25rem] truncate leading-5 text-foreground-muted"
                             >
                               {season.leafCount} ep
                               {season.leafCount !== 1 ? "s" : ""}
@@ -1865,13 +1865,15 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                     <div className="mt-1.5 sm:mt-2">
                       <Typography
                         variant="body"
-                        className="line-clamp-1 text-xs group-hover:text-accent-primary sm:text-sm"
+                        className="truncate text-xs leading-5 group-hover:text-accent-primary sm:text-sm sm:leading-5"
                       >
                         {rec.title}
                       </Typography>
-                      <div className="flex items-center gap-1 text-xs text-foreground-muted sm:gap-2">
-                        {rec.releaseDate && (
+                      <div className="flex min-h-[1.25rem] items-center gap-1 text-xs leading-5 text-foreground-muted sm:gap-2">
+                        {rec.releaseDate ? (
                           <span>{rec.releaseDate.substring(0, 4)}</span>
+                        ) : (
+                          <span aria-hidden="true">{"\u00A0"}</span>
                         )}
                         {rec.rating > 0 && (
                           <span className="hidden items-center gap-0.5 sm:flex">

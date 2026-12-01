@@ -107,10 +107,10 @@ export default function DiscoverPage() {
                         </span>
                       )}
                     </div>
-                    <h3 className="mt-3 truncate text-sm font-medium transition-colors group-hover:text-accent-primary">
+                    <h3 className="mt-3 truncate text-sm font-medium leading-5 transition-colors group-hover:text-accent-primary">
                       {title}
                     </h3>
-                    <p className="mt-1 flex items-center gap-2 text-xs text-foreground-secondary">
+                    <p className="mt-1 flex min-h-[1.25rem] items-center gap-2 truncate text-xs leading-5 text-foreground-secondary">
                       {year && <span>{year}</span>}
                       <span>{item.mediaType === "tv" ? "Series" : "Movie"}</span>
                     </p>

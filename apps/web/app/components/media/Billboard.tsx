@@ -130,49 +130,51 @@ export function Billboard({
         <Container size="wide">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-xl">
-              {/* Logo or title */}
-              <Typography variant="hero" className="mb-3 break-words sm:mb-4">
-                {logoUrl ? (
-                  <img
-                    src={logoUrl}
-                    alt={title}
-                    className="max-h-28 w-auto max-w-[min(100%,380px)] object-contain object-left sm:max-h-36"
-                  />
-                ) : (
-                  title
-                )}
-              </Typography>
-
-              {/* Metadata row */}
-              {hasMetadata && (
-                <div className="mb-3 flex flex-wrap items-center gap-3 sm:mb-4">
-                  {year && (
-                    <Typography variant="caption" as="span">
-                      {year}
-                    </Typography>
+              {/* Logo or title (fixed min-height prevents slide transitions from shifting metadata/CTAs) */}
+              <div className="mb-3 flex min-h-[3.5rem] items-end sm:mb-4 sm:min-h-[4.5rem]">
+                <Typography variant="hero" className="line-clamp-2 break-words">
+                  {logoUrl ? (
+                    <img
+                      src={logoUrl}
+                      alt={title}
+                      className="max-h-24 w-auto max-w-[min(100%,380px)] object-contain object-left sm:max-h-32"
+                    />
+                  ) : (
+                    title
                   )}
-                  {rating && (
-                    <span className="rounded bg-white/10 px-2 py-0.5 text-sm text-foreground-secondary">
-                      {rating}
-                    </span>
-                  )}
-                  {duration && (
-                    <Typography variant="caption" as="span">
-                      {duration}
-                    </Typography>
-                  )}
-                </div>
-              )}
-
-              {/* Description */}
-              {description && (
-                <Typography
-                  variant="body"
-                  className="mb-5 line-clamp-2 sm:mb-6 sm:line-clamp-3"
-                >
-                  {description}
                 </Typography>
-              )}
+              </div>
+
+              {/* Metadata row (always reserves uniform height) */}
+              <div className="mb-3 flex min-h-[1.75rem] flex-wrap items-center gap-3 sm:mb-4">
+                {hasMetadata && (
+                  <>
+                    {year && (
+                      <Typography variant="caption" as="span">
+                        {year}
+                      </Typography>
+                    )}
+                    {rating && (
+                      <span className="rounded bg-white/10 px-2 py-0.5 text-sm text-foreground-secondary">
+                        {rating}
+                      </span>
+                    )}
+                    {duration && (
+                      <Typography variant="caption" as="span">
+                        {duration}
+                      </Typography>
+                    )}
+                  </>
+                )}
+              </div>
+
+              {/* Description (fixed min-height keeps CTAs anchored across slides) */}
+              <Typography
+                variant="body"
+                className="mb-5 min-h-[3rem] line-clamp-2 sm:mb-6 sm:min-h-[4.5rem] sm:line-clamp-3"
+              >
+                {description ?? ""}
+              </Typography>
 
               {/* Action buttons */}
               <div className="flex flex-wrap items-center gap-3">
