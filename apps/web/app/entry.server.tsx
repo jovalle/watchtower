@@ -4,6 +4,11 @@ import { createReadableStreamFromReadable } from "@remix-run/node";
 import { RemixServer } from "@remix-run/react";
 import { isbot } from "isbot";
 import { renderToPipeableStream } from "react-dom/server";
+import { scheduleArtworkWarm } from "~/lib/cache/warmer.server";
+
+if (process.env.NODE_ENV === "production") {
+  scheduleArtworkWarm();
+}
 
 const ABORT_DELAY = 5_000;
 const CLOSING_TAGS = "</body></html>";
