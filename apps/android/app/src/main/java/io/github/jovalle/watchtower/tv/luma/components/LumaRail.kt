@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -93,16 +94,26 @@ fun LumaCollapsedRailCapsule(
     activeDestination: LumaNavDestination,
     unreadNotifications: Int,
     activeRoomsCount: Int,
-    onExpand: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val avatarUrl = me?.profile?.thumbUrl
     val username = me?.profile?.title ?: me?.account?.title ?: LumaBrand.appName
+    val secondaryActiveIcon: Pair<Int, String>? = when (activeDestination) {
+        LumaNavDestination.Discover -> R.drawable.symbol_grid to "Discover"
+        LumaNavDestination.WatchTogether -> R.drawable.symbol_group to "Watch Together"
+        LumaNavDestination.MyLists -> R.drawable.symbol_bookmark to "My Lists"
+        LumaNavDestination.Playlists -> R.drawable.symbol_list to "Playlists"
+        LumaNavDestination.Requests -> R.drawable.symbol_requests to "Requests"
+        LumaNavDestination.Issues -> R.drawable.symbol_issues to "Issues"
+        LumaNavDestination.Notifications -> R.drawable.symbol_bell to "Notifications"
+        LumaNavDestination.Settings -> R.drawable.symbol_settings to "Settings"
+        else -> null
+    }
 
     // Pure visual rail capsule (never traps D-pad focus; pressing Left from any screen expands the sidebar directly)
     Column(
         modifier = modifier
-            .padding(start = 12.dp)
+            .padding(start = 20.dp)
             .width(LumaDimens.RailCapsuleWidth)
             .clip(RoundedCornerShape(19.dp))
             .background(LumaColors.RailCapsule)
@@ -146,6 +157,23 @@ fun LumaCollapsedRailCapsule(
             tint = if (activeDestination is LumaNavDestination.Library) LumaColors.White else LumaColors.TextSecondary,
             modifier = Modifier.size(16.dp),
         )
+        if (secondaryActiveIcon != null) {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x28FFFFFF))
+                    .border(1.dp, LumaColors.BorderActive, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(secondaryActiveIcon.first),
+                    contentDescription = secondaryActiveIcon.second,
+                    tint = LumaColors.White,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
     }
 }
 
@@ -169,20 +197,24 @@ fun LumaExpandedSidebarOverlay(
     onChangeServer: () -> Unit,
     onSignOut: () -> Unit,
     onDismiss: () -> Unit,
+    allowSystemBackExit: Boolean = false,
 ) {
     var profileMenuOpen by remember(visible) { mutableStateOf(false) }
     var accountInfoOpen by remember(visible) { mutableStateOf(false) }
+    var profileRowFocused by remember(visible) { mutableStateOf(false) }
     val activeFocusRequester = remember { FocusRequester() }
     val fallbackFocusRequester = remember { FocusRequester() }
+    val profileRowFocusRequester = remember { FocusRequester() }
     val profileFirstFocus = remember { FocusRequester() }
 
-    if (visible) {
-        BackHandler {
-            when {
-                accountInfoOpen -> accountInfoOpen = false
-                profileMenuOpen -> profileMenuOpen = false
-                else -> onDismiss()
+    BackHandler(enabled = visible && (accountInfoOpen || profileMenuOpen || !allowSystemBackExit)) {
+        when {
+            accountInfoOpen -> accountInfoOpen = false
+            profileMenuOpen -> {
+                profileMenuOpen = false
+                runCatching { profileRowFocusRequester.requestFocus() }
             }
+            else -> onDismiss()
         }
     }
 
@@ -197,7 +229,11 @@ fun LumaExpandedSidebarOverlay(
                 .background(Color(0x9A000000))
                 .onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight && !profileMenuOpen && !accountInfoOpen) {
-                        onDismiss()
+                        if (profileRowFocused) {
+                            profileMenuOpen = true
+                        } else {
+                            onDismiss()
+                        }
                         true
                     } else {
                         false
@@ -226,7 +262,6 @@ fun LumaExpandedSidebarOverlay(
                             .clip(RoundedCornerShape(LumaDimens.PanelRadius))
                             .background(LumaColors.PanelBlack)
                             .border(1.dp, LumaColors.BorderHairline, RoundedCornerShape(LumaDimens.PanelRadius))
-                            .focusRequester(fallbackFocusRequester)
                             .padding(horizontal = 12.dp, vertical = 14.dp),
                     ) {
                         // Top Plex Profile Header (`[Avatar] jayroglyph   >`)
@@ -235,6 +270,8 @@ fun LumaExpandedSidebarOverlay(
                             avatarUrl = me?.profile?.thumbUrl,
                             imageLoader = imageLoader,
                             active = profileMenuOpen,
+                            focusRequester = profileRowFocusRequester,
+                            onFocusChanged = { profileRowFocused = it },
                             onClick = { profileMenuOpen = !profileMenuOpen },
                         )
 
@@ -264,7 +301,7 @@ fun LumaExpandedSidebarOverlay(
                                 label = "Home",
                                 iconRes = R.drawable.symbol_home,
                                 selected = activeDestination == LumaNavDestination.Home,
-                                focusRequester = if (activeDestination == LumaNavDestination.Home) activeFocusRequester else null,
+                                focusRequester = if (activeDestination == LumaNavDestination.Home) activeFocusRequester else fallbackFocusRequester,
                                 onClick = { onSelect(LumaNavDestination.Home) },
                             )
                             if (discoveryEnabled) {
@@ -279,7 +316,7 @@ fun LumaExpandedSidebarOverlay(
                             if (roomsEnabled) {
                                 SidebarNavItem(
                                     label = "Watch Together",
-                                    iconRes = R.drawable.symbol_profile,
+                                    iconRes = R.drawable.symbol_group,
                                     selected = activeDestination == LumaNavDestination.WatchTogether,
                                     badge = activeRoomsCount.takeIf { it > 0 }?.toString(),
                                     focusRequester = if (activeDestination == LumaNavDestination.WatchTogether) activeFocusRequester else null,
@@ -331,7 +368,7 @@ fun LumaExpandedSidebarOverlay(
                             }
                             SidebarNavItem(
                                 label = "Notifications",
-                                iconRes = R.drawable.symbol_info,
+                                iconRes = R.drawable.symbol_bell,
                                 selected = activeDestination == LumaNavDestination.Notifications,
                                 badge = unreadNotifications.takeIf { it > 0 }?.toString(),
                                 focusRequester = if (activeDestination == LumaNavDestination.Notifications) activeFocusRequester else null,
@@ -389,6 +426,16 @@ fun LumaExpandedSidebarOverlay(
                             .clip(RoundedCornerShape(LumaDimens.PanelRadius))
                             .background(LumaColors.PanelBlack)
                             .border(1.dp, LumaColors.BorderHairline, RoundedCornerShape(LumaDimens.PanelRadius))
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                    accountInfoOpen = false
+                                    profileMenuOpen = false
+                                    runCatching { profileRowFocusRequester.requestFocus() }
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -412,7 +459,7 @@ fun LumaExpandedSidebarOverlay(
                         )
                         LumaSheetRow(
                             label = "Notifications",
-                            iconRes = R.drawable.symbol_requests,
+                            iconRes = R.drawable.symbol_bell,
                             trailing = unreadNotifications.takeIf { it > 0 }?.toString(),
                             onClick = {
                                 profileMenuOpen = false
@@ -518,6 +565,8 @@ private fun SidebarProfileRow(
     avatarUrl: String?,
     imageLoader: ImageLoader?,
     active: Boolean,
+    focusRequester: FocusRequester,
+    onFocusChanged: (Boolean) -> Unit,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -533,6 +582,8 @@ private fun SidebarProfileRow(
         modifier = Modifier
             .fillMaxWidth()
             .height(38.dp)
+            .focusRequester(focusRequester)
+            .onFocusChanged { onFocusChanged(it.isFocused) }
             .clip(CircleShape)
             .background(bg)
             .clickable(

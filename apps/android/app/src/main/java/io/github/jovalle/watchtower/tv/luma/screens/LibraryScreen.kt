@@ -37,12 +37,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -70,6 +72,8 @@ import io.github.jovalle.watchtower.tv.luma.components.LumaClockPill
 import io.github.jovalle.watchtower.tv.luma.components.LumaFilterPill
 import io.github.jovalle.watchtower.tv.luma.components.LumaHeroBackdrop
 import io.github.jovalle.watchtower.tv.luma.components.LumaMediaPoster
+import io.github.jovalle.watchtower.tv.luma.components.LumaMetaChip
+import io.github.jovalle.watchtower.tv.luma.components.LumaPillButton
 import io.github.jovalle.watchtower.tv.luma.components.LumaPosterCard
 import io.github.jovalle.watchtower.tv.luma.components.LumaTopTabs
 import io.github.jovalle.watchtower.tv.luma.components.LumaSpinner
@@ -116,17 +120,18 @@ fun LumaLibraryScreen(
     onOpenSidebar: () -> Unit,
 ) {
     val tabs = remember { listOf("Recommended", "Browse", "Collections", "Playlists", "Categories") }
-    var selectedTab by remember(sectionId) { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable(sectionId) { mutableIntStateOf(0) }
 
     // Recommended state
     var recRows by remember(sectionId) { mutableStateOf<List<HomeRow>>(emptyList()) }
     var recLoading by remember(sectionId) { mutableStateOf(true) }
     var focusedHero by remember(sectionId) { mutableStateOf<MediaSummary?>(null) }
+    var debouncedHero by remember(sectionId) { mutableStateOf<MediaSummary?>(null) }
 
     // Browse state
-    var sortIndex by remember(sectionId) { mutableIntStateOf(0) }
-    var filterIndex by remember(sectionId) { mutableIntStateOf(0) }
-    var activeGenre by remember(sectionId) { mutableStateOf<String?>(null) }
+    var sortIndex by rememberSaveable(sectionId) { mutableIntStateOf(0) }
+    var filterIndex by rememberSaveable(sectionId) { mutableIntStateOf(0) }
+    var activeGenre by rememberSaveable(sectionId) { mutableStateOf<String?>(null) }
     var browseItems by remember(sectionId) { mutableStateOf<List<MediaSummary>>(emptyList()) }
     var browseTotal by remember(sectionId) { mutableStateOf<Int?>(null) }
     var browseCursor by remember(sectionId) { mutableStateOf<String?>(null) }
@@ -137,11 +142,27 @@ fun LumaLibraryScreen(
 
     // Collections, Playlists, Categories state
     var collections by remember(sectionId) { mutableStateOf<List<CollectionSummary>>(emptyList()) }
+    var collectionsLoading by remember(sectionId) { mutableStateOf(false) }
     var playlists by remember(sectionId) { mutableStateOf<List<PlaylistSummary>>(emptyList()) }
+    var playlistsLoading by remember(sectionId) { mutableStateOf(false) }
     var filters by remember(sectionId) { mutableStateOf<LibraryFiltersResponse?>(null) }
+    var filtersLoading by remember(sectionId) { mutableStateOf(false) }
+    var filtersError by remember(sectionId) { mutableStateOf<String?>(null) }
+    var filtersReloadTick by remember(sectionId) { mutableIntStateOf(0) }
 
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
+    val browseFirstItemFocus = remember { FocusRequester() }
+    val filterFirstFocus = remember { FocusRequester() }
+
+    LaunchedEffect(focusedHero) {
+        if (debouncedHero == null) {
+            debouncedHero = focusedHero
+        } else {
+            delay(150L)
+            debouncedHero = focusedHero
+        }
+    }
 
     // Load Recommended rows
     LaunchedEffect(sectionId) {
@@ -149,7 +170,10 @@ fun LumaLibraryScreen(
         runCatching { api.libraryRecommendations(session, sectionId) }
             .onSuccess { resp ->
                 recRows = resp.rows.filter { it.items.isNotEmpty() }
-                focusedHero = recRows.firstOrNull()?.items?.firstOrNull()
+                if (focusedHero == null) {
+                    focusedHero = recRows.firstOrNull()?.items?.firstOrNull()
+                    debouncedHero = focusedHero
+                }
             }
         recLoading = false
     }
@@ -157,6 +181,7 @@ fun LumaLibraryScreen(
     // Load Browse when on Browse tab or filter/sort/genre changes
     LaunchedEffect(sectionId, selectedTab, sortIndex, filterIndex, activeGenre) {
         if (selectedTab != 1) return@LaunchedEffect
+        activeLetter = null
         browseLoading = true
         val sort = SORT_OPTIONS[sortIndex].id
         val filter = FILTER_OPTIONS[filterIndex].first
@@ -177,18 +202,33 @@ fun LumaLibraryScreen(
     }
 
     // Load Collections / Playlists / Categories lazily when selected
-    LaunchedEffect(sectionId, selectedTab) {
+    LaunchedEffect(sectionId, selectedTab, filtersReloadTick) {
         when (selectedTab) {
-            2 -> runCatching { api.libraryCollections(session, sectionId) }.onSuccess { collections = it.items }
-            3 -> runCatching { api.playlists(session) }.onSuccess { playlists = it.items }
-            4 -> runCatching { api.libraryFilters(session, sectionId) }.onSuccess { filters = it }
+            2 -> {
+                collectionsLoading = true
+                runCatching { api.libraryCollections(session, sectionId) }.onSuccess { collections = it.items }
+                collectionsLoading = false
+            }
+            3 -> {
+                playlistsLoading = true
+                runCatching { api.playlists(session) }.onSuccess { playlists = it.items }
+                playlistsLoading = false
+            }
+            4 -> {
+                filtersLoading = true
+                filtersError = null
+                runCatching { api.libraryFilters(session, sectionId) }
+                    .onSuccess { filters = it }
+                    .onFailure { filtersError = it.message ?: "Unable to load categories." }
+                filtersLoading = false
+            }
         }
     }
 
     val ambientColors = when (selectedTab) {
-        0 -> focusedHero?.artworkColors
+        0 -> debouncedHero?.artworkColors
         1 -> focusedBrowse?.artworkColors
-        else -> focusedHero?.artworkColors
+        else -> debouncedHero?.artworkColors
     }
 
     BackHandler(enabled = activeGenre != null) {
@@ -198,7 +238,7 @@ fun LumaLibraryScreen(
     LumaAmbientCanvas(colors = ambientColors) {
         if (selectedTab == 0) {
             LumaHeroBackdrop(
-                backdropUrl = focusedHero?.backdropUrl ?: focusedHero?.thumbUrl,
+                backdropUrl = debouncedHero?.backdropUrl ?: debouncedHero?.thumbUrl,
                 imageLoader = imageLoader,
             )
         }
@@ -281,6 +321,12 @@ fun LumaLibraryScreen(
                                     }
                                 }
                             }
+                            LaunchedEffect(sectionId, recRows.isNotEmpty()) {
+                                if (recRows.isNotEmpty()) {
+                                    delay(40L)
+                                    runCatching { recRowRequesters.firstOrNull()?.requestFocus() }
+                                }
+                            }
                         }
                     }
                 }
@@ -298,14 +344,16 @@ fun LumaLibraryScreen(
                             LumaFilterPill(
                                 label = FILTER_OPTIONS[filterIndex].second,
                                 selected = filterIndex > 0,
-                                modifier = Modifier.onPreviewKeyEvent { ev ->
-                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
-                                        onOpenSidebar()
-                                        true
-                                    } else {
-                                        false
-                                    }
-                                },
+                                modifier = Modifier
+                                    .focusRequester(filterFirstFocus)
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                            onOpenSidebar()
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    },
                                 onClick = { filterIndex = (filterIndex + 1) % FILTER_OPTIONS.size },
                             )
                             LumaFilterPill(
@@ -322,7 +370,7 @@ fun LumaLibraryScreen(
                                 onClick = { sortIndex = (sortIndex + 1) % SORT_OPTIONS.size },
                             )
                             browseTotal?.let { total ->
-                                LumaFilterPill(label = "$total Items")
+                                LumaMetaChip(label = "$total ${if (total == 1) "Item" else "Items"}")
                             }
                         }
 
@@ -340,7 +388,7 @@ fun LumaLibraryScreen(
                                     modifier = Modifier.fillMaxSize().focusProperties { canFocus = false },
                                     contentPadding = PaddingValues(
                                         start = LumaDimens.SafeStart,
-                                        end = LumaDimens.SafeEnd + 16.dp,
+                                        end = if (letters.isNotEmpty()) LumaDimens.SafeEnd + 36.dp else LumaDimens.SafeEnd,
                                         top = 12.dp,
                                         bottom = 36.dp,
                                     ),
@@ -380,20 +428,22 @@ fun LumaLibraryScreen(
                                             onClick = { onOpenMedia(item) },
                                             onFocused = { focusedBrowse = item },
                                             onLongPress = { onLongPressMedia(item) },
-                                            modifier = Modifier.onPreviewKeyEvent { ev ->
-                                                if (idx % 6 == 0 && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
-                                                    onOpenSidebar()
-                                                    true
-                                                } else {
-                                                    false
-                                                }
-                                            },
+                                            modifier = Modifier
+                                                .then(if (idx == 0) Modifier.focusRequester(browseFirstItemFocus) else Modifier)
+                                                .onPreviewKeyEvent { ev ->
+                                                    if (idx % 6 == 0 && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                                        onOpenSidebar()
+                                                        true
+                                                    } else {
+                                                        false
+                                                    }
+                                                },
                                         )
                                     }
                                 }
                             }
 
-                            // Plex right-edge vertical A-Z jump index
+                            // Plex right-edge vertical A-Z jump index (2-column fit inside safe margins, never clips!)
                             if (letters.isNotEmpty()) {
                                 LumaAlphaIndex(
                                     letters = letters.map { it.letter },
@@ -417,13 +467,15 @@ fun LumaLibraryScreen(
                                                 browseItems = page.items
                                                 browseCursor = page.nextCursor
                                                 gridState.scrollToItem(0)
+                                                delay(40L)
+                                                runCatching { browseFirstItemFocus.requestFocus() }
                                             }
                                             browseLoading = false
                                         }
                                     },
                                     modifier = Modifier
                                         .align(Alignment.CenterEnd)
-                                        .padding(end = 10.dp),
+                                        .padding(end = 24.dp, top = 8.dp, bottom = 12.dp),
                                 )
                             }
                         }
@@ -432,7 +484,11 @@ fun LumaLibraryScreen(
 
                 // 2: Collections (6-col poster grid)
                 2 -> {
-                    if (collections.isEmpty()) {
+                    if (collectionsLoading && collections.isEmpty()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            LumaSpinner(color = LumaColors.Gold, strokeWidth = 2.5.dp)
+                        }
+                    } else if (collections.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text("No Collections in $sectionTitle", style = LumaType.Meta)
                         }
@@ -443,7 +499,7 @@ fun LumaLibraryScreen(
                             contentPadding = PaddingValues(
                                 start = LumaDimens.SafeStart,
                                 end = LumaDimens.SafeEnd,
-                                top = 8.dp,
+                                top = 12.dp,
                                 bottom = 36.dp,
                             ),
                             horizontalArrangement = Arrangement.spacedBy(LumaDimens.CardGap),
@@ -472,7 +528,11 @@ fun LumaLibraryScreen(
 
                 // 3: Playlists (6-col poster grid)
                 3 -> {
-                    if (playlists.isEmpty()) {
+                    if (playlistsLoading && playlists.isEmpty()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            LumaSpinner(color = LumaColors.Gold, strokeWidth = 2.5.dp)
+                        }
+                    } else if (playlists.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text("No Playlists Yet", style = LumaType.Meta)
                         }
@@ -483,7 +543,7 @@ fun LumaLibraryScreen(
                             contentPadding = PaddingValues(
                                 start = LumaDimens.SafeStart,
                                 end = LumaDimens.SafeEnd,
-                                top = 8.dp,
+                                top = 12.dp,
                                 bottom = 36.dp,
                             ),
                             horizontalArrangement = Arrangement.spacedBy(LumaDimens.CardGap),
@@ -492,7 +552,7 @@ fun LumaLibraryScreen(
                             itemsIndexed(playlists, key = { _, p -> p.playlistId }) { idx, pl ->
                                 LumaPosterCard(
                                     title = pl.title,
-                                    subtitle = "${pl.itemCount} Items",
+                                    subtitle = "${pl.itemCount} ${if (pl.itemCount == 1) "Item" else "Items"}",
                                     posterUrl = pl.thumbUrl,
                                     imageLoader = imageLoader,
                                     onClick = { onOpenPlaylist(pl) },
@@ -513,9 +573,25 @@ fun LumaLibraryScreen(
                 // 4: Categories (exact Plex `library-categories.png` jewel-toned colored genre cards!)
                 4 -> {
                     val genres = filters?.genres.orEmpty()
-                    if (genres.isEmpty()) {
+                    if (filtersLoading && genres.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             LumaSpinner(color = LumaColors.Gold, strokeWidth = 2.dp)
+                        }
+                    } else if (filtersError != null && genres.isEmpty()) {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text("Unable to Load Categories", style = LumaType.ShelfTitle)
+                            Spacer(Modifier.height(6.dp))
+                            Text(filtersError.orEmpty(), style = LumaType.Meta)
+                            Spacer(Modifier.height(12.dp))
+                            LumaPillButton("Try Again", primary = true, onClick = { filtersReloadTick++ })
+                        }
+                    } else if (genres.isEmpty()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("No Categories Available", style = LumaType.Meta)
                         }
                     } else {
                         LazyVerticalGrid(
@@ -537,14 +613,10 @@ fun LumaLibraryScreen(
                                 Box(
                                     modifier = Modifier
                                         .height(98.dp)
-                                        .then(
-                                            if (focused) {
-                                                Modifier
-                                                    .border(2.dp, LumaColors.White, RoundedCornerShape(10.dp))
-                                                    .padding(2.dp)
-                                            } else {
-                                                Modifier
-                                            },
+                                        .border(
+                                            width = 2.dp,
+                                            color = if (focused) LumaColors.White else Color.Transparent,
+                                            shape = RoundedCornerShape(10.dp),
                                         )
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(Brush.linearGradient(listOf(cStart, cEnd)))

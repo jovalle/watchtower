@@ -1,5 +1,6 @@
 package io.github.jovalle.watchtower.tv.luma.components
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import io.github.jovalle.watchtower.tv.R
@@ -92,15 +94,17 @@ fun LumaPosterCard(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (focused) 1.035f else 1f, tween(130), label = "posterScale")
+    val scale by animateFloatAsState(if (focused) 1.05f else 1f, tween(130), label = "posterScale")
 
     LaunchedEffect(focused) {
         if (focused) onFocused?.invoke()
     }
 
     Column(
-        modifier = modifier.width(width),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .width(width)
+            .zIndex(if (focused) 1f else 0f),
+        horizontalAlignment = Alignment.Start,
     ) {
         Box(
             modifier = Modifier
@@ -121,14 +125,10 @@ fun LumaPosterCard(
                     onLongClick = onLongPress,
                 )
                 .scale(scale)
-                .then(
-                    if (focused) {
-                        Modifier
-                            .border(2.dp, LumaColors.White, RoundedCornerShape(LumaDimens.CardRadius + 2.dp))
-                            .padding(2.dp)
-                    } else {
-                        Modifier
-                    },
+                .border(
+                    width = 2.dp,
+                    color = if (focused) LumaColors.White else Color.Transparent,
+                    shape = RoundedCornerShape(LumaDimens.CardRadius + 1.dp),
                 )
                 .clip(RoundedCornerShape(LumaDimens.CardRadius))
                 .background(Color(0xFF17181C)),
@@ -261,7 +261,7 @@ fun LumaPosterCard(
                 style = LumaType.CardTitle.copy(
                     color = if (focused) LumaColors.White else LumaColors.TextPrimary.copy(alpha = 0.92f),
                 ),
-                textAlign = TextAlign.Center,
+                textAlign = TextAlign.Start,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
@@ -270,7 +270,7 @@ fun LumaPosterCard(
                 Text(
                     text = subtitle,
                     style = LumaType.CardSubtitle,
-                    textAlign = TextAlign.Center,
+                    textAlign = TextAlign.Start,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth(),
@@ -345,7 +345,7 @@ fun LumaEpisodeCard(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (focused) 1.025f else 1f, tween(130), label = "epScale")
+    val scale by animateFloatAsState(if (focused) 1.05f else 1f, tween(130), label = "epScale")
     LaunchedEffect(focused) { if (focused) onFocused?.invoke() }
 
     val isUnwatched = episode.viewCount == 0 && (episode.viewOffsetMs ?: 0L) == 0L
@@ -359,6 +359,7 @@ fun LumaEpisodeCard(
 
     Box(
         modifier = modifier
+            .zIndex(if (focused) 1f else 0f)
             .size(LumaDimens.EpisodeWidth, LumaDimens.EpisodeHeight)
             .semantics { contentDescription = episode.title }
             .combinedClickable(
@@ -368,14 +369,10 @@ fun LumaEpisodeCard(
                 onClick = onClick,
             )
             .scale(scale)
-            .then(
-                if (focused) {
-                    Modifier
-                        .border(2.dp, LumaColors.White, RoundedCornerShape(LumaDimens.CardRadius + 2.dp))
-                        .padding(2.dp)
-                } else {
-                    Modifier
-                },
+            .border(
+                width = 2.dp,
+                color = if (focused) LumaColors.White else Color.Transparent,
+                shape = RoundedCornerShape(LumaDimens.CardRadius + 1.dp),
             )
             .clip(RoundedCornerShape(LumaDimens.CardRadius))
             .background(Color(0xFF17181C)),
@@ -465,6 +462,7 @@ fun LumaCastCircle(
 
     Column(
         modifier = modifier
+            .zIndex(if (focused) 1f else 0f)
             .width(LumaDimens.CastWidth)
             .scale(scale),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -472,14 +470,10 @@ fun LumaCastCircle(
         Box(
             modifier = Modifier
                 .size(LumaDimens.CastAvatar)
-                .then(
-                    if (focused) {
-                        Modifier
-                            .border(2.dp, LumaColors.White, CircleShape)
-                            .padding(2.dp)
-                    } else {
-                        Modifier
-                    },
+                .border(
+                    width = 2.dp,
+                    color = if (focused) LumaColors.White else Color.Transparent,
+                    shape = CircleShape,
                 )
                 .clip(CircleShape)
                 .background(Color(0xFF1E2026))
@@ -538,30 +532,37 @@ fun LumaHeroBackdrop(
     fullBleed: Boolean = false,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
-        if (!backdropUrl.isNullOrBlank() && imageLoader != null) {
-            AsyncImage(
-                model = backdropUrl,
-                imageLoader = imageLoader,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopEnd,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .fillMaxWidth(if (fullBleed) 1f else 0.76f)
-                    .fillMaxHeight(if (fullBleed) 1f else 0.72f),
-            )
+        Crossfade(
+            targetState = backdropUrl,
+            animationSpec = tween(280),
+            label = "lumaHeroBackdrop",
+            modifier = Modifier.fillMaxSize(),
+        ) { currentUrl ->
+            if (!currentUrl.isNullOrBlank() && imageLoader != null) {
+                AsyncImage(
+                    model = currentUrl,
+                    imageLoader = imageLoader,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopEnd,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(if (fullBleed) 1f else 0.78f),
+                )
+            }
         }
-        // Left-to-right theatrical melt so typography is always razor-legible
+        // Left-to-right theatrical melt so typography is always razor-legible with zero vertical seam
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
                         colorStops = arrayOf(
-                            0.0f to Color(0xEC000000),
-                            0.34f to Color(0xC8000000),
-                            0.60f to Color(0x38000000),
-                            1.0f to Color(0x14000000),
+                            0.0f to LumaColors.Black.copy(alpha = 0.96f),
+                            0.28f to LumaColors.Black.copy(alpha = 0.85f),
+                            0.52f to LumaColors.Black.copy(alpha = 0.35f),
+                            0.85f to LumaColors.Black.copy(alpha = 0.08f),
+                            1.0f to Color.Transparent,
                         ),
                     ),
                 ),
@@ -574,9 +575,9 @@ fun LumaHeroBackdrop(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
                             0.0f to Color(0x18000000),
-                            0.48f to Color(0x30000000),
-                            0.72f to Color(0xD8000000),
-                            1.0f to Color(0xFF000000),
+                            0.45f to Color(0x28000000),
+                            0.72f to Color(0xDC000000),
+                            1.0f to LumaColors.Black,
                         ),
                     ),
                 ),

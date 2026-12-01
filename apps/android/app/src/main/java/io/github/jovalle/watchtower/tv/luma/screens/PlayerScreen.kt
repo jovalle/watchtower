@@ -1,6 +1,7 @@
 package io.github.jovalle.watchtower.tv.luma.screens
 
 import android.graphics.Color as AndroidColor
+import android.os.SystemClock
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -8,6 +9,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,6 +56,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -110,6 +114,7 @@ import io.github.jovalle.watchtower.tv.rooms.FloatingReactionEvent
 import io.github.jovalle.watchtower.tv.rooms.RoomConnectionStatus
 import io.github.jovalle.watchtower.tv.rooms.canResyncPlayback
 import io.github.jovalle.watchtower.tv.rooms.playbackStatus
+import io.github.jovalle.watchtower.tv.settings.QUALITY_OPTIONS
 import io.github.jovalle.watchtower.tv.settings.VideoDisplayMode
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -204,6 +209,9 @@ private fun LumaPlayerContent(
     val timelineFocus = remember { FocusRequester() }
     val queueFocus = remember { FocusRequester() }
     val nextEpisodeFocus = remember { FocusRequester() }
+    val postPlayFocus = remember { FocusRequester() }
+    val errorRetryFocus = remember { FocusRequester() }
+    val leaveCancelFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
     val audioFocus = remember { FocusRequester() }
     val subtitlesFocus = remember { FocusRequester() }
@@ -225,14 +233,53 @@ private fun LumaPlayerContent(
     val queueStart = (queueAnchorIndex - 2).coerceAtLeast(0)
     val queueState = key(playingRatingKey, queueAnchorIndex) { rememberLazyListState(queueStart) }
 
+    var nextRemainingSec by remember(state.nextDeadlineMs) {
+        mutableLongStateOf(
+            state.nextDeadlineMs?.let { ((it - SystemClock.elapsedRealtime() + 999L) / 1000L).coerceAtLeast(0L) } ?: 0L,
+        )
+    }
+    LaunchedEffect(state.nextDeadlineMs) {
+        val deadline = state.nextDeadlineMs ?: return@LaunchedEffect
+        while (true) {
+            val remaining = ((deadline - SystemClock.elapsedRealtime() + 999L) / 1000L).coerceAtLeast(0L)
+            nextRemainingSec = remaining
+            if (remaining <= 0L) break
+            delay(500L)
+        }
+    }
+
     LaunchedEffect(hudInteractive, surfaceInteractive, surfaceHasFocus) {
         when {
-            hudInteractive -> if (!controlsFocus.requestFocus()) playPauseFocus.requestFocus()
-            surfaceInteractive -> surfaceFocus.requestFocus()
+            hudInteractive -> {
+                val ok = runCatching { controlsFocus.requestFocus() }.isSuccess
+                if (!ok) runCatching { playPauseFocus.requestFocus() }
+            }
+            surfaceInteractive -> runCatching { surfaceFocus.requestFocus() }
         }
     }
     LaunchedEffect(nextEpisodeOpen) {
-        if (nextEpisodeOpen) nextEpisodeFocus.requestFocus()
+        if (nextEpisodeOpen) {
+            delay(40L)
+            runCatching { nextEpisodeFocus.requestFocus() }
+        }
+    }
+    LaunchedEffect(state.postPlayMovie) {
+        if (state.postPlayMovie) {
+            delay(50L)
+            runCatching { postPlayFocus.requestFocus() }
+        }
+    }
+    LaunchedEffect(state.error, state.roomPanelVisible) {
+        if (state.error != null && !state.roomPanelVisible) {
+            delay(50L)
+            runCatching { errorRetryFocus.requestFocus() }
+        }
+    }
+    LaunchedEffect(state.confirmLeave) {
+        if (state.confirmLeave) {
+            delay(50L)
+            runCatching { leaveCancelFocus.requestFocus() }
+        }
     }
 
     fun returnToLobby() {
@@ -285,13 +332,17 @@ private fun LumaPlayerContent(
     }
 
     BackHandler {
-        if (onReturnToLobby != null && !state.confirmLeave && !state.roomPanelVisible &&
-            state.menu == null && state.scrubPositionMs == null) {
-            returnToLobby()
-        } else {
-            val hadControls = controller.state.value.controlsVisible
-            controller.handleBack()
-            if (hadControls && !controller.state.value.controlsVisible && !modalOpen) surfaceFocus.requestFocus()
+        when {
+            chatOpen -> onToggleChat()
+            onReturnToLobby != null && !state.confirmLeave && !state.roomPanelVisible &&
+                state.menu == null && state.scrubPositionMs == null -> returnToLobby()
+            else -> {
+                val hadControls = controller.state.value.controlsVisible
+                controller.handleBack()
+                if (hadControls && !controller.state.value.controlsVisible && !modalOpen) {
+                    runCatching { surfaceFocus.requestFocus() }
+                }
+            }
         }
     }
 
@@ -336,7 +387,16 @@ private fun LumaPlayerContent(
                         } else if (hudInteractive) controller.showControls()
                         revealControls
                     }
-                    Key.DirectionUp, Key.DirectionDown, Key.DirectionCenter, Key.Enter -> {
+                    Key.DirectionCenter, Key.Enter -> {
+                        if (revealControls && state.activeSkipCue != null) {
+                            controller.skipIntro()
+                            true
+                        } else {
+                            if (!modalOpen) controller.showControls()
+                            revealControls
+                        }
+                    }
+                    Key.DirectionUp, Key.DirectionDown -> {
                         if (!modalOpen) controller.showControls()
                         revealControls
                     }
@@ -405,13 +465,15 @@ private fun LumaPlayerContent(
             )
         }
 
-        // Skip Intro / Recap / Credits floating pill (Plex style bottom-right above HUD)
+        // Skip Intro / Recap / Credits floating pill (1-click OK/Enter skips directly!)
         state.activeSkipCue?.let { cue ->
-            if (!state.controlsVisible && state.menu == null) {
+            if (!state.controlsVisible && !modalOpen) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 48.dp, bottom = 52.dp),
+                        .padding(end = LumaDimens.SafeEnd, bottom = 52.dp)
+                        .border(2.dp, LumaColors.White, CircleShape)
+                        .padding(2.dp),
                 ) {
                     LumaPillButton(
                         label = skipCueLabel(cue.type),
@@ -459,7 +521,7 @@ private fun LumaPlayerContent(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 36.dp, vertical = 24.dp),
+                        .padding(horizontal = LumaDimens.SafeEnd, vertical = 27.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Top,
                 ) {
@@ -553,7 +615,7 @@ private fun LumaPlayerContent(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 36.dp, vertical = 18.dp),
+                        .padding(horizontal = LumaDimens.SafeEnd, vertical = 27.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     // Right-aligned Plex Next Player icon bar + Left Play/Pause + Skip Cue
@@ -565,7 +627,7 @@ private fun LumaPlayerContent(
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             val pause = state.room?.snapshot?.playRequested ?: state.isPlaying
                             LumaCircleAction(
-                                iconRes = if (pause) R.drawable.symbol_pause else R.drawable.symbol_play,
+                                iconRes = if (pause) R.drawable.symbol_pause else R.drawable.symbol_play_filled,
                                 contentDescription = if (pause) "Pause" else "Play",
                                 size = 38.dp,
                                 modifier = Modifier.focusRequester(playPauseFocus),
@@ -643,7 +705,7 @@ private fun LumaPlayerContent(
                             if (state.room?.isActive == true) {
                                 Box {
                                     LumaCircleAction(
-                                        iconRes = R.drawable.symbol_list,
+                                        iconRes = R.drawable.symbol_chat,
                                         contentDescription = if (chatOpen) "Hide Room Chat" else "Open Room Chat",
                                         size = 34.dp,
                                         active = chatOpen,
@@ -659,9 +721,16 @@ private fun LumaPlayerContent(
                                         )
                                     }
                                 }
+                                LumaCircleAction(
+                                    iconRes = R.drawable.symbol_group,
+                                    contentDescription = "Room Options",
+                                    size = 34.dp,
+                                    active = state.roomPanelVisible,
+                                    onClick = controller::toggleRoomPanel,
+                                )
                             } else if (onStartWatchTogether != null && playingRatingKey != null) {
                                 LumaCircleAction(
-                                    iconRes = R.drawable.symbol_profile,
+                                    iconRes = R.drawable.symbol_group,
                                     contentDescription = "Start Watch Together",
                                     size = 34.dp,
                                     onClick = {
@@ -683,16 +752,45 @@ private fun LumaPlayerContent(
                         }
                     }
 
-                    // Full-width Sleek Gold Progress Bar with Chapter Ticks (exact `playback.png`!)
+                    // Full-width Sleek Gold Progress Bar with Chapter Ticks + Focus Halo + Floating Scrub Pill
                     val pos = state.scrubPositionMs ?: state.positionMs
                     val dur = state.durationMs.coerceAtLeast(1L)
                     val fraction = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
                     val bufferedFraction = (state.bufferedPositionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+                    val chapters = state.descriptor?.chapters.orEmpty()
+
+                    if (timelineFocused || state.scrubPositionMs != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(22.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(fraction.coerceIn(0.06f, 1f))
+                                    .align(Alignment.CenterStart),
+                                contentAlignment = Alignment.CenterEnd,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(LumaColors.PanelBlack)
+                                        .border(1.dp, LumaColors.Gold, CircleShape)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = formatClockMs(pos),
+                                        style = LumaType.Micro.copy(color = LumaColors.White, fontWeight = FontWeight.Bold),
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(14.dp)
+                            .height(20.dp)
                             .focusRequester(timelineFocus)
                             .focusProperties { down = FocusRequester.Cancel }
                             .onFocusChanged {
@@ -703,7 +801,7 @@ private fun LumaPlayerContent(
                                 if (event.key == Key.DirectionDown && queue.isNotEmpty()) {
                                     if (event.type == KeyEventType.KeyDown) scope.launch {
                                         queueState.scrollToItem(queueStart)
-                                        queueFocus.requestFocus()
+                                        runCatching { queueFocus.requestFocus() }
                                     }
                                     return@onPreviewKeyEvent true
                                 }
@@ -721,8 +819,8 @@ private fun LumaPlayerContent(
                             .pointerInput(controller, state.durationMs) {
                                 if (state.durationMs > 0L) {
                                     detectTapGestures { tap ->
-                                        val fraction = (tap.x / size.width).coerceIn(0f, 1f)
-                                        controller.submit(PlaybackIntent.SeekTo((state.durationMs * fraction).toLong()))
+                                        val tapFraction = (tap.x / size.width).coerceIn(0f, 1f)
+                                        controller.submit(PlaybackIntent.SeekTo((state.durationMs * tapFraction).toLong()))
                                     }
                                 }
                             }
@@ -733,7 +831,7 @@ private fun LumaPlayerContent(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(4.dp)
+                                .height(if (timelineFocused) 6.dp else 4.dp)
                                 .clip(CircleShape)
                                 .background(Color(0x45FFFFFF)),
                         ) {
@@ -749,8 +847,23 @@ private fun LumaPlayerContent(
                                     .fillMaxWidth(fraction)
                                     .background(LumaColors.Gold),
                             )
+                            if (chapters.isNotEmpty() && state.durationMs > 0L) {
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    chapters.forEach { ch ->
+                                        if (ch.startMs in 1L until dur) {
+                                            val x = (ch.startMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f) * size.width
+                                            drawLine(
+                                                color = LumaColors.Black.copy(alpha = 0.85f),
+                                                start = Offset(x, 0f),
+                                                end = Offset(x, size.height),
+                                                strokeWidth = 2.dp.toPx(),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        // Crisp white scrubber thumb
+                        // Crisp white scrubber thumb with mango focus halo when focused
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(fraction.coerceAtLeast(0.01f)),
@@ -758,10 +871,22 @@ private fun LumaPlayerContent(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(if (timelineFocused) 14.dp else 12.dp)
+                                    .size(if (timelineFocused) 20.dp else 12.dp)
                                     .clip(CircleShape)
-                                    .background(LumaColors.White),
-                            )
+                                    .background(if (timelineFocused) LumaColors.Gold.copy(alpha = 0.38f) else Color.Transparent),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(if (timelineFocused) 13.dp else 12.dp)
+                                        .clip(CircleShape)
+                                        .background(LumaColors.White)
+                                        .then(
+                                            if (timelineFocused) Modifier.border(1.5.dp, LumaColors.Gold, CircleShape)
+                                            else Modifier,
+                                        ),
+                                )
+                            }
                         }
                     }
 
@@ -858,11 +983,21 @@ private fun LumaPlayerContent(
             PlayerMenu.MORE -> {
                 LumaFloatingSheet(title = "Playback Settings", onDismiss = controller::handleBack) {
                     if (state.room?.isActive == true) {
-                        LumaSheetRow(label = "Room Options", onClick = controller::toggleRoomPanel)
+                        LumaSheetRow(label = "Room Options", iconRes = R.drawable.symbol_group, onClick = controller::toggleRoomPanel)
                     }
+                    val requestedQuality = state.descriptor?.quality?.requested
+                    val qualityLabel = state.descriptor?.quality?.options
+                        ?.firstOrNull { it.id == requestedQuality }
+                        ?.label
+                        ?.substringBefore(" · ")
+                        ?.substringBefore(" (")
+                        ?.trim()
+                        ?: QUALITY_OPTIONS.firstOrNull { it.value == (requestedQuality ?: "original") }
+                            ?.let { stringResource(it.label).substringBefore(" (").trim() }
+                        ?: "Original"
                     LumaSheetRow(
                         label = "Quality",
-                        trailing = state.descriptor?.quality?.requested ?: "Original",
+                        trailing = qualityLabel,
                         showChevron = true,
                         onClick = { controller.toggleMenu(PlayerMenu.QUALITY) },
                     )
@@ -879,14 +1014,8 @@ private fun LumaPlayerContent(
                         onClick = { controller.toggleMenu(PlayerMenu.DISPLAY) },
                     )
                     LumaSheetRow(
-                        label = "Subtitle Offset",
-                        trailing = "${state.subtitleOffsetMs}ms",
-                        showChevron = true,
-                        onClick = { controller.toggleMenu(PlayerMenu.OPTIONS) },
-                    )
-                    LumaSheetRow(
                         label = "Sleep Timer",
-                        trailing = if (state.sleepTimer.option != SleepTimerOption.OFF) "On" else "Off",
+                        trailing = sleepTimerLabel(state.sleepTimer.option),
                         showChevron = true,
                         onClick = { controller.toggleMenu(PlayerMenu.SLEEP) },
                     )
@@ -1043,7 +1172,8 @@ private fun LumaPlayerContent(
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         SleepTimerOption.entries.forEach { opt ->
                             LumaSheetRow(
-                                label = opt.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() },
+                                label = sleepTimerLabel(opt),
+                                checked = state.sleepTimer.option == opt,
                                 onClick = { controller.selectSleepTimer(opt) },
                             )
                         }
@@ -1164,24 +1294,65 @@ private fun LumaPlayerContent(
 
         // Next Episode Countdown Curtain
         if (nextEpisode != null) {
+            val nextThumb = nextEpisode.thumbUrl ?: nextEpisode.backdropUrl ?: nextEpisode.posterUrl
+            val nextCode = if (nextEpisode.seasonNumber != null && nextEpisode.episodeNumber != null) {
+                "S${nextEpisode.seasonNumber} E${nextEpisode.episodeNumber}"
+            } else {
+                null
+            }
+            val playNowLabel = if (nextRemainingSec > 0L) "Play Now (${nextRemainingSec}s)" else "Play Now"
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(36.dp)
-                    .width(340.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .padding(end = LumaDimens.SafeEnd, bottom = 36.dp)
+                    .width(380.dp)
+                    .clip(RoundedCornerShape(LumaDimens.PanelRadius))
                     .background(Color(0xEE0C0D10))
-                    .border(1.dp, LumaColors.BorderHairline, RoundedCornerShape(14.dp))
-                    .padding(18.dp),
+                    .border(1.dp, LumaColors.BorderHairline, RoundedCornerShape(LumaDimens.PanelRadius))
+                    .padding(16.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Up Next", style = LumaType.Micro.copy(color = LumaColors.Gold))
-                    Text(nextEpisode.title, style = LumaType.ShelfTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (!nextThumb.isNullOrBlank() && imageLoader != null) {
+                            AsyncImage(
+                                model = nextThumb,
+                                imageLoader = imageLoader,
+                                contentDescription = nextEpisode.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(112.dp, 63.dp)
+                                    .clip(RoundedCornerShape(LumaDimens.CardRadius)),
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Up Next", style = LumaType.Micro.copy(color = LumaColors.Gold))
+                                if (nextCode != null) {
+                                    Text(nextCode, style = LumaType.Micro.copy(color = LumaColors.TextSecondary))
+                                }
+                            }
+                            Text(
+                                text = nextEpisode.title,
+                                style = LumaType.ShelfTitle,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         LumaPillButton(
-                            "Play Now",
+                            playNowLabel,
                             modifier = Modifier.focusRequester(nextEpisodeFocus),
-                            iconRes = R.drawable.symbol_play,
+                            iconRes = R.drawable.symbol_play_filled,
                             primary = true,
                             onClick = controller::playNextNow,
                         )
@@ -1205,6 +1376,7 @@ private fun LumaPlayerContent(
                         .clip(RoundedCornerShape(LumaDimens.PanelRadius))
                         .background(LumaColors.PanelBlack)
                         .border(1.dp, LumaColors.BorderHairline, RoundedCornerShape(LumaDimens.PanelRadius))
+                        .focusGroup()
                         .padding(28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -1213,18 +1385,23 @@ private fun LumaPlayerContent(
                     Text(state.title, style = LumaType.ScreenTitle)
                     Text("How did you like it?", style = LumaType.Meta)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(2.0, 4.0, 6.0, 8.0, 10.0).forEachIndexed { idx, score ->
-                            val starNum = idx + 1
+                        listOf(1.0, 2.0, 3.0, 4.0, 5.0).forEach { stars ->
+                            val starNum = stars.toInt()
                             LumaPillButton(
                                 label = "${starNum}★",
-                                primary = state.postPlayRating == score,
-                                onClick = { controller.ratePostPlay(score) },
+                                primary = state.postPlayRating == stars,
+                                onClick = { controller.ratePostPlay(stars) },
                             )
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         LumaPillButton("Watch Again", onClick = { controller.watchAgainFromPostPlay() })
-                        LumaPillButton("Done", primary = true, onClick = { controller.exit() })
+                        LumaPillButton(
+                            "Done",
+                            primary = true,
+                            modifier = Modifier.focusRequester(postPlayFocus),
+                            onClick = { controller.exit() },
+                        )
                     }
                 }
             }
@@ -1242,6 +1419,7 @@ private fun LumaPlayerContent(
                         .clip(RoundedCornerShape(LumaDimens.PanelRadius))
                         .background(LumaColors.PanelBlack)
                         .border(1.dp, LumaColors.BorderHairline, RoundedCornerShape(LumaDimens.PanelRadius))
+                        .focusGroup()
                         .padding(28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1249,7 +1427,12 @@ private fun LumaPlayerContent(
                     Text("Playback Error", style = LumaType.ScreenTitle)
                     Text(err, style = LumaType.Meta)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        LumaPillButton("Retry", primary = true, onClick = { controller.retry() })
+                        LumaPillButton(
+                            "Retry",
+                            primary = true,
+                            modifier = Modifier.focusRequester(errorRetryFocus),
+                            onClick = { controller.retry() },
+                        )
                         if (state.room != null) LumaPillButton("Watch Together", onClick = controller::toggleRoomPanel)
                         LumaPillButton("Close", onClick = ::returnToLobby)
                     }
@@ -1269,13 +1452,18 @@ private fun LumaPlayerContent(
                         .clip(RoundedCornerShape(LumaDimens.PanelRadius))
                         .background(LumaColors.PanelBlack)
                         .border(1.dp, LumaColors.BorderHairline, RoundedCornerShape(LumaDimens.PanelRadius))
+                        .focusGroup()
                         .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Text("Leave Watch Together?", style = LumaType.ShelfTitle)
                     Text("You will disconnect from the synced playback room.", style = LumaType.Meta)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        LumaPillButton("Stay", onClick = { controller.cancelLeave() })
+                        LumaPillButton(
+                            "Stay",
+                            modifier = Modifier.focusRequester(leaveCancelFocus),
+                            onClick = { controller.cancelLeave() },
+                        )
                         LumaPillButton("Leave", primary = true, onClick = { controller.confirmLeave() })
                     }
                 }
@@ -1386,6 +1574,15 @@ private fun NextPlayerNerdStats(state: PlaybackUiState, modifier: Modifier = Mod
         Text("Audio: ${desc?.source?.audioCodec ?: "—"} ${desc?.source?.audioChannels ?: 0}ch (${state.audioDecoderName ?: "—"})", style = LumaType.Micro)
         Text("Buffer: ${formatClockMs((state.bufferedPositionMs - state.positionMs).coerceAtLeast(0L))} ahead", style = LumaType.Micro)
     }
+}
+
+private fun sleepTimerLabel(option: SleepTimerOption): String = when (option) {
+    SleepTimerOption.OFF -> "Off"
+    SleepTimerOption.FIFTEEN_MINUTES -> "15 Minutes"
+    SleepTimerOption.THIRTY_MINUTES -> "30 Minutes"
+    SleepTimerOption.ONE_HOUR -> "1 Hour"
+    SleepTimerOption.TWO_HOURS -> "2 Hours"
+    SleepTimerOption.AFTER_THIS_ITEM -> "After This Item"
 }
 
 private fun skipCueLabel(type: String): String = when (type) {

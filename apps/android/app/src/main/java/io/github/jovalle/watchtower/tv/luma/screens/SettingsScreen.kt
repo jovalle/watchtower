@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.key.Key
@@ -146,15 +147,28 @@ fun LumaSettingsScreen(
         }
     }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(LumaColors.Black),
     ) {
+        // Dedicated top bar so ambient clock never overlaps the 2-pane rounded card borders
         Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(start = LumaDimens.SafeStart, end = LumaDimens.SafeEnd, top = 22.dp, bottom = 22.dp),
+                .fillMaxWidth()
+                .padding(start = LumaDimens.SafeStart, end = LumaDimens.SafeEnd, top = 20.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("Settings", style = LumaType.ScreenTitle)
+            LumaClockPill()
+        }
+
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(start = LumaDimens.SafeStart, end = LumaDimens.SafeEnd, bottom = 22.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             // Left Categories Pane (`settings.png` exact pure-black rounded card!)
@@ -173,53 +187,64 @@ fun LumaSettingsScreen(
                             false
                         }
                     }
-                    .padding(horizontal = 16.dp, vertical = 20.dp)
+                    .padding(horizontal = 16.dp, vertical = 18.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text("Settings", style = LumaType.ScreenTitle.copy(fontSize = 20.sp), modifier = Modifier.padding(start = 6.dp, bottom = 12.dp))
-
-                SettingsGroupHeader("ACCOUNT")
+                SettingsGroupHeader("Account")
                 LumaSheetRow(
                     label = SettingsSection.ACCOUNT.title,
                     selected = section == SettingsSection.ACCOUNT,
-                    modifier = Modifier.padding(start = 10.dp),
+                    modifier = Modifier
+                        .padding(start = 10.dp)
+                        .onFocusChanged { if (it.isFocused) section = SettingsSection.ACCOUNT },
                     onClick = { section = SettingsSection.ACCOUNT },
                 )
 
                 LumaDivider(modifier = Modifier.padding(vertical = 10.dp))
-                SettingsGroupHeader("EXPERIENCE")
+                SettingsGroupHeader("Experience")
                 LumaSheetRow(
                     label = SettingsSection.EXPERIENCE.title,
                     selected = section == SettingsSection.EXPERIENCE,
-                    modifier = Modifier.padding(start = 10.dp).focusRequester(initialNavFocus),
+                    modifier = Modifier
+                        .padding(start = 10.dp)
+                        .focusRequester(initialNavFocus)
+                        .onFocusChanged { if (it.isFocused) section = SettingsSection.EXPERIENCE },
                     onClick = { section = SettingsSection.EXPERIENCE },
                 )
                 LumaSheetRow(
                     label = SettingsSection.PLAYER.title,
                     selected = section == SettingsSection.PLAYER,
-                    modifier = Modifier.padding(start = 10.dp),
+                    modifier = Modifier
+                        .padding(start = 10.dp)
+                        .onFocusChanged { if (it.isFocused) section = SettingsSection.PLAYER },
                     onClick = { section = SettingsSection.PLAYER },
                 )
                 LumaSheetRow(
                     label = SettingsSection.VIDEO_AUDIO.title,
                     selected = section == SettingsSection.VIDEO_AUDIO,
-                    modifier = Modifier.padding(start = 10.dp),
+                    modifier = Modifier
+                        .padding(start = 10.dp)
+                        .onFocusChanged { if (it.isFocused) section = SettingsSection.VIDEO_AUDIO },
                     onClick = { section = SettingsSection.VIDEO_AUDIO },
                 )
                 LumaSheetRow(
                     label = SettingsSection.SUBTITLES.title,
                     selected = section == SettingsSection.SUBTITLES,
-                    modifier = Modifier.padding(start = 10.dp),
+                    modifier = Modifier
+                        .padding(start = 10.dp)
+                        .onFocusChanged { if (it.isFocused) section = SettingsSection.SUBTITLES },
                     onClick = { section = SettingsSection.SUBTITLES },
                 )
 
                 LumaDivider(modifier = Modifier.padding(vertical = 10.dp))
-                SettingsGroupHeader("ADVANCED")
+                SettingsGroupHeader("Advanced")
                 LumaSheetRow(
                     label = SettingsSection.ABOUT.title,
                     selected = section == SettingsSection.ABOUT,
-                    modifier = Modifier.padding(start = 10.dp),
+                    modifier = Modifier
+                        .padding(start = 10.dp)
+                        .onFocusChanged { if (it.isFocused) section = SettingsSection.ABOUT },
                     onClick = { section = SettingsSection.ABOUT },
                 )
             }
@@ -400,7 +425,12 @@ fun LumaSettingsScreen(
                         val subModes = SubtitleMode.entries
                         LumaSheetRow(
                             label = "Subtitle Mode",
-                            trailing = localPrefs.subtitleMode.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() },
+                            trailing = when (localPrefs.subtitleMode) {
+                                SubtitleMode.AUTO -> "Auto"
+                                SubtitleMode.ALWAYS -> "Always"
+                                SubtitleMode.FORCED_ONLY -> "Forced Only"
+                                SubtitleMode.OFF -> "Off"
+                            },
                             onClick = {
                                 val next = subModes[(subModes.indexOf(localPrefs.subtitleMode) + 1) % subModes.size]
                                 onUpdateLocalPrefs(localPrefs.copy(subtitleMode = next))
@@ -501,12 +531,6 @@ fun LumaSettingsScreen(
                 }
             }
         }
-
-        LumaClockPill(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 20.dp, end = LumaDimens.SafeEnd),
-        )
     }
 }
 
@@ -514,11 +538,10 @@ fun LumaSettingsScreen(
 private fun SettingsGroupHeader(title: String) {
     Text(
         text = title,
-        style = LumaType.Micro.copy(
+        style = LumaType.Meta.copy(
             color = LumaColors.Gold,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.2.sp,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
         ),
         modifier = Modifier.padding(start = 6.dp, top = 4.dp, bottom = 6.dp),
     )

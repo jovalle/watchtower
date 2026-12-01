@@ -1,5 +1,6 @@
 package io.github.jovalle.watchtower.tv.luma.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -24,7 +25,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -34,10 +37,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import io.github.jovalle.watchtower.tv.luma.theme.LumaColors
+import io.github.jovalle.watchtower.tv.luma.theme.LumaDimens
 import io.github.jovalle.watchtower.tv.luma.theme.LumaType
 import io.github.jovalle.watchtower.tv.rooms.RoomProtocol
 import io.github.jovalle.watchtower.tv.rooms.RoomUiState
 import io.github.jovalle.watchtower.tv.rooms.lobbyStatusLabel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -45,9 +50,16 @@ internal fun LumaRoomChat(room: RoomUiState, qrUrl: String?, onMarkRead: () -> U
     val snapshot = room.snapshot ?: return
     val feed = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val closeFocus = remember { FocusRequester() }
     val messages = remember(room.chatMessages) { room.chatMessages.filterNot { it.deleted } }
     val latest = messages.lastOrNull()?.id
     var previousLatest by remember { mutableStateOf<String?>(null) }
+
+    BackHandler(onBack = onClose)
+    LaunchedEffect(Unit) {
+        delay(50L)
+        runCatching { closeFocus.requestFocus() }
+    }
     LaunchedEffect(room.unreadChatCount) { if (room.unreadChatCount > 0) onMarkRead() }
     LaunchedEffect(latest) {
         if (latest != null && (previousLatest == null || feed.layoutInfo.visibleItemsInfo.any { it.key == "message:$previousLatest" })) {
@@ -55,14 +67,18 @@ internal fun LumaRoomChat(room: RoomUiState, qrUrl: String?, onMarkRead: () -> U
         }
         previousLatest = latest
     }
+    val panelShape = RoundedCornerShape(topStart = LumaDimens.PanelRadius, bottomStart = LumaDimens.PanelRadius)
     Column(
-        Modifier.fillMaxSize().background(LumaColors.PanelBlack)
-            .border(1.dp, LumaColors.BorderHairline, RectangleShape)
+        Modifier
+            .fillMaxSize()
+            .clip(panelShape)
+            .background(LumaColors.PanelBlack)
+            .border(1.dp, LumaColors.BorderHairline, panelShape)
             .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         Text("Room Chat", style = LumaType.ShelfTitle)
-        LumaPillButton("Close Chat", onClick = onClose, shape = RoundedCornerShape(4.dp))
+        LumaPillButton("Close Chat", onClick = onClose, modifier = Modifier.focusRequester(closeFocus))
         LumaDivider(color = LumaColors.BorderHairline)
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth().onPreviewKeyEvent { event ->

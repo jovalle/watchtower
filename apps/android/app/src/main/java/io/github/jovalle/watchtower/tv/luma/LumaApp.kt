@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +30,7 @@ import io.github.jovalle.watchtower.tv.api.HomeResponse
 import io.github.jovalle.watchtower.tv.api.LibrarySection
 import io.github.jovalle.watchtower.tv.api.MediaSummary
 import io.github.jovalle.watchtower.tv.api.NotificationItem
+import io.github.jovalle.watchtower.tv.api.PlaylistSummary
 import io.github.jovalle.watchtower.tv.api.WatchlistMutationRequest
 import io.github.jovalle.watchtower.tv.auth.AuthState
 import io.github.jovalle.watchtower.tv.luma.components.LumaBrandWordmark
@@ -55,7 +57,6 @@ import io.github.jovalle.watchtower.tv.luma.screens.LumaRequestsScreen
 import io.github.jovalle.watchtower.tv.luma.screens.LumaSearchScreen
 import io.github.jovalle.watchtower.tv.luma.screens.LumaServerSetupScreen
 import io.github.jovalle.watchtower.tv.luma.screens.LumaSettingsScreen
-import io.github.jovalle.watchtower.tv.luma.screens.LumaWatchTogetherFriendPicker
 import io.github.jovalle.watchtower.tv.luma.screens.LumaWatchTogetherScreen
 import io.github.jovalle.watchtower.tv.luma.theme.LumaBrand
 import io.github.jovalle.watchtower.tv.luma.theme.LumaColors
@@ -78,8 +79,6 @@ private sealed interface LumaRoute {
     data class Collection(val summary: CollectionSummary) : LumaRoute
     data class Player(val route: PlayerRoute) : LumaRoute
 }
-
-private data class WatchTogetherPickerTarget(val ratingKey: String, val title: String)
 
 /**
  * Top-level Watchtower Android TV Application wearing Plex 2026.23.0 Luma + Next Player from scratch.
@@ -171,10 +170,11 @@ private fun LumaSignedInShell(
     val backStack = remember(session.identityVersion) {
         mutableStateListOf<LumaRoute>(LumaRoute.Root(LumaNavDestination.Home))
     }
+    val saveableStateHolder = rememberSaveableStateHolder()
     var sidebarExpanded by remember { mutableStateOf(false) }
     var profilePickerOpen by remember { mutableStateOf(false) }
     var quickActionItem by remember { mutableStateOf<MediaSummary?>(null) }
-    var watchTogetherPicker by remember { mutableStateOf<WatchTogetherPickerTarget?>(null) }
+    var pendingPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
     var roomBusy by remember(session.identityVersion) { mutableStateOf(false) }
     var pendingRoomSwitch by remember(session.identityVersion) { mutableStateOf<(() -> Unit)?>(null) }
@@ -344,9 +344,10 @@ private fun LumaSignedInShell(
     val currentRoute = backStack.lastOrNull() ?: LumaRoute.Root(LumaNavDestination.Home)
     val activeRootDest = (backStack.firstOrNull() as? LumaRoute.Root)?.destination ?: LumaNavDestination.Home
     val isPlayer = currentRoute is LumaRoute.Player
+    val anyOverlayOpen = sidebarExpanded || quickActionItem != null || pendingRoomSwitch != null || profilePickerOpen
 
-    // Back from a root screen opens the Plex sidebar cleanly (zero explicit back buttons!)
-    BackHandler(enabled = !isPlayer && backStack.size == 1 && !sidebarExpanded && quickActionItem == null && watchTogetherPicker == null && !profilePickerOpen) {
+    // Back from a root screen returns Home or opens the sidebar; pressing Back again on Home exits cleanly
+    BackHandler(enabled = !isPlayer && backStack.size == 1 && !anyOverlayOpen) {
         if (activeRootDest != LumaNavDestination.Home) {
             backStack.clear()
             backStack.add(LumaRoute.Root(LumaNavDestination.Home))
@@ -357,6 +358,7 @@ private fun LumaSignedInShell(
 
     fun navigateRoot(dest: LumaNavDestination) {
         sidebarExpanded = false
+        if (dest != LumaNavDestination.Playlists) pendingPlaylist = null
         backStack.clear()
         backStack.add(LumaRoute.Root(dest))
         if (dest == LumaNavDestination.WatchTogether) refreshRooms()
@@ -370,7 +372,11 @@ private fun LumaSignedInShell(
 
     LumaTheme(amoledBlack = localPrefs.amoledBlack) {
         Box(modifier = Modifier.fillMaxSize().background(LumaColors.Black)) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .focusProperties { canFocus = !anyOverlayOpen },
+            ) {
                 when (val route = currentRoute) {
                 is LumaRoute.Player -> {
                     LumaPlayerScreen(
@@ -433,6 +439,11 @@ private fun LumaSignedInShell(
                 }
 
                 is LumaRoute.Root -> {
+                    val rootStateKey = when (val dest = route.destination) {
+                        is LumaNavDestination.Library -> "library:${dest.sectionId}"
+                        else -> dest::class.simpleName ?: dest.toString()
+                    }
+                    saveableStateHolder.SaveableStateProvider(key = rootStateKey) {
                     when (val dest = route.destination) {
                         LumaNavDestination.Home -> {
                             LumaHomeScreen(
@@ -462,7 +473,10 @@ private fun LumaSignedInShell(
                                 onOpenMedia = ::openMedia,
                                 onLongPressMedia = { quickActionItem = it },
                                 onOpenCollection = { col -> backStack.add(LumaRoute.Collection(col)) },
-                                onOpenPlaylist = { navigateRoot(LumaNavDestination.Playlists) },
+                                onOpenPlaylist = { pl ->
+                                    pendingPlaylist = pl
+                                    navigateRoot(LumaNavDestination.Playlists)
+                                },
                                 onOpenSidebar = { sidebarExpanded = true },
                             )
                         }
@@ -507,6 +521,7 @@ private fun LumaSignedInShell(
                         LumaNavDestination.Playlists -> {
                             LumaListsScreen(
                                 initialTab = 2,
+                                initialPlaylist = pendingPlaylist,
                                 session = session,
                                 api = graph.api,
                                 imageLoader = imageLoader,
@@ -618,6 +633,7 @@ private fun LumaSignedInShell(
                             )
                         }
                     }
+                    }
                 }
             }
             }
@@ -630,7 +646,6 @@ private fun LumaSignedInShell(
                     activeDestination = activeRootDest,
                     unreadNotifications = unreadNotifications,
                     activeRoomsCount = activeRooms.size,
-                    onExpand = { sidebarExpanded = true },
                     modifier = Modifier.align(Alignment.CenterStart),
                 )
             }
@@ -664,6 +679,7 @@ private fun LumaSignedInShell(
                         scope.launch { graph.session.signOut() }
                     },
                     onDismiss = { sidebarExpanded = false },
+                    allowSystemBackExit = activeRootDest == LumaNavDestination.Home,
                 )
             }
 
@@ -677,7 +693,7 @@ private fun LumaSignedInShell(
                     if (item.ratingKey != null) {
                         LumaSheetRow(
                             label = if ((item.viewOffsetMs ?: 0L) > 0L) "Resume Playback" else "Play Now",
-                            iconRes = R.drawable.symbol_play,
+                            iconRes = R.drawable.symbol_play_filled,
                             onClick = {
                                 quickActionItem = null
                                 openPlayer(PlayerRoute(ratingKey = item.ratingKey))
@@ -686,7 +702,7 @@ private fun LumaSignedInShell(
                         if (me?.features?.rooms == true) {
                             LumaSheetRow(
                                 label = "Watch Together",
-                                iconRes = R.drawable.symbol_profile,
+                                iconRes = R.drawable.symbol_group,
                                 onClick = {
                                     quickActionItem = null
                                     startWatchTogetherImmediately(item.ratingKey, item.title)
@@ -731,27 +747,6 @@ private fun LumaSignedInShell(
                         )
                     }
                 }
-            }
-
-            // Global Classic Plex Watch Together Friend Picker Modal
-            watchTogetherPicker?.let { target ->
-                LumaWatchTogetherFriendPicker(
-                    ratingKey = target.ratingKey,
-                    title = target.title,
-                    serverName = serverName,
-                    session = session,
-                    api = graph.api,
-                    rooms = graph.rooms,
-                    imageLoader = imageLoader,
-                    onDismiss = { watchTogetherPicker = null },
-                    onRoomCreated = { _, _, _ ->
-                        watchTogetherPicker = null
-                        refreshRooms()
-                        showRoomLobby()
-                        showToast("Watch Together Lobby Ready")
-                    },
-                    onToast = ::showToast,
-                )
             }
 
             pendingRoomSwitch?.let { accept ->

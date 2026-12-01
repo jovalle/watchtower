@@ -31,8 +31,10 @@ import androidx.tv.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +48,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -63,6 +66,8 @@ import io.github.jovalle.watchtower.tv.catalog.RecentSearches
 import io.github.jovalle.watchtower.tv.luma.components.LumaCircleAction
 import io.github.jovalle.watchtower.tv.luma.components.LumaClockPill
 import io.github.jovalle.watchtower.tv.luma.components.LumaMediaPoster
+import io.github.jovalle.watchtower.tv.luma.components.LumaPillButton
+import io.github.jovalle.watchtower.tv.luma.components.LumaPosterCard
 import io.github.jovalle.watchtower.tv.luma.components.LumaSheetRow
 import io.github.jovalle.watchtower.tv.luma.components.LumaSpinner
 import io.github.jovalle.watchtower.tv.luma.theme.LumaAmbientCanvas
@@ -100,12 +105,14 @@ fun LumaSearchScreen(
 ) {
     val context = LocalContext.current
     val recentStore = remember(context) { RecentSearches(context) }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var recents by remember(serverMachineId, profileUserId) {
         mutableStateOf(recentStore.get(serverMachineId, profileUserId))
     }
     var results by remember { mutableStateOf<SearchResponse?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+    var searchReloadTick by remember { mutableIntStateOf(0) }
     var focusedResult by remember { mutableStateOf<MediaSummary?>(null) }
 
     val voiceAvailable = remember(context) { VoiceSearch.isAvailable(context) }
@@ -126,19 +133,25 @@ fun LumaSearchScreen(
     }
     val firstKeyFocus = remember { FocusRequester() }
 
-    LaunchedEffect(query) {
+    LaunchedEffect(query, searchReloadTick) {
         val trimmed = query.trim()
         if (trimmed.length < 2) {
             results = null
+            searchError = null
             loading = false
             return@LaunchedEffect
         }
         loading = true
+        searchError = null
         delay(240L)
         runCatching { api.search(session, trimmed, limit = 30) }
             .onSuccess { resp ->
                 results = resp
                 focusedResult = resp.library.firstOrNull() ?: resp.external.firstOrNull()
+            }
+            .onFailure { err ->
+                results = null
+                searchError = err.message ?: "Unable to search $serverName."
             }
         loading = false
     }
@@ -151,13 +164,40 @@ fun LumaSearchScreen(
         Row(
             modifier = Modifier
                 .fillMaxSize()
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (ev.key) {
+                        Key.Backspace -> {
+                            if (query.isNotEmpty()) query = query.dropLast(1)
+                            true
+                        }
+                        Key.Spacebar -> {
+                            if (query.isNotEmpty() && !query.endsWith(" ")) query += " "
+                            true
+                        }
+                        else -> {
+                            val cp = ev.utf16CodePoint
+                            if (cp != 0 && !Character.isISOControl(cp)) {
+                                val ch = cp.toChar()
+                                if (ch.isLetterOrDigit() || ch in setOf('-', '\'', '&', ':', '.')) {
+                                    query += ch
+                                    true
+                                } else {
+                                    false
+                                }
+                            } else {
+                                false
+                            }
+                        }
+                    }
+                }
                 .padding(start = LumaDimens.SafeStart, end = LumaDimens.SafeEnd, top = 26.dp, bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(28.dp),
         ) {
             // Left Column: Exact Plex Search Input + Voice + 6-Col Compact Keyboard + Recents
             Column(
                 modifier = Modifier
-                    .width(214.dp)
+                    .width(238.dp)
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -194,7 +234,7 @@ fun LumaSearchScreen(
                                 SearchKeyTile(
                                     label = ch,
                                     modifier = Modifier
-                                        .size(32.dp)
+                                        .size(36.dp)
                                         .then(if (rIdx == 0 && cIdx == 0) Modifier.focusRequester(firstKeyFocus) else Modifier)
                                         .onPreviewKeyEvent { ev ->
                                             if (cIdx == 0 && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
@@ -217,7 +257,7 @@ fun LumaSearchScreen(
                             contentDescription = "Space",
                             modifier = Modifier
                                 .weight(1f)
-                                .height(32.dp)
+                                .height(36.dp)
                                 .onPreviewKeyEvent { ev ->
                                     if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
                                         onOpenSidebar()
@@ -231,13 +271,13 @@ fun LumaSearchScreen(
                         SearchKeyIconTile(
                             iconRes = R.drawable.symbol_backspace,
                             contentDescription = "Backspace",
-                            modifier = Modifier.weight(1f).height(32.dp),
+                            modifier = Modifier.weight(1f).height(36.dp),
                             onClick = { if (query.isNotEmpty()) query = query.dropLast(1) },
                         )
                         SearchKeyIconTile(
                             iconRes = R.drawable.symbol_close,
                             contentDescription = "Clear",
-                            modifier = Modifier.weight(1f).height(32.dp),
+                            modifier = Modifier.weight(1f).height(36.dp),
                             onClick = { query = "" },
                         )
                     }
@@ -254,6 +294,14 @@ fun LumaSearchScreen(
                             LumaSheetRow(
                                 label = term,
                                 iconRes = R.drawable.symbol_search_history,
+                                modifier = Modifier.onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                        onOpenSidebar()
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                },
                                 onClick = { query = term },
                             )
                         }
@@ -261,6 +309,14 @@ fun LumaSearchScreen(
                             LumaSheetRow(
                                 label = "Clear Search History",
                                 iconRes = R.drawable.symbol_close,
+                                modifier = Modifier.onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                        onOpenSidebar()
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                },
                                 onClick = {
                                     recentStore.clear(serverMachineId, profileUserId)
                                     recents = emptyList()
@@ -280,6 +336,17 @@ fun LumaSearchScreen(
                             strokeWidth = 2.5.dp,
                             modifier = Modifier.align(Alignment.Center),
                         )
+                    }
+                    searchError != null -> {
+                        Column(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text("Search Failed", style = LumaType.ShelfTitle)
+                            Text(searchError.orEmpty(), style = LumaType.Meta)
+                            LumaPillButton("Retry", primary = true, onClick = { searchReloadTick++ })
+                        }
                     }
                     query.trim().length < 2 -> {
                         Column(
@@ -315,6 +382,7 @@ fun LumaSearchScreen(
                                         title = "On $serverName",
                                         items = libItems,
                                         imageLoader = imageLoader,
+                                        isExternal = false,
                                         onFocused = { focusedResult = it },
                                         onOpen = { item ->
                                             recentStore.remember(serverMachineId, profileUserId, query.trim())
@@ -331,6 +399,7 @@ fun LumaSearchScreen(
                                         title = "More to Request & Discover",
                                         items = extItems,
                                         imageLoader = imageLoader,
+                                        isExternal = true,
                                         onFocused = { focusedResult = it },
                                         onOpen = { item ->
                                             recentStore.remember(serverMachineId, profileUserId, query.trim())
@@ -360,6 +429,7 @@ private fun SearchResultRow(
     title: String,
     items: List<MediaSummary>,
     imageLoader: ImageLoader?,
+    isExternal: Boolean,
     onFocused: (MediaSummary) -> Unit,
     onOpen: (MediaSummary) -> Unit,
     onLongPress: (MediaSummary) -> Unit,
@@ -368,17 +438,34 @@ private fun SearchResultRow(
         Text(text = title, style = LumaType.ShelfTitle)
         LazyRow(
             modifier = Modifier.focusProperties { canFocus = false },
+            contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, start = 4.dp, end = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(LumaDimens.CardGap),
         ) {
             itemsIndexed(items, key = { idx, item -> "sr-${item.ratingKey ?: item.external?.id ?: item.title}-$idx" }) { _, item ->
-                LumaMediaPoster(
-                    item = item,
-                    imageLoader = imageLoader,
-                    showCaption = true,
-                    onClick = { onOpen(item) },
-                    onFocused = { onFocused(item) },
-                    onLongPress = { onLongPress(item) },
-                )
+                if (isExternal) {
+                    val available = item.ratingKey != null
+                    LumaPosterCard(
+                        title = item.title,
+                        subtitle = item.year?.toString(),
+                        posterUrl = item.posterUrl ?: item.thumbUrl,
+                        imageLoader = imageLoader,
+                        showCaption = true,
+                        statusPill = if (available) "Available" else "Request",
+                        statusColor = if (available) LumaColors.Positive else LumaColors.Gold,
+                        onClick = { onOpen(item) },
+                        onFocused = { onFocused(item) },
+                        onLongPress = { onLongPress(item) },
+                    )
+                } else {
+                    LumaMediaPoster(
+                        item = item,
+                        imageLoader = imageLoader,
+                        showCaption = true,
+                        onClick = { onOpen(item) },
+                        onFocused = { onFocused(item) },
+                        onLongPress = { onLongPress(item) },
+                    )
+                }
             }
         }
     }

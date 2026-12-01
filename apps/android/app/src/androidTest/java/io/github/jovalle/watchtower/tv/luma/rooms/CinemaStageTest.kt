@@ -120,8 +120,8 @@ class CinemaStageTest {
 
     @Test fun roomTogglesKeepTheirStateWhenReturningFromThePlayer() = withLobby {
         compose.onNodeWithText("Room Options").performClick()
-        compose.onNodeWithText("Host Only Controls").assertIsOff().performClick().assertIsOn()
-        compose.onNodeWithText("Autoplay Next Episode in Room").assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithText("Host-Only Controls").assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithText("Autoplay Next Episode").assertIsOff().performClick().assertIsOn()
         compose.onNodeWithText("Open to Everyone on Watchtower").assertIsOn().performClick().assertIsOff()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
 
@@ -131,8 +131,8 @@ class CinemaStageTest {
         compose.onNodeWithText("Return to Player").assertIsDisplayed()
         compose.onNodeWithText("Room Options").performClick()
 
-        compose.onNodeWithText("Host Only Controls").assertIsOn()
-        compose.onNodeWithText("Autoplay Next Episode in Room").assertIsOn()
+        compose.onNodeWithText("Host-Only Controls").assertIsOn()
+        compose.onNodeWithText("Autoplay Next Episode").assertIsOn()
         compose.onNodeWithText("Open to Everyone on Watchtower").assertIsOff()
     }
 

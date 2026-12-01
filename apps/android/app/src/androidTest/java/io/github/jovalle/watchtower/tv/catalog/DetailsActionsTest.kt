@@ -50,8 +50,8 @@ class DetailsActionsTest {
             assertEquals("PUT", watchlist.method)
             assertEquals(WatchlistMutationRequest("101", null), WatchtowerJson.decodeFromString<WatchlistMutationRequest>(watchlist.body!!.utf8()))
 
-            compose.onNodeWithContentDescription("Mark Watched").performClick()
-            compose.waitFor(hasContentDescription("Mark Unwatched"))
+            compose.onNodeWithContentDescription("Mark as Watched").performClick()
+            compose.waitFor(hasContentDescription("Mark as Unwatched"))
             assertEquals("PUT", fixture.awaitRequest("media/101/watched").method)
         }
     }

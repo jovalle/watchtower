@@ -139,8 +139,9 @@ class PlayerMenuTest : PlayerScreenTest() {
     @Test fun settingsShowsAvailablePlaybackChoices() {
         launchPlayer()
         settings()
-        listOf("Quality", "Playback Speed", "Display Mode", "Subtitle Offset", "Sleep Timer",
+        listOf("Quality", "Playback Speed", "Display Mode", "Sleep Timer",
             "Playback Info (Stats)", "Auto Play").forEach { row(it).assertIsDisplayed() }
+        row("Subtitle Offset").assertDoesNotExist()
         row("Report Playback Issue").assertDoesNotExist()
     }
 
@@ -182,22 +183,13 @@ class PlayerMenuTest : PlayerScreenTest() {
         assertEquals(VideoDisplayMode.ZOOM, profilePrefs().videoDisplayMode)
     }
 
-    @Test fun subtitleOffsetUpdatesTheSettingsSummaryAndCanBeReset() {
-        launchPlayer()
-        settings("Subtitle Offset")
-        row("Later (+100ms)").performClick()
-        compose.onNodeWithText("Current offset: 100ms").assertIsDisplayed()
-        row("Reset (0ms)").performClick()
-        compose.onNodeWithText("Current offset: 0ms").assertIsDisplayed()
-    }
-
     @Test fun sleepTimerStopsAfterTheItemWithoutOpeningTheNextEpisode() {
         launchPlayer(startPositionMs = 50_000) { descriptor -> descriptor.withNextEpisode(autoPlay = false) }
         settings("Sleep Timer")
         awaitFocus(rowMatcher("Off"))
-        row("After this item").performClick()
+        row("After This Item").performClick()
         row("Sleep Timer").assertIsDisplayed()
-        compose.onNodeWithText("On").assertIsDisplayed()
+        compose.onNodeWithText("After This Item").assertIsDisplayed()
         hardwareBack()
         control("Play").performClick()
         control("Forward 15s").performClick()

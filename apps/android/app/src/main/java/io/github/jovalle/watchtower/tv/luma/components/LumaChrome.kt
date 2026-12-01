@@ -18,6 +18,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -34,9 +35,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -180,6 +184,7 @@ fun LumaTopTabs(
         modifier = modifier
             .clip(CircleShape)
             .background(Color(0x66000000))
+            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 4.dp, vertical = 3.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -616,7 +621,7 @@ fun LumaMetaChip(
             text = label,
             style = LumaType.Micro.copy(
                 color = tint,
-                fontSize = 9.5.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
             ),
             maxLines = 1,
@@ -660,23 +665,19 @@ fun LumaFloatingSheet(
         Column(
             modifier = modifier
                 .width(width)
-                .fillMaxHeight()
+                .then(
+                    if (alignment == Alignment.Center) {
+                        Modifier.wrapContentHeight()
+                    } else {
+                        Modifier.fillMaxHeight()
+                    },
+                )
                 .clip(shape)
                 .background(LumaColors.PanelBlack)
                 .border(1.dp, LumaColors.BorderHairline, shape)
+                .focusGroup()
                 .onFocusChanged { coordinator.hasFocusInside = it.hasFocus }
-                .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown) {
-                        when {
-                            alignment == Alignment.CenterEnd && ev.key == Key.DirectionLeft -> true
-                            alignment == Alignment.CenterStart && ev.key == Key.DirectionRight -> true
-                            else -> false
-                        }
-                    } else {
-                        false
-                    }
-                }
-                .padding(horizontal = 20.dp, vertical = 22.dp),
+                .padding(horizontal = 20.dp, vertical = if (alignment == Alignment.Center) 24.dp else 22.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
@@ -792,7 +793,7 @@ fun LumaSheetRow(
                 style = LumaType.Meta.copy(color = subFg),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 120.dp),
+                modifier = Modifier.widthIn(max = 220.dp),
             )
         }
         if (checked) {
@@ -900,40 +901,58 @@ fun LumaAlphaIndex(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    val columns = remember(letters) {
+        if (letters.size > 14) {
+            val split = (letters.size + 1) / 2
+            listOf(letters.subList(0, split), letters.subList(split, letters.size))
+        } else {
+            listOf(letters)
+        }
+    }
+    Row(
         modifier = modifier
-            .width(24.dp)
-            .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(1.dp),
+            .verticalScroll(rememberScrollState())
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0x52000000))
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.Top,
     ) {
-        letters.forEach { letter ->
-            val interaction = remember { MutableInteractionSource() }
-            val focused by interaction.collectIsFocusedAsState()
-            val selected = letter == activeLetter
-            Box(
-                modifier = Modifier
-                    .size(17.dp)
-                    .clip(CircleShape)
-                    .background(if (focused) LumaColors.White else Color.Transparent)
-                    .then(
-                        if (selected && !focused) Modifier.border(1.dp, LumaColors.BorderActive, CircleShape)
-                        else Modifier,
-                    )
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        onClick = { onSelect(letter) },
-                    ),
-                contentAlignment = Alignment.Center,
+        columns.forEach { columnLetters ->
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
-                    text = letter,
-                    style = LumaType.Micro.copy(
-                        fontSize = 8.5.sp,
-                        color = if (focused) LumaColors.InkOnWhite else if (selected) LumaColors.White else LumaColors.TextSecondary,
-                    ),
-                )
+                columnLetters.forEach { letter ->
+                    val interaction = remember { MutableInteractionSource() }
+                    val focused by interaction.collectIsFocusedAsState()
+                    val selected = letter == activeLetter
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(if (focused) LumaColors.White else Color.Transparent)
+                            .then(
+                                if (selected && !focused) Modifier.border(1.dp, LumaColors.BorderActive, CircleShape)
+                                else Modifier,
+                            )
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = { onSelect(letter) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = letter,
+                            style = LumaType.Micro.copy(
+                                fontSize = 10.5.sp,
+                                color = if (focused) LumaColors.InkOnWhite else if (selected) LumaColors.White else LumaColors.TextSecondary,
+                            ),
+                        )
+                    }
+                }
             }
         }
     }

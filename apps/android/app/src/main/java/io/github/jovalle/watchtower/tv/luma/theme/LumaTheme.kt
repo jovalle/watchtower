@@ -15,11 +15,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jovalle.watchtower.tv.BuildConfig
+import io.github.jovalle.watchtower.tv.R
 import io.github.jovalle.watchtower.tv.api.ArtworkColors
 
 object LumaBrand {
@@ -90,83 +92,88 @@ object LumaDimens {
 }
 
 object LumaType {
-    private val sans = FontFamily.SansSerif
+    private val sans = FontFamily(
+        Font(R.font.inter, FontWeight.Normal),
+        Font(R.font.inter, FontWeight.Medium),
+        Font(R.font.inter, FontWeight.SemiBold),
+        Font(R.font.inter, FontWeight.Bold),
+    )
 
     val Display = TextStyle(
         fontFamily = sans,
         fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 32.sp,
+        fontSize = 30.sp,
+        lineHeight = 34.sp,
         color = LumaColors.TextPrimary,
     )
     val ScreenTitle = TextStyle(
         fontFamily = sans,
         fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 26.sp,
+        fontSize = 24.sp,
+        lineHeight = 28.sp,
         color = LumaColors.TextPrimary,
     )
     val HeroSubtitle = TextStyle(
         fontFamily = sans,
         fontWeight = FontWeight.Bold,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
+        fontSize = 16.sp,
+        lineHeight = 21.sp,
         color = LumaColors.TextPrimary,
     )
     val ShelfTitle = TextStyle(
         fontFamily = sans,
         fontWeight = FontWeight.Bold,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
+        fontSize = 16.5.sp,
+        lineHeight = 21.sp,
         color = LumaColors.TextPrimary,
     )
     val NavLabel = TextStyle(
         fontFamily = sans,
         fontWeight = FontWeight.Medium,
-        fontSize = 12.5.sp,
-        lineHeight = 16.sp,
+        fontSize = 13.5.sp,
+        lineHeight = 17.sp,
         color = LumaColors.TextPrimary,
     )
     val Body = TextStyle(
         fontFamily = sans,
         fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 17.sp,
+        fontSize = 13.5.sp,
+        lineHeight = 19.sp,
         color = LumaColors.TextPrimary,
     )
     val Meta = TextStyle(
         fontFamily = sans,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
+        fontSize = 12.sp,
+        lineHeight = 15.sp,
         color = LumaColors.TextSecondary,
     )
     val CardTitle = TextStyle(
         fontFamily = sans,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 11.5.sp,
-        lineHeight = 15.sp,
+        fontSize = 12.5.sp,
+        lineHeight = 16.sp,
         color = LumaColors.TextPrimary,
     )
     val CardSubtitle = TextStyle(
         fontFamily = sans,
         fontWeight = FontWeight.Normal,
-        fontSize = 10.sp,
-        lineHeight = 13.sp,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
         color = LumaColors.TextSecondary,
     )
     val Pill = TextStyle(
         fontFamily = sans,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.5.sp,
-        lineHeight = 14.sp,
+        fontSize = 12.5.sp,
+        lineHeight = 15.sp,
         color = LumaColors.TextPrimary,
     )
     val Micro = TextStyle(
         fontFamily = sans,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 10.sp,
-        lineHeight = 12.sp,
+        fontSize = 10.5.sp,
+        lineHeight = 13.sp,
         color = LumaColors.TextPrimary,
     )
 }

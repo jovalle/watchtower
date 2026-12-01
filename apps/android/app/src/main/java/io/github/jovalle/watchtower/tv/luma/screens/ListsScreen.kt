@@ -25,7 +25,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -50,6 +52,7 @@ import io.github.jovalle.watchtower.tv.luma.components.LumaClockPill
 import io.github.jovalle.watchtower.tv.luma.components.LumaFilterPill
 import io.github.jovalle.watchtower.tv.luma.components.LumaFloatingSheet
 import io.github.jovalle.watchtower.tv.luma.components.LumaMediaPoster
+import io.github.jovalle.watchtower.tv.luma.components.LumaMetaChip
 import io.github.jovalle.watchtower.tv.luma.components.LumaPillButton
 import io.github.jovalle.watchtower.tv.luma.components.LumaPosterCard
 import io.github.jovalle.watchtower.tv.luma.components.LumaSheetRow
@@ -60,6 +63,7 @@ import io.github.jovalle.watchtower.tv.luma.theme.LumaColors
 import io.github.jovalle.watchtower.tv.luma.theme.LumaDimens
 import io.github.jovalle.watchtower.tv.luma.theme.LumaType
 import io.github.jovalle.watchtower.tv.navigation.PlayerRoute
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -76,6 +80,7 @@ fun LumaListsScreen(
     onPlay: (PlayerRoute) -> Unit,
     onToast: (String) -> Unit,
     onOpenSidebar: () -> Unit,
+    initialPlaylist: PlaylistSummary? = null,
 ) {
     val scope = rememberCoroutineScope()
     val tabs = remember { listOf("Watchlist", "Lists", "Playlists") }
@@ -90,12 +95,17 @@ fun LumaListsScreen(
     // Watchtower Lists state
     var lists by remember { mutableStateOf<List<WatchtowerListSummary>>(emptyList()) }
     var openedList by remember { mutableStateOf<WatchtowerListDetail?>(null) }
+    var pendingDeleteList by remember { mutableStateOf<WatchtowerListDetail?>(null) }
     var showCreateListSheet by remember { mutableStateOf(false) }
 
     // Playlists state
     var playlists by remember { mutableStateOf<List<PlaylistSummary>>(emptyList()) }
-    var openedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
+    var openedPlaylist by remember(initialPlaylist?.playlistId) { mutableStateOf(initialPlaylist) }
     var playlistItems by remember { mutableStateOf<List<PlaylistItem>>(emptyList()) }
+    var playlistItemsLoading by remember { mutableStateOf(false) }
+
+    val initialFocus = remember { FocusRequester() }
+    val overlayOpen = showCreateListSheet || pendingDeleteList != null
 
     LaunchedEffect(selectedTab, sourceIdx) {
         loading = true
@@ -107,13 +117,33 @@ fun LumaListsScreen(
         loading = false
     }
 
-    BackHandler(enabled = openedList != null || openedPlaylist != null) {
+    LaunchedEffect(openedPlaylist?.playlistId) {
+        val pl = openedPlaylist ?: return@LaunchedEffect
+        playlistItems = emptyList()
+        playlistItemsLoading = true
+        runCatching { api.playlistItems(session, pl.playlistId, limit = 100) }
+            .onSuccess { playlistItems = it.items }
+        playlistItemsLoading = false
+    }
+
+    LaunchedEffect(selectedTab, openedList?.listId, openedPlaylist?.playlistId, loading, playlistItemsLoading) {
+        if (!loading && !playlistItemsLoading && !overlayOpen) {
+            delay(50L)
+            runCatching { initialFocus.requestFocus() }
+        }
+    }
+
+    BackHandler(enabled = (openedList != null || openedPlaylist != null) && !overlayOpen) {
         openedList = null
         openedPlaylist = null
     }
 
     LumaAmbientCanvas(colors = null, defaultTint = Color(0xFF280C0E)) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .focusProperties { canFocus = !overlayOpen },
+        ) {
             // Top bar with Plex sub-tabs + clock
             Row(
                 modifier = Modifier
@@ -148,13 +178,14 @@ fun LumaListsScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LumaFilterPill(label = "${detail.items.size} Items")
-                    LumaFilterPill(label = detail.visibility.replaceFirstChar { it.uppercase() })
+                    LumaMetaChip(label = "${detail.items.size} ${if (detail.items.size == 1) "Item" else "Items"}")
+                    LumaMetaChip(label = detail.visibility.replaceFirstChar { it.uppercase() })
                     val playableKeys = detail.items.mapNotNull { it.ratingKey }
                     if (playableKeys.isNotEmpty()) {
                         LumaFilterPill(
                             label = "Shuffle Play",
-                            iconRes = R.drawable.symbol_play,
+                            iconRes = R.drawable.symbol_play_filled,
+                            modifier = Modifier.focusRequester(initialFocus),
                             onClick = { onPlay(PlayerRoute(ratingKey = playableKeys.random())) },
                         )
                     }
@@ -162,22 +193,20 @@ fun LumaListsScreen(
                         LumaFilterPill(
                             label = "Delete List",
                             iconRes = R.drawable.symbol_close,
-                            onClick = {
-                                scope.launch {
-                                    runCatching { api.deleteList(session, detail.listId) }
-                                        .onSuccess {
-                                            openedList = null
-                                            lists = lists.filterNot { it.listId == detail.listId }
-                                            onToast("List Deleted")
-                                        }
-                                }
-                            },
+                            modifier = if (playableKeys.isEmpty()) Modifier.focusRequester(initialFocus) else Modifier,
+                            onClick = { pendingDeleteList = detail },
                         )
                     }
                 }
                 if (detail.items.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("This List Is Empty. Add Titles from Any Details Page.", style = LumaType.Meta)
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text("This List Is Empty", style = LumaType.ShelfTitle)
+                        Spacer(Modifier.height(6.dp))
+                        Text("Add titles from any details page.", style = LumaType.Meta)
                     }
                 } else {
                     LazyVerticalGrid(
@@ -235,18 +264,19 @@ fun LumaListsScreen(
 
             // Drill-down: Opened Playlist Detail
             if (openedPlaylist != null) {
-                val pl = openedPlaylist!!
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = LumaDimens.SafeStart, end = LumaDimens.SafeEnd, bottom = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LumaFilterPill(label = "${playlistItems.size} Items")
+                    LumaMetaChip(label = "${playlistItems.size} ${if (playlistItems.size == 1) "Item" else "Items"}")
                     playlistItems.firstOrNull()?.ratingKey?.let { firstKey ->
                         LumaFilterPill(
                             label = "Play All",
-                            iconRes = R.drawable.symbol_play,
+                            iconRes = R.drawable.symbol_play_filled,
+                            modifier = Modifier.focusRequester(initialFocus),
                             onClick = { onPlay(PlayerRoute(ratingKey = firstKey)) },
                         )
                         LumaFilterPill(
@@ -259,13 +289,22 @@ fun LumaListsScreen(
                         )
                     }
                 }
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(6),
-                    modifier = Modifier.fillMaxSize().focusProperties { canFocus = false },
-                    contentPadding = PaddingValues(start = LumaDimens.SafeStart, end = LumaDimens.SafeEnd, bottom = 36.dp),
-                    horizontalArrangement = Arrangement.spacedBy(LumaDimens.CardGap),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
+                if (playlistItemsLoading && playlistItems.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        LumaSpinner(color = LumaColors.Gold, strokeWidth = 2.5.dp)
+                    }
+                } else if (playlistItems.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("This Playlist Is Empty", style = LumaType.ShelfTitle)
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(6),
+                        modifier = Modifier.fillMaxSize().focusProperties { canFocus = false },
+                        contentPadding = PaddingValues(start = LumaDimens.SafeStart, end = LumaDimens.SafeEnd, top = 12.dp, bottom = 36.dp),
+                        horizontalArrangement = Arrangement.spacedBy(LumaDimens.CardGap),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
                     itemsIndexed(playlistItems, key = { idx, item -> "${item.playlistItemId}-$idx" }) { idx, item ->
                         val summary = MediaSummary(
                             ratingKey = item.ratingKey,
@@ -303,6 +342,7 @@ fun LumaListsScreen(
                         )
                     }
                 }
+                }
                 return@Column
             }
 
@@ -321,19 +361,21 @@ fun LumaListsScreen(
                             LumaFilterPill(
                                 label = label,
                                 selected = idx == sourceIdx,
-                                modifier = Modifier.onPreviewKeyEvent { ev ->
-                                    if (idx == 0 && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
-                                        onOpenSidebar()
-                                        true
-                                    } else {
-                                        false
-                                    }
-                                },
+                                modifier = Modifier
+                                    .then(if (idx == 0) Modifier.focusRequester(initialFocus) else Modifier)
+                                    .onPreviewKeyEvent { ev ->
+                                        if (idx == 0 && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                            onOpenSidebar()
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    },
                                 onClick = { sourceIdx = idx },
                             )
                         }
                         watchlist?.items?.size?.let { count ->
-                            LumaFilterPill(label = "$count Items")
+                            LumaMetaChip(label = "$count ${if (count == 1) "Item" else "Items"}")
                         }
                     }
 
@@ -386,9 +428,19 @@ fun LumaListsScreen(
                         LumaFilterPill(
                             label = "New List",
                             iconRes = R.drawable.symbol_plus,
+                            modifier = Modifier
+                                .focusRequester(initialFocus)
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                        onOpenSidebar()
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                },
                             onClick = { showCreateListSheet = true },
                         )
-                        LumaFilterPill(label = "${lists.size} Lists")
+                        LumaMetaChip(label = "${lists.size} ${if (lists.size == 1) "List" else "Lists"}")
                     }
 
                     if (lists.isEmpty() && !loading) {
@@ -439,7 +491,11 @@ fun LumaListsScreen(
 
                 // 2: Plex Playlists
                 2 -> {
-                    if (playlists.isEmpty() && !loading) {
+                    if (playlists.isEmpty() && loading) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            LumaSpinner(color = LumaColors.Gold, strokeWidth = 2.5.dp)
+                        }
+                    } else if (playlists.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text("No Playlists Yet", style = LumaType.ShelfTitle)
                         }
@@ -447,35 +503,60 @@ fun LumaListsScreen(
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(6),
                             modifier = Modifier.fillMaxSize().focusProperties { canFocus = false },
-                            contentPadding = PaddingValues(start = LumaDimens.SafeStart, end = LumaDimens.SafeEnd, top = 8.dp, bottom = 36.dp),
+                            contentPadding = PaddingValues(start = LumaDimens.SafeStart, end = LumaDimens.SafeEnd, top = 12.dp, bottom = 36.dp),
                             horizontalArrangement = Arrangement.spacedBy(LumaDimens.CardGap),
                             verticalArrangement = Arrangement.spacedBy(18.dp),
                         ) {
                             itemsIndexed(playlists, key = { _, pl -> pl.playlistId }) { idx, pl ->
                                 LumaPosterCard(
                                     title = pl.title,
-                                    subtitle = "${pl.itemCount} Items",
+                                    subtitle = "${pl.itemCount} ${if (pl.itemCount == 1) "Item" else "Items"}",
                                     posterUrl = pl.thumbUrl,
                                     imageLoader = imageLoader,
-                                    onClick = {
-                                        openedPlaylist = pl
-                                        scope.launch {
-                                            runCatching { api.playlistItems(session, pl.playlistId, limit = 100) }
-                                                .onSuccess { playlistItems = it.items }
-                                        }
-                                    },
-                                    modifier = Modifier.onPreviewKeyEvent { ev ->
-                                        if (idx % 6 == 0 && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
-                                            onOpenSidebar()
-                                            true
-                                        } else {
-                                            false
-                                        }
-                                    },
+                                    onClick = { openedPlaylist = pl },
+                                    modifier = Modifier
+                                        .then(if (idx == 0) Modifier.focusRequester(initialFocus) else Modifier)
+                                        .onPreviewKeyEvent { ev ->
+                                            if (idx % 6 == 0 && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                                onOpenSidebar()
+                                                true
+                                            } else {
+                                                false
+                                            }
+                                        },
                                 )
                             }
                         }
                     }
+                }
+            }
+        }
+
+        pendingDeleteList?.let { targetList ->
+            LumaFloatingSheet(
+                title = "Delete \"${targetList.title}\"?",
+                subtitle = "This permanently removes the list and its items.",
+                alignment = Alignment.Center,
+                onDismiss = { pendingDeleteList = null },
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LumaPillButton("Cancel", onClick = { pendingDeleteList = null })
+                    LumaPillButton(
+                        "Delete List",
+                        primary = true,
+                        onClick = {
+                            pendingDeleteList = null
+                            scope.launch {
+                                runCatching { api.deleteList(session, targetList.listId) }
+                                    .onSuccess {
+                                        openedList = null
+                                        lists = lists.filterNot { it.listId == targetList.listId }
+                                        onToast("List Deleted")
+                                    }
+                                    .onFailure { onToast("Couldn't delete list.") }
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -531,12 +612,20 @@ fun LumaCollectionDetailScreen(
 ) {
     var items by remember(collection.collectionId) { mutableStateOf<List<MediaSummary>>(emptyList()) }
     var loading by remember(collection.collectionId) { mutableStateOf(true) }
+    val firstCardFocus = remember { FocusRequester() }
 
     LaunchedEffect(collection.collectionId) {
         loading = true
         runCatching { api.collectionItems(session, collection.collectionId, limit = 100) }
             .onSuccess { items = it.items }
         loading = false
+    }
+
+    LaunchedEffect(loading, items.isNotEmpty()) {
+        if (!loading && items.isNotEmpty()) {
+            delay(50L)
+            runCatching { firstCardFocus.requestFocus() }
+        }
     }
 
     BackHandler(onBack = onBack)
@@ -553,11 +642,11 @@ fun LumaCollectionDetailScreen(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(collection.title, style = LumaType.ScreenTitle)
-                    LumaFilterPill(label = "${items.size} Items")
+                    LumaMetaChip(label = "${items.size} ${if (items.size == 1) "Item" else "Items"}")
                     items.firstOrNull()?.ratingKey?.let { key ->
                         LumaFilterPill(
                             label = "Shuffle Play",
-                            iconRes = R.drawable.symbol_play,
+                            iconRes = R.drawable.symbol_play_filled,
                             onClick = {
                                 val pick = items.mapNotNull { it.ratingKey }.randomOrNull() ?: key
                                 onPlay(PlayerRoute(ratingKey = pick))
@@ -576,12 +665,17 @@ fun LumaCollectionDetailScreen(
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(6),
                     modifier = Modifier.fillMaxSize().focusProperties { canFocus = false },
-                    contentPadding = PaddingValues(start = LumaDimens.SafeStart, end = LumaDimens.SafeEnd, bottom = 36.dp),
+                    contentPadding = PaddingValues(start = LumaDimens.SafeStart, end = LumaDimens.SafeEnd, top = 12.dp, bottom = 36.dp),
                     horizontalArrangement = Arrangement.spacedBy(LumaDimens.CardGap),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    itemsIndexed(items, key = { idx, item -> "${item.ratingKey ?: item.title}-$idx" }) { _, item ->
-                        LumaMediaPoster(item = item, imageLoader = imageLoader, onClick = { onOpenMedia(item) })
+                    itemsIndexed(items, key = { idx, item -> "${item.ratingKey ?: item.title}-$idx" }) { idx, item ->
+                        LumaMediaPoster(
+                            item = item,
+                            imageLoader = imageLoader,
+                            onClick = { onOpenMedia(item) },
+                            modifier = if (idx == 0) Modifier.focusRequester(firstCardFocus) else Modifier,
+                        )
                     }
                 }
             }

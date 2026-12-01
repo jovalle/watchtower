@@ -37,8 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -130,22 +130,25 @@ fun LumaWatchTogetherScreen(
         }
     }
 
+    val sheetOpen = roomOptionsOpen || inviteMoreOpen || confirmEnd
     Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().focusProperties { canFocus = !sheetOpen }) {
         if (snapshot != null) {
+            val lobbyQrUrl = roomState.invitation?.let { invite ->
+                invite.shortCode?.let { roomChatUrl(session.baseUrl, it) }
+                    ?: roomInvitationUrl(session.baseUrl, invite.secret)
+            }
             RoomChatDock(
                 open = roomState.chatOpen,
                 chat = {
-                    val url = roomState.invitation?.let { invite ->
-                        invite.shortCode?.let { roomChatUrl(session.baseUrl, it) }
-                            ?: roomInvitationUrl(session.baseUrl, invite.secret)
-                    }
-                    LumaRoomChat(roomState, url, rooms::markChatRead, onClose = { rooms.setChatOpen(false) })
+                    LumaRoomChat(roomState, lobbyQrUrl, rooms::markChatRead, onClose = { rooms.setChatOpen(false) })
                 },
             ) {
                 LumaRoomStage(
                     room = roomState,
                     snapshot = snapshot,
                     media = lobbyMedia,
+                    qrUrl = lobbyQrUrl,
                     imageLoader = imageLoader,
                     busy = roomBusy,
                     controlsAvailable = !inviteMoreOpen && !roomOptionsOpen && !confirmEnd,
@@ -236,8 +239,21 @@ fun LumaWatchTogetherScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(if (focused) LumaColors.White else Color.Transparent)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (focused) LumaColors.White else Color(0x16FFFFFF))
+                                            .border(
+                                                width = if (focused) 2.dp else 1.dp,
+                                                color = if (focused) LumaColors.White else LumaColors.BorderHairline,
+                                                shape = RoundedCornerShape(12.dp),
+                                            )
+                                            .onPreviewKeyEvent { ev ->
+                                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                                    onOpenSidebar()
+                                                    true
+                                                } else {
+                                                    false
+                                                }
+                                            }
                                             .clickable(interactionSource = interaction, indication = null, enabled = !roomBusy) {
                                                 onJoinRoom(room.joinSecret, room.roomId)
                                             }
@@ -331,27 +347,34 @@ fun LumaWatchTogetherScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(46.dp)
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(Color(0x12FFFFFF))
-                                .border(1.dp, LumaColors.BorderHairline, RoundedCornerShape(4.dp)),
+                                .border(1.dp, LumaColors.BorderHairline, RoundedCornerShape(10.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = formatted.ifBlank { "K7M-4NP" },
                                 style = LumaType.ScreenTitle.copy(
-                                    color = if (joinCode.isBlank()) LumaColors.TextMuted else LumaColors.Gold,
+                                    color = if (joinCode.isBlank()) LumaColors.TextMuted.copy(alpha = 0.55f) else LumaColors.Gold,
                                     letterSpacing = 3.sp,
                                 ),
                             )
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            ROOM_CODE_KEYS.forEach { row ->
+                            ROOM_CODE_KEYS.forEachIndexed { rowIdx, row ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     row.forEach { ch ->
                                         RoomCodeKey(label = ch) {
                                             if (joinCode.length < 6) joinCode += ch
                                         }
+                                    }
+                                    if (rowIdx == ROOM_CODE_KEYS.lastIndex) {
+                                        RoomCodeIconKey(
+                                            iconRes = R.drawable.symbol_backspace,
+                                            contentDescription = "Backspace",
+                                            onClick = { if (joinCode.isNotEmpty()) joinCode = joinCode.dropLast(1) },
+                                        )
                                     }
                                 }
                             }
@@ -373,6 +396,7 @@ fun LumaWatchTogetherScreen(
                 }
             }
         }
+        }
 
         if (roomOptionsOpen && snapshot != null) {
             val mode = snapshot.policy.controlMode ?: "everyone"
@@ -386,18 +410,16 @@ fun LumaWatchTogetherScreen(
             LumaFloatingSheet(
                 title = "Room Options",
                 onDismiss = { roomOptionsOpen = false },
-                shape = RectangleShape,
-                inset = 0.dp,
             ) {
                 if (roomState.isHost) {
                     LumaSwitchRow(
-                        label = "Host Only Controls",
+                        label = "Host-Only Controls",
                         subtitle = "Only the host can play, pause, or seek.",
                         checked = mode == "host_only",
                         onToggle = { changePolicy(controlMode = if (mode == "host_only") "everyone" else "host_only") },
                     )
                     LumaSwitchRow(
-                        label = "Autoplay Next Episode in Room",
+                        label = "Autoplay Next Episode",
                         checked = snapshot.policy.autoAdvance,
                         onToggle = { changePolicy(autoAdvance = !snapshot.policy.autoAdvance) },
                     )
@@ -449,8 +471,6 @@ fun LumaWatchTogetherScreen(
                 title = "Invite Friends",
                 subtitle = "Selected friends see your Watch Together invite right on Home.",
                 onDismiss = { inviteMoreOpen = false },
-                shape = RectangleShape,
-                inset = 0.dp,
             ) {
                 if (friends.isEmpty()) {
                     Text("No other accounts found on $serverName.", style = LumaType.Meta)
@@ -574,7 +594,7 @@ fun LumaWatchTogetherFriendPicker(
 
             LumaDivider(color = LumaColors.BorderHairline, modifier = Modifier.padding(vertical = 6.dp))
             LumaSwitchRow(
-                label = "Anyone Can Control Playback",
+                label = "Everyone Can Control Playback",
                 subtitle = "Turn off to limit controls to the host.",
                 checked = anyoneCanControl,
                 onToggle = { anyoneCanControl = !anyoneCanControl },
@@ -627,7 +647,7 @@ private fun RoomCodeKey(label: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(34.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(if (focused) LumaColors.White else Color(0x1EFFFFFF))
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -638,6 +658,31 @@ private fun RoomCodeKey(label: String, onClick: () -> Unit) {
                 color = if (focused) LumaColors.InkOnWhite else LumaColors.White,
                 fontWeight = FontWeight.Bold,
             ),
+        )
+    }
+}
+
+@Composable
+private fun RoomCodeIconKey(
+    @androidx.annotation.DrawableRes iconRes: Int,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Box(
+        modifier = Modifier
+            .size(width = 72.dp, height = 34.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (focused) LumaColors.White else Color(0x28FFFFFF))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = contentDescription,
+            tint = if (focused) LumaColors.InkOnWhite else LumaColors.White,
+            modifier = Modifier.size(16.dp),
         )
     }
 }

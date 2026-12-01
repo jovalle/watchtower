@@ -103,24 +103,48 @@ fun LumaHomeScreen(
     onOpenSidebar: () -> Unit,
 ) {
     val rows = remember(home) { home?.rows?.filter { it.items.isNotEmpty() }.orEmpty() }
-    var focusedItem by remember(home) {
+    var focusedItem by remember {
         mutableStateOf(rows.firstOrNull()?.items?.firstOrNull() ?: home?.hero?.firstOrNull())
     }
+    var debouncedBackdropItem by remember { mutableStateOf(focusedItem) }
     val listState = rememberLazyListState()
     val firstRowFocus = remember { FocusRequester() }
+    val firstRoomFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
 
-    BackHandler(enabled = listState.firstVisibleItemIndex > 0) {
-        scope.launch {
-            listState.animateScrollToItem(0)
-            runCatching { firstRowFocus.requestFocus() }
+    LaunchedEffect(home) {
+        val currentId = focusedItem?.ratingKey ?: focusedItem?.external?.id
+        val matched = currentId?.let { id ->
+            rows.asSequence().flatMap { it.items.asSequence() }
+                .firstOrNull { (it.ratingKey ?: it.external?.id) == id }
+        }
+        val next = matched ?: focusedItem ?: rows.firstOrNull()?.items?.firstOrNull() ?: home?.hero?.firstOrNull()
+        focusedItem = next
+        if (debouncedBackdropItem == null) debouncedBackdropItem = next
+    }
+
+    LaunchedEffect(focusedItem) {
+        if (debouncedBackdropItem == null) {
+            debouncedBackdropItem = focusedItem
+        } else {
+            delay(150L)
+            debouncedBackdropItem = focusedItem
         }
     }
 
-    LumaAmbientCanvas(colors = focusedItem?.artworkColors) {
+    BackHandler(enabled = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+        scope.launch {
+            listState.animateScrollToItem(0)
+            delay(40L)
+            val target = if (activeRooms.isNotEmpty()) firstRoomFocus else firstRowFocus
+            runCatching { target.requestFocus() }
+        }
+    }
+
+    LumaAmbientCanvas(colors = debouncedBackdropItem?.artworkColors) {
         // Full-bleed dynamic hero backdrop behind top shelves
         LumaHeroBackdrop(
-            backdropUrl = focusedItem?.backdropUrl ?: focusedItem?.thumbUrl,
+            backdropUrl = debouncedBackdropItem?.backdropUrl ?: debouncedBackdropItem?.thumbUrl,
             imageLoader = imageLoader,
         )
 
@@ -196,8 +220,10 @@ fun LumaHomeScreen(
                                 LumaActiveRoomsShelf(
                                     rooms = activeRooms,
                                     imageLoader = imageLoader,
+                                    firstRoomRequester = firstRoomFocus,
                                     onJoin = onJoinRoom,
                                     onOpenSidebar = onOpenSidebar,
+                                    onMoveDown = if (rows.isNotEmpty()) ({ focusShelfHead(0) }) else null,
                                 )
                             }
                         }
@@ -215,7 +241,17 @@ fun LumaHomeScreen(
                                 onOpenItem = onOpenMedia,
                                 onLongPressItem = onLongPressMedia,
                                 onLeftEdge = onOpenSidebar,
-                                onMoveUp = if (rowIndex > 0) ({ focusShelfHead(rowIndex - 1) }) else null,
+                                onMoveUp = when {
+                                    rowIndex > 0 -> ({ focusShelfHead(rowIndex - 1) })
+                                    activeRooms.isNotEmpty() -> ({
+                                        scope.launch {
+                                            listState.animateScrollToItem(0)
+                                            delay(40L)
+                                            runCatching { firstRoomFocus.requestFocus() }
+                                        }
+                                    })
+                                    else -> null
+                                },
                                 onMoveDown = if (rowIndex < rows.lastIndex) ({ focusShelfHead(rowIndex + 1) }) else null,
                             )
                         }
@@ -223,9 +259,11 @@ fun LumaHomeScreen(
                     }
                 }
 
-                LaunchedEffect(rows.isNotEmpty()) {
-                    if (rows.isNotEmpty() && activeRooms.isEmpty()) {
-                        runCatching { firstRowFocus.requestFocus() }
+                LaunchedEffect(rows.isNotEmpty(), activeRooms.isNotEmpty()) {
+                    delay(40L)
+                    when {
+                        activeRooms.isNotEmpty() -> runCatching { firstRoomFocus.requestFocus() }
+                        rows.isNotEmpty() -> runCatching { firstRowFocus.requestFocus() }
                     }
                 }
             }
@@ -373,8 +411,10 @@ internal fun LumaMediaShelf(
 private fun LumaActiveRoomsShelf(
     rooms: List<ActiveRoomSummary>,
     imageLoader: ImageLoader?,
+    firstRoomRequester: FocusRequester,
     onJoin: (ActiveRoomSummary) -> Unit,
     onOpenSidebar: () -> Unit,
+    onMoveDown: (() -> Unit)? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
@@ -386,7 +426,7 @@ private fun LumaActiveRoomsShelf(
             Text("Watch Together Live", style = LumaType.ShelfTitle)
         }
         LazyRow(
-            contentPadding = PaddingValues(start = LumaDimens.SafeStart, end = LumaDimens.SafeEnd),
+            contentPadding = PaddingValues(start = LumaDimens.SafeStart, end = LumaDimens.SafeEnd, top = 4.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             itemsIndexed(rooms, key = { _, room -> room.roomId }) { idx, room ->
@@ -394,6 +434,7 @@ private fun LumaActiveRoomsShelf(
                 val focused by interaction.collectIsFocusedAsState()
                 Row(
                     modifier = Modifier
+                        .then(if (idx == 0) Modifier.focusRequester(firstRoomRequester) else Modifier)
                         .width(300.dp)
                         .height(84.dp)
                         .clip(RoundedCornerShape(12.dp))
@@ -404,9 +445,18 @@ private fun LumaActiveRoomsShelf(
                             shape = RoundedCornerShape(12.dp),
                         )
                         .onPreviewKeyEvent { ev ->
-                            if (idx == 0 && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
-                                onOpenSidebar()
-                                true
+                            if (ev.type == KeyEventType.KeyDown) {
+                                when {
+                                    idx == 0 && ev.key == Key.DirectionLeft -> {
+                                        onOpenSidebar()
+                                        true
+                                    }
+                                    ev.key == Key.DirectionDown && onMoveDown != null -> {
+                                        onMoveDown()
+                                        true
+                                    }
+                                    else -> false
+                                }
                             } else {
                                 false
                             }

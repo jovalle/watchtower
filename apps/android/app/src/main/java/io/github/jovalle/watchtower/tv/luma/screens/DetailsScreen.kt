@@ -341,8 +341,7 @@ fun LumaDetailsScreen(
     }
     val audioCodecPill = remember(selectedAudio) {
         selectedAudio?.let { a ->
-            val lang = a.language ?: a.title
-            val codec = a.codec?.uppercase()
+            val codec = a.codec?.uppercase()?.takeIf { it.isNotBlank() }
             val ch = when (a.channels) {
                 8 -> "7.1"
                 6 -> "5.1"
@@ -350,7 +349,17 @@ fun LumaDetailsScreen(
                 else -> null
             }
             val tech = listOfNotNull(codec, ch).joinToString(" ")
-            if (tech.isNotBlank()) "$lang ($tech)" else lang
+            val rawBase = a.language?.trim()?.takeIf { it.isNotBlank() } ?: a.title.trim()
+            val isUnknown = rawBase.equals("unknown", ignoreCase = true) ||
+                rawBase.startsWith("unknown (", ignoreCase = true)
+            when {
+                isUnknown && tech.isNotBlank() -> tech
+                rawBase.isBlank() -> tech.ifBlank { "Audio" }
+                tech.isBlank() -> rawBase
+                rawBase.contains(tech, ignoreCase = true) -> rawBase
+                codec != null && rawBase.contains("($codec", ignoreCase = true) -> rawBase
+                else -> "$rawBase ($tech)"
+            }
         }
     }
     val selectedSubtitle = remember(primaryVersion, titleChoices) {
@@ -365,9 +374,14 @@ fun LumaDetailsScreen(
         when {
             titleChoices.subtitles == SUBTITLES_OFF -> "Subtitles Off"
             selectedSubtitle != null -> {
-                val lang = selectedSubtitle.language ?: selectedSubtitle.title
-                val codec = selectedSubtitle.codec?.uppercase()
-                if (codec != null) "$lang ($codec)" else lang
+                val rawBase = selectedSubtitle.language?.trim()?.takeIf { it.isNotBlank() } ?: selectedSubtitle.title.trim()
+                val codec = selectedSubtitle.codec?.uppercase()?.takeIf { it.isNotBlank() }
+                when {
+                    codec == null -> rawBase
+                    rawBase.equals("unknown", ignoreCase = true) || rawBase.startsWith("unknown (", ignoreCase = true) -> codec
+                    rawBase.contains("($codec", ignoreCase = true) || rawBase.contains(codec, ignoreCase = true) -> rawBase
+                    else -> "$rawBase ($codec)"
+                }
             }
             primaryVersion?.subtitleTracks?.isNotEmpty() == true -> "Subtitles Off"
             else -> null
@@ -415,6 +429,7 @@ fun LumaDetailsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .focusProperties { canFocus = activeSheet == null }
                     .verticalScroll(detailScroll)
                     .padding(bottom = 40.dp),
             ) {
@@ -425,24 +440,27 @@ fun LumaDetailsScreen(
                         .height(if (seasons.isNotEmpty()) 54.dp else 40.dp)
                         .padding(start = LumaDimens.SafeStart, end = LumaDimens.SafeEnd),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    if (seasons.isNotEmpty()) {
-                        LumaTopTabs(
-                            tabs = seasons.map { it.title },
-                            selectedIndex = seasons.indexOfFirst { it.ratingKey == selectedSeasonKey },
-                            onSelect = { index ->
-                                val key = seasons[index].ratingKey
-                                if (key != selectedSeasonKey) {
-                                    selectedSeasonKey = key
-                                    episodes = emptyList()
-                                    focusedEpisode = null
-                                }
-                            },
-                            onLeftEdge = onOpenSidebar,
-                        )
-                    } else {
-                        Spacer(Modifier.width(1.dp))
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (seasons.isNotEmpty()) {
+                            LumaTopTabs(
+                                tabs = seasons.map { it.title },
+                                selectedIndex = seasons.indexOfFirst { it.ratingKey == selectedSeasonKey },
+                                onSelect = { index ->
+                                    val key = seasons[index].ratingKey
+                                    if (key != selectedSeasonKey) {
+                                        selectedSeasonKey = key
+                                        episodes = emptyList()
+                                        focusedEpisode = null
+                                    }
+                                },
+                                onLeftEdge = onOpenSidebar,
+                            )
+                        }
                     }
                     LumaClockPill()
                 }
@@ -612,20 +630,40 @@ fun LumaDetailsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             val canPlay = playableKey != null && (playableTarget?.playable ?: true)
-                            if (canPlay) {
-                                LumaCircleAction(
-                                    iconRes = R.drawable.symbol_play,
-                                    contentDescription = if (viewOffset > 0L) "Resume" else "Play",
-                                    modifier = Modifier
-                                        .then(if (!isSeriesView) Modifier.focusRequester(primaryActionFocus) else Modifier)
-                                        .onPreviewKeyEvent { ev ->
+                            val showRequest = !canPlay && requestsEnabled
+                            val showWatchlist = detail?.ratingKey != null || detail?.guids?.plex != null
+                            val showRate = detail?.ratingKey != null
+                            val showWatched = playableKey != null
+                            val firstActionId = when {
+                                canPlay -> "play"
+                                showRequest -> "request"
+                                showWatchlist -> "watchlist"
+                                showRate -> "rate"
+                                showWatched -> "watched"
+                                else -> "more"
+                            }
+                            fun firstActionModifier(id: String): Modifier = Modifier
+                                .then(if (!isSeriesView && firstActionId == id) Modifier.focusRequester(primaryActionFocus) else Modifier)
+                                .then(
+                                    if (firstActionId == id) {
+                                        Modifier.onPreviewKeyEvent { ev ->
                                             if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
                                                 onOpenSidebar()
                                                 true
                                             } else {
                                                 false
                                             }
-                                        },
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+
+                            if (canPlay) {
+                                LumaCircleAction(
+                                    iconRes = R.drawable.symbol_play_filled,
+                                    contentDescription = if (viewOffset > 0L) "Resume" else "Play",
+                                    modifier = firstActionModifier("play"),
                                     onFocusedChange = { if (it) activeActionLabel = if (viewOffset > 0L) "Resume" else "Play" },
                                     onClick = { launchPlayback(startPositionMs = null) },
                                 )
@@ -639,7 +677,7 @@ fun LumaDetailsScreen(
                                 }
                                 if (roomsEnabled) {
                                     LumaCircleAction(
-                                        iconRes = R.drawable.symbol_profile,
+                                        iconRes = R.drawable.symbol_group,
                                         contentDescription = "Watch Together",
                                         onFocusedChange = { if (it) activeActionLabel = "Watch Together" },
                                         onClick = {
@@ -650,7 +688,7 @@ fun LumaDetailsScreen(
                                         },
                                     )
                                 }
-                            } else if (requestsEnabled) {
+                            } else if (showRequest) {
                                 val availStatus = availability?.status
                                 val requestLabel = when (availStatus) {
                                     "available" -> "Available"
@@ -661,19 +699,21 @@ fun LumaDetailsScreen(
                                     label = requestLabel,
                                     iconRes = R.drawable.symbol_requests,
                                     primary = availStatus != "pending" && availStatus != "processing",
-                                    modifier = Modifier.focusRequester(primaryActionFocus),
+                                    modifier = firstActionModifier("request"),
                                     onClick = { activeSheet = DetailsSheet.REQUEST_OPTIONS },
                                 )
                             }
 
                             // Watchlist toggle
-                            if (detail?.ratingKey != null || detail?.guids?.plex != null) {
+                            if (showWatchlist) {
                                 val inWatchlist = onWatchlist == true
+                                val watchlistLabel = if (inWatchlist) "Remove from Watchlist" else "Add to Watchlist"
                                 LumaCircleAction(
                                     iconRes = if (inWatchlist) R.drawable.symbol_bookmark_filled else R.drawable.symbol_bookmark,
-                                    contentDescription = if (inWatchlist) "Remove from Watchlist" else "Add to Watchlist",
+                                    contentDescription = watchlistLabel,
                                     active = inWatchlist,
-                                    onFocusedChange = { if (it) activeActionLabel = if (inWatchlist) "On Watchlist" else "Add to Watchlist" },
+                                    modifier = firstActionModifier("watchlist"),
+                                    onFocusedChange = { if (it) activeActionLabel = watchlistLabel },
                                     onClick = {
                                         val req = WatchlistMutationRequest(detail?.ratingKey, detail?.guids?.plex)
                                         scope.launch {
@@ -684,7 +724,7 @@ fun LumaDetailsScreen(
                                                 onWatchlist = target
                                                 onToast(if (target) "Added to Watchlist" else "Removed from Watchlist")
                                             }.onFailure {
-                                                onToast("Couldn't update Watchlist")
+                                                onToast("Couldn't update Watchlist.")
                                             }
                                         }
                                     },
@@ -692,11 +732,12 @@ fun LumaDetailsScreen(
                             }
 
                             // Rate (0.5 - 5.0 stars synced to Plex & Watchtower)
-                            if (detail?.ratingKey != null) {
+                            if (showRate) {
                                 LumaCircleAction(
                                     iconRes = if (detail?.userRating != null) R.drawable.symbol_star_filled else R.drawable.symbol_star,
                                     contentDescription = "Rate",
                                     active = detail?.userRating != null,
+                                    modifier = firstActionModifier("rate"),
                                     onFocusedChange = {
                                         if (it) {
                                             val stars = detail?.userRating?.let { r -> "${r / 2.0}★" }
@@ -708,19 +749,37 @@ fun LumaDetailsScreen(
                             }
 
                             // Mark Watched / Unwatched
-                            if (playableKey != null) {
-                                val watched = (playableTarget?.viewCount ?: 0) > 0
+                            if (showWatched) {
+                                val watched = (playableTarget?.viewCount ?: focusedEpisode?.viewCount ?: 0) > 0
+                                val watchedLabel = if (watched) "Mark as Unwatched" else "Mark as Watched"
                                 LumaCircleAction(
                                     iconRes = R.drawable.symbol_check,
-                                    contentDescription = if (watched) "Mark Unwatched" else "Mark Watched",
+                                    contentDescription = watchedLabel,
                                     active = watched,
-                                    onFocusedChange = { if (it) activeActionLabel = if (watched) "Watched" else "Mark Watched" },
+                                    modifier = firstActionModifier("watched"),
+                                    onFocusedChange = { if (it) activeActionLabel = watchedLabel },
                                     onClick = {
                                         scope.launch {
                                             val target = !watched
                                             runCatching { api.setWatched(session, playableKey, target) }
                                                 .onSuccess {
-                                                    detail = detail?.copy(viewCount = if (target) 1 else 0)
+                                                    val newCount = if (target) 1 else 0
+                                                    if (isSeriesView) {
+                                                        activeEpisodeDetail = activeEpisodeDetail?.let { ep ->
+                                                            if (ep.ratingKey == playableKey) ep.copy(viewCount = newCount, viewOffsetMs = if (target) null else ep.viewOffsetMs) else ep
+                                                        }
+                                                        focusedEpisode = focusedEpisode?.let { ep ->
+                                                            if (ep.ratingKey == playableKey) ep.copy(viewCount = newCount, viewOffsetMs = if (target) null else ep.viewOffsetMs) else ep
+                                                        }
+                                                        episodes = episodes.map { ep ->
+                                                            if (ep.ratingKey == playableKey) ep.copy(viewCount = newCount, viewOffsetMs = if (target) null else ep.viewOffsetMs) else ep
+                                                        }
+                                                        if (detail?.ratingKey == playableKey) {
+                                                            detail = detail?.copy(viewCount = newCount)
+                                                        }
+                                                    } else {
+                                                        detail = detail?.copy(viewCount = newCount)
+                                                    }
                                                     onToast(if (target) "Marked as Watched" else "Marked as Unwatched")
                                                 }
                                         }
@@ -732,6 +791,7 @@ fun LumaDetailsScreen(
                             LumaCircleAction(
                                 iconRes = R.drawable.symbol_more,
                                 contentDescription = "More Actions",
+                                modifier = firstActionModifier("more"),
                                 onFocusedChange = { if (it) activeActionLabel = "More Actions" },
                                 onClick = { activeSheet = DetailsSheet.MORE_ACTIONS },
                             )
@@ -808,7 +868,7 @@ fun LumaDetailsScreen(
                 if (isSeriesView && (!episodeKeyboardFocus || episodes.isEmpty() || activeSheet != null)) return@LaunchedEffect
                 detailScroll.scrollTo(0)
                 if (episodes.isNotEmpty()) episodeRow.scrollToItem(episodeFocusIndex)
-                primaryActionFocus.requestFocus()
+                runCatching { primaryActionFocus.requestFocus() }
             }
         }
 
@@ -836,9 +896,13 @@ fun LumaDetailsScreen(
                                 iconRes = R.drawable.symbol_subtitles,
                                 onClick = { activeSheet = DetailsSheet.SUBTITLE_PICKER },
                             )
+                            val qualityLabel = QUALITY_OPTIONS
+                                .firstOrNull { it.value == (titleChoices.quality ?: "original") }
+                                ?.let { stringResource(it.label).substringBefore(" (").trim() }
+                                ?: "Original"
                             LumaSheetRow(
                                 label = "Quality",
-                                trailing = titleChoices.quality ?: "Original",
+                                trailing = qualityLabel,
                                 iconRes = R.drawable.symbol_settings,
                                 onClick = { activeSheet = DetailsSheet.QUALITY_PICKER },
                             )
@@ -846,7 +910,7 @@ fun LumaDetailsScreen(
                         if (roomsEnabled && playableKey != null) {
                             LumaSheetRow(
                                 label = "Watch Together",
-                                iconRes = R.drawable.symbol_profile,
+                                iconRes = R.drawable.symbol_group,
                                 onClick = {
                                     activeSheet = null
                                     onStartWatchTogether(playableKey, playableTarget?.title ?: effectiveTitle)
@@ -1116,7 +1180,7 @@ fun LumaDetailsScreen(
                             LumaSheetRow(
                                 label = serverName,
                                 subtitle = videoCodecPill ?: "Available on Watchtower",
-                                iconRes = R.drawable.symbol_play,
+                                iconRes = R.drawable.symbol_play_filled,
                                 onClick = {
                                     activeSheet = null
                                     launchPlayback()
@@ -1199,7 +1263,7 @@ fun LumaDetailsScreen(
                             plexPlaylists.filter { !it.smart }.forEach { pl ->
                                 LumaSheetRow(
                                     label = pl.title,
-                                    subtitle = "${pl.itemCount} items",
+                                    subtitle = "${pl.itemCount} ${if (pl.itemCount == 1) "Item" else "Items"}",
                                     iconRes = R.drawable.symbol_list,
                                     onClick = {
                                         val key = detail?.ratingKey ?: return@LumaSheetRow
@@ -1365,6 +1429,7 @@ fun LumaDetailsScreen(
                                 Text("Appearances", style = LumaType.NavLabel.copy(fontWeight = FontWeight.Bold))
                                 LazyRow(
                                     modifier = Modifier.focusProperties { canFocus = false },
+                                    contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, start = 4.dp, end = 4.dp),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     items(credits.take(12), key = { it.ratingKey ?: it.external?.id ?: it.title }) { credit ->
