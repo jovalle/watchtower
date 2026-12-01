@@ -1,0 +1,33 @@
+#!/bin/sh
+
+identity='^(author|committer) ((codex|claude( [^<]+)?|github copilot|worktree snapshot) <|[^<]*<(noreply@(openai|anthropic)\.com|snapshot@localhost|[^>]*\+(codex|copilot)\[bot\]@users\.noreply\.github\.com)>$)'
+trailer='^[[:space:]]*co-authored-by[[:space:]]*:'
+subject='^[[:blank:]]+(codex worktree snapshot:|agent host session |merge .*[^[:alnum:]](codex|claude|copilot)/)'
+
+while read -r local_ref local_oid remote_ref _remote_oid; do
+  [ "$local_ref" != '(delete)' ] || continue
+  case "$local_ref:$remote_ref" in
+    refs/codex/*:*|*:refs/codex/*|refs/heads/codex/*:*|*:refs/heads/codex/*|\
+    refs/heads/claude/*:*|*:refs/heads/claude/*|refs/heads/copilot/*:*|*:refs/heads/copilot/*)
+      printf 'Push rejected: use a neutral branch and keep recovery refs local (%s → %s).\n' "$local_ref" "$remote_ref" >&2
+      exit 1
+      ;;
+  esac
+
+  case "$remote_ref" in
+    refs/heads/*|refs/tags/*) ;;
+    *) continue ;;
+  esac
+  # Scan the entire ancestry so merging an old branch cannot restore removed attribution.
+  commit=$(git rev-parse --verify --quiet "$local_oid^{commit}") || continue
+  history=$(git --no-replace-objects log --format='%nauthor %an <%ae>%ncommitter %cn <%ce>%n%x09%s%n%b' "$commit" --) || exit 1
+  printf '%s\n' "$history" | LC_ALL=C grep -iqE -e "$identity" -e "$trailer" -e "$subject"
+  case $? in
+    0)
+      printf 'Push rejected: commit history for %s contains disallowed attribution.\n' "$remote_ref" >&2
+      exit 1
+      ;;
+    1) ;;
+    *) exit 1 ;;
+  esac
+done
