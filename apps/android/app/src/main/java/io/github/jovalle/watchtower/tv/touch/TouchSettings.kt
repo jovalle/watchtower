@@ -1,5 +1,8 @@
 package io.github.jovalle.watchtower.tv.touch
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,25 +16,34 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,10 +51,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -84,8 +99,16 @@ internal fun TouchAvatar(title: String?, url: String?, imageLoader: ImageLoader,
         } else {
             val initials = title.orEmpty().trim().split(Regex("\\s+")).take(2)
                 .mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("")
-            if (initials.isEmpty()) Icon(painterResource(R.drawable.symbol_profile), null, Modifier.size(20.dp))
-            else Text(initials, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            if (initials.isEmpty()) {
+                Icon(
+                    painterResource(R.drawable.symbol_profile),
+                    null,
+                    Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            } else {
+                Text(initials, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
         }
     }
 }
@@ -100,6 +123,7 @@ internal fun TouchSettings(
     error: String?,
     onReload: () -> Unit,
     onPreferenceChanged: (String, Boolean) -> Unit,
+    onLocalPrefsChanged: (ProfilePlaybackPrefs) -> Unit = {},
     onProfiles: () -> Unit,
     onAvatars: () -> Unit,
 ) {
@@ -109,82 +133,152 @@ internal fun TouchSettings(
     var local by remember(serverId, userId) {
         mutableStateOf(if (serverId != null && userId != null) graph.localPlaybackPrefs.get(serverId, userId) else null)
     }
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
-    ) {
-        item("account") {
-            Column {
-                ListItem(
-                    leadingContent = { TouchAvatar(me?.profile?.title, me?.profile?.thumbUrl, imageLoader, Modifier.size(54.dp)) },
-                    headlineContent = { Text(me?.profile?.title ?: "Account") },
-                    supportingContent = me?.server?.name?.let { name -> { Text(name) } },
-                )
-                TouchSettingsLink("Change Profile Picture", R.drawable.symbol_profile, enabled = me != null, onClick = onAvatars)
-                if (me?.features?.profiles == true) TouchSettingsLink("Switch Plex Home Profile", R.drawable.symbol_profile, onClick = onProfiles)
-            }
-        }
-        val prefs = preferences?.getOrNull()
-        if (prefs == null) item("preferences-status") {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (preferences == null) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                else {
-                    Text("Unable to load your preferences.")
-                    TextButton(onClick = onReload) { Text("Try Again") }
-                }
-            }
-        }
-        if (error != null || saving) item("save-status") {
-            if (error != null) Text(error, Modifier.padding(20.dp), color = MaterialTheme.colorScheme.error)
-            else Text("Saving…", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (prefs != null) item("home") {
-            Column {
-                TouchSettingsHeading("Home & Discovery")
-                TouchSettingsSwitch("Show Continue Watching", prefs.showContinueWatching, !saving) { onPreferenceChanged("showContinueWatching", it) }
-                TouchSettingsSwitch("Show Recently Added", prefs.showRecentlyAdded, !saving) { onPreferenceChanged("showRecentlyAdded", it) }
-                TouchSettingsSwitch("Show Trending", prefs.showTrending, !saving && !prefs.discoveryDisabled) { onPreferenceChanged("showTrending", it) }
-                TouchSettingsSwitch("Show Collections", prefs.showCollections, !saving) { onPreferenceChanged("showCollections", it) }
-                TouchSettingsSwitch("Enable Discovery", !prefs.discoveryDisabled, !saving) { onPreferenceChanged("discoveryDisabled", !it) }
-            }
-        }
-        item("playback") {
-            Column {
-                TouchSettingsHeading("Playback")
-                if (prefs != null) {
-                    TouchSettingsSwitch("Auto Skip Intro", prefs.autoSkipIntro, !saving) { onPreferenceChanged("autoSkipIntro", it) }
-                    TouchSettingsSwitch("Autoplay Next Episode", prefs.autoPlayNextEpisode, !saving) { onPreferenceChanged("autoPlayNextEpisode", it) }
-                }
-                val current = local
-                if (current != null && serverId != null && userId != null) {
-                    fun save(next: ProfilePlaybackPrefs) {
-                        graph.localPlaybackPrefs.set(serverId, userId, next)
-                        local = next
+    val listState = rememberLazyListState()
+    val scrolled by remember(listState) {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item("account") {
+                TouchSettingsSection("Account") {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = { TouchAvatar(me?.profile?.title, me?.profile?.thumbUrl, imageLoader, Modifier.size(54.dp)) },
+                        headlineContent = { Text(me?.profile?.title ?: "Account", style = MaterialTheme.typography.titleMedium) },
+                        supportingContent = me?.server?.name?.let { name -> { Text(name) } },
+                    )
+                    SettingsRowDivider()
+                    TouchSettingsLink("Change Profile Picture", R.drawable.symbol_profile, enabled = me != null, onClick = onAvatars)
+                    if (me?.features?.profiles == true) {
+                        SettingsRowDivider()
+                        TouchSettingsLink("Switch Plex Home Profile", R.drawable.symbol_group, onClick = onProfiles)
                     }
-                    val qualityOptions = QUALITY_OPTIONS.map { it.value to stringResource(it.label) }
-                    val languageOptions = LANGUAGE_OPTIONS.map { it.value to stringResource(it.label) }
-                    TouchSettingsChoice("Video Quality", current.defaultQuality, qualityOptions) { save(current.copy(defaultQuality = it ?: "original")) }
-                    TouchSettingsChoice("Audio Language", current.preferredAudioLanguage, languageOptions) { save(current.copy(preferredAudioLanguage = it)) }
-                    TouchSettingsChoice("Subtitle Language", current.preferredSubtitleLanguage, languageOptions) { save(current.copy(preferredSubtitleLanguage = it)) }
-                    TouchSettingsChoice(
-                        "Subtitle Mode", current.subtitleMode,
-                        listOf(SubtitleMode.AUTO to "Automatic", SubtitleMode.ALWAYS to "Always On", SubtitleMode.FORCED_ONLY to "Forced Only", SubtitleMode.OFF to "Off"),
-                    ) { save(current.copy(subtitleMode = it)) }
-                    TouchSettingsChoice(
-                        "Display Mode", current.videoDisplayMode,
-                        listOf(VideoDisplayMode.LETTERBOX to "Fit", VideoDisplayMode.STRETCH to "Stretch", VideoDisplayMode.ZOOM to "Zoom"),
-                    ) { save(current.copy(videoDisplayMode = it)) }
-                    TouchSettingsSwitch("Prefer Audio Description", current.preferAudioDescription, true) { save(current.copy(preferAudioDescription = it)) }
+                }
+            }
+            val prefs = preferences?.getOrNull()
+            if (prefs == null) item("preferences-status") {
+                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (preferences == null) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                        else {
+                            Text("Unable to load your preferences.", style = MaterialTheme.typography.bodyMedium)
+                            TextButton(onClick = onReload) { Text("Try Again") }
+                        }
+                    }
+                }
+            }
+            if (error != null || saving) item("save-status") {
+                Text(
+                    error ?: "Saving…",
+                    Modifier.padding(horizontal = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (prefs != null) item("home") {
+                TouchSettingsSection("Home & Discovery") {
+                    TouchSettingsSwitch("Show Continue Watching", prefs.showContinueWatching, !saving) { onPreferenceChanged("showContinueWatching", it) }
+                    SettingsRowDivider()
+                    TouchSettingsSwitch("Show Recently Added", prefs.showRecentlyAdded, !saving) { onPreferenceChanged("showRecentlyAdded", it) }
+                    SettingsRowDivider()
+                    TouchSettingsSwitch("Show Trending", prefs.showTrending, !saving && !prefs.discoveryDisabled) { onPreferenceChanged("showTrending", it) }
+                    SettingsRowDivider()
+                    TouchSettingsSwitch("Show Collections", prefs.showCollections, !saving) { onPreferenceChanged("showCollections", it) }
+                    SettingsRowDivider()
+                    TouchSettingsSwitch("Enable Discovery", !prefs.discoveryDisabled, !saving) { onPreferenceChanged("discoveryDisabled", !it) }
+                }
+            }
+            val current = local
+            if (current != null && serverId != null && userId != null) {
+                fun save(next: ProfilePlaybackPrefs) {
+                    graph.localPlaybackPrefs.set(serverId, userId, next)
+                    local = next
+                    onLocalPrefsChanged(next)
+                }
+                item("appearance") {
+                    TouchSettingsSection("Appearance & Viewing") {
+                        TouchSettingsSwitch(
+                            label = "AMOLED Black",
+                            checked = current.amoledBlack,
+                            enabled = true,
+                            description = "Use pure black backgrounds on OLED screens.",
+                        ) { save(current.copy(amoledBlack = it)) }
+                        SettingsRowDivider()
+                        TouchSettingsSwitch(
+                            label = "Hide Unwatched Spoilers",
+                            checked = current.hideUnwatchedSpoilers,
+                            enabled = true,
+                            description = "Hide plot descriptions for unwatched episodes.",
+                        ) { save(current.copy(hideUnwatchedSpoilers = it)) }
+                    }
+                }
+            }
+            item("playback") {
+                TouchSettingsSection("Playback") {
+                    var hasAbove = false
+                    if (prefs != null) {
+                        TouchSettingsSwitch("Auto Skip Intro", prefs.autoSkipIntro, !saving) { onPreferenceChanged("autoSkipIntro", it) }
+                        SettingsRowDivider()
+                        TouchSettingsSwitch("Autoplay Next Episode", prefs.autoPlayNextEpisode, !saving) { onPreferenceChanged("autoPlayNextEpisode", it) }
+                        hasAbove = true
+                    }
+                    val activeLocal = local
+                    if (activeLocal != null && serverId != null && userId != null) {
+                        fun save(next: ProfilePlaybackPrefs) {
+                            graph.localPlaybackPrefs.set(serverId, userId, next)
+                            local = next
+                            onLocalPrefsChanged(next)
+                        }
+                        if (hasAbove) SettingsRowDivider()
+                        val qualityOptions = QUALITY_OPTIONS.map { it.value to stringResource(it.label) }
+                        val languageOptions = LANGUAGE_OPTIONS.map { it.value to stringResource(it.label) }
+                        TouchSettingsChoice("Video Quality", activeLocal.defaultQuality, qualityOptions) { save(activeLocal.copy(defaultQuality = it ?: "original")) }
+                        SettingsRowDivider()
+                        TouchSettingsChoice("Audio Language", activeLocal.preferredAudioLanguage, languageOptions) { save(activeLocal.copy(preferredAudioLanguage = it)) }
+                        SettingsRowDivider()
+                        TouchSettingsChoice("Subtitle Language", activeLocal.preferredSubtitleLanguage, languageOptions) { save(activeLocal.copy(preferredSubtitleLanguage = it)) }
+                        SettingsRowDivider()
+                        TouchSettingsChoice(
+                            "Subtitle Mode", activeLocal.subtitleMode,
+                            listOf(SubtitleMode.AUTO to "Automatic", SubtitleMode.ALWAYS to "Always On", SubtitleMode.FORCED_ONLY to "Forced Only", SubtitleMode.OFF to "Off"),
+                        ) { save(activeLocal.copy(subtitleMode = it)) }
+                        SettingsRowDivider()
+                        TouchSettingsChoice(
+                            "Display Mode", activeLocal.videoDisplayMode,
+                            listOf(VideoDisplayMode.LETTERBOX to "Fit", VideoDisplayMode.STRETCH to "Stretch", VideoDisplayMode.ZOOM to "Zoom"),
+                        ) { save(activeLocal.copy(videoDisplayMode = it)) }
+                        SettingsRowDivider()
+                        TouchSettingsSwitch("Prefer Audio Description", activeLocal.preferAudioDescription, true) { save(activeLocal.copy(preferAudioDescription = it)) }
+                    }
+                }
+            }
+            item("server") {
+                TouchSettingsSection("Server & App") {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = { Text("App Version") },
+                        supportingContent = { Text(BuildConfig.VERSION_NAME) },
+                    )
+                    SettingsRowDivider()
+                    TouchSettingsLink("Change Server", R.drawable.symbol_link) { accountAction = "Change Server" }
+                    SettingsRowDivider()
+                    TouchSettingsLink("Sign Out", R.drawable.symbol_logout) { accountAction = "Sign Out" }
                 }
             }
         }
-        item("server") {
-            Column {
-                TouchSettingsHeading("Server & App")
-                ListItem(headlineContent = { Text("App Version") }, supportingContent = { Text(BuildConfig.VERSION_NAME) })
-                TouchSettingsLink("Change Server", R.drawable.symbol_link) { accountAction = "Change Server" }
-                TouchSettingsLink("Sign Out", R.drawable.symbol_logout) { accountAction = "Sign Out" }
-            }
+        AnimatedVisibility(
+            visible = scrolled,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+        ) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         }
     }
 
@@ -209,43 +303,102 @@ internal fun TouchSettings(
 }
 
 @Composable
-private fun TouchSettingsHeading(label: String) {
-    HorizontalDivider()
-    Text(label, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
+private fun TouchSettingsSection(label: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 4.dp).semantics { heading() },
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.fillMaxWidth()) { content() }
+        }
+    }
+}
+
+@Composable
+private fun SettingsRowDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+    )
 }
 
 @Composable
 private fun TouchSettingsLink(label: String, icon: Int, enabled: Boolean = true, onClick: () -> Unit) {
     ListItem(
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         headlineContent = { Text(label) },
-        leadingContent = { Icon(painterResource(icon), null) },
-        trailingContent = { Icon(painterResource(R.drawable.symbol_chevron), null) },
+        leadingContent = { Icon(painterResource(icon), null, Modifier.size(22.dp)) },
+        trailingContent = { Icon(painterResource(R.drawable.symbol_chevron), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
     )
 }
 
 @Composable
-private fun TouchSettingsSwitch(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+private fun TouchSettingsSwitch(
+    label: String,
+    checked: Boolean,
+    enabled: Boolean,
+    description: String? = null,
+    onChange: (Boolean) -> Unit,
+) {
     ListItem(
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
         headlineContent = { Text(label) },
+        supportingContent = description?.let { { Text(it) } },
         trailingContent = { Switch(checked, onCheckedChange = null, enabled = enabled) },
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun <T> TouchSettingsChoice(label: String, value: T, options: List<Pair<T, String>>, onChange: (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    Box {
-        ListItem(
-            modifier = Modifier.clickable(role = Role.Button) { expanded = true },
-            headlineContent = { Text(label) },
-            supportingContent = { Text(options.firstOrNull { it.first == value }?.second ?: "Default") },
-            trailingContent = { Icon(painterResource(R.drawable.symbol_chevron), null) },
-        )
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { (option, label) ->
-                DropdownMenuItem(text = { Text(label) }, onClick = { expanded = false; onChange(option) })
+    ListItem(
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.clickable(role = Role.Button) { expanded = true },
+        headlineContent = { Text(label) },
+        supportingContent = { Text(options.firstOrNull { it.first == value }?.second ?: "Default") },
+        trailingContent = { Icon(painterResource(R.drawable.symbol_chevron), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+    )
+    if (expanded) {
+        ModalBottomSheet(
+            onDismissRequest = { expanded = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Text(
+                label,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).semantics { heading() },
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                options.forEach { (option, title) ->
+                    val selected = option == value
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = {
+                            Text(
+                                title,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                        },
+                        trailingContent = if (selected) ({
+                            Icon(painterResource(R.drawable.symbol_check), "Selected", tint = MaterialTheme.colorScheme.primary)
+                        }) else null,
+                        modifier = Modifier.selectable(selected, role = Role.RadioButton) {
+                            expanded = false
+                            onChange(option)
+                        },
+                    )
+                }
             }
         }
     }
@@ -278,32 +431,43 @@ internal fun TouchProfiles(
         }
     }
     TouchLoad(session, load = { graph.api.profiles(session).items }) { profiles ->
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
-            if (profiles.isEmpty()) item { Text("No Plex Home profiles are available.", Modifier.padding(20.dp)) }
-            if (error != null && pinTarget == null) item { Text(error.orEmpty(), Modifier.padding(20.dp), color = MaterialTheme.colorScheme.error) }
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (profiles.isEmpty()) item { Text("No Plex Home profiles are available.", Modifier.padding(8.dp)) }
+            if (error != null && pinTarget == null) item { Text(error.orEmpty(), Modifier.padding(8.dp), color = MaterialTheme.colorScheme.error) }
             items(profiles, key = { it.profileId }) { profile ->
-                ListItem(
-                    modifier = Modifier.clickable(enabled = !busy, role = Role.Button) {
-                        when {
-                            profile.current -> onBack()
-                            profile.protected -> { error = null; pinTarget = profile }
-                            else -> switch(profile, null)
-                        }
-                    },
-                    leadingContent = {
-                        val url = if (profile.current) me?.profile?.thumbUrl ?: profile.thumbUrl else profile.thumbUrl
-                        TouchAvatar(profile.title, url, imageLoader, Modifier.size(52.dp))
-                    },
-                    headlineContent = { Text(profile.title) },
-                    supportingContent = {
-                        val subtitle = if (profile.current) "Current Profile" else if (profile.protected) "PIN Protected" else null
-                        subtitle?.let { Text(it) }
-                    },
-                    trailingContent = {
-                        if (profile.current) Icon(painterResource(R.drawable.symbol_check), null)
-                        else Icon(painterResource(R.drawable.symbol_chevron), null)
-                    },
-                )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)),
+                ) {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.clickable(enabled = !busy, role = Role.Button) {
+                            when {
+                                profile.current -> onBack()
+                                profile.protected -> { error = null; pinTarget = profile }
+                                else -> switch(profile, null)
+                            }
+                        },
+                        leadingContent = {
+                            val url = if (profile.current) me?.profile?.thumbUrl ?: profile.thumbUrl else profile.thumbUrl
+                            TouchAvatar(profile.title, url, imageLoader, Modifier.size(48.dp))
+                        },
+                        headlineContent = { Text(profile.title) },
+                        supportingContent = {
+                            val subtitle = if (profile.current) "Current Profile" else if (profile.protected) "PIN Protected" else null
+                            subtitle?.let { Text(it) }
+                        },
+                        trailingContent = {
+                            if (profile.current) Icon(painterResource(R.drawable.symbol_check), "Selected", tint = MaterialTheme.colorScheme.primary)
+                            else Icon(painterResource(R.drawable.symbol_chevron), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        },
+                    )
+                }
             }
         }
     }
@@ -357,37 +521,53 @@ internal fun TouchAvatarPicker(
             }
         }
 
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
             item("plex") {
-                ListItem(
-                    modifier = Modifier.clickable(enabled = !pending, role = Role.Button) { choose(null) },
-                    leadingContent = { TouchAvatar(me?.profile?.title, settings.plexThumbUrl, imageLoader, Modifier.size(56.dp)) },
-                    headlineContent = { Text("Use Plex Profile Picture") },
-                    trailingContent = { if (settings.avatarId == null) Icon(painterResource(R.drawable.symbol_check), "Selected") },
-                )
+                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.clickable(enabled = !pending, role = Role.Button) { choose(null) },
+                        leadingContent = { TouchAvatar(me?.profile?.title, settings.plexThumbUrl, imageLoader, Modifier.size(54.dp)) },
+                        headlineContent = { Text("Use Plex Profile Picture") },
+                        trailingContent = {
+                            if (settings.avatarId == null) Icon(painterResource(R.drawable.symbol_check), "Selected", tint = MaterialTheme.colorScheme.primary)
+                        },
+                    )
+                }
             }
             item("presets") {
-                Text("Watchtower Presets", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    settings.presets.forEach { preset ->
-                        OutlinedButton(
-                            onClick = { choose(preset.id) },
-                            enabled = !pending,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        ) {
-                            TouchAvatar(preset.label, preset.src, imageLoader, Modifier.size(28.dp))
-                            Text(preset.label, Modifier.padding(start = 6.dp, end = 4.dp))
-                            if (settings.avatarId == preset.id) Icon(painterResource(R.drawable.symbol_check), "Selected", Modifier.size(16.dp))
+                TouchSettingsSection("Watchtower Presets") {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        settings.presets.forEach { preset ->
+                            OutlinedButton(
+                                onClick = { choose(preset.id) },
+                                enabled = !pending,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                TouchAvatar(preset.label, preset.src, imageLoader, Modifier.size(28.dp))
+                                Text(preset.label, Modifier.padding(start = 6.dp, end = 4.dp))
+                                if (settings.avatarId == preset.id) {
+                                    Icon(painterResource(R.drawable.symbol_check), "Selected", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
                         }
                     }
                 }
             }
             if (pending || error != null) item("avatar-status") {
-                Text(error ?: "Saving…", Modifier.padding(16.dp), color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    error ?: "Saving…",
+                    Modifier.padding(horizontal = 4.dp),
+                    color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

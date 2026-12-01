@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.SystemClock
@@ -11,40 +12,55 @@ import android.view.accessibility.AccessibilityManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -53,8 +69,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -69,14 +87,23 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -85,6 +112,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -102,7 +131,6 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import io.github.jovalle.watchtower.tv.AppGraph
 import io.github.jovalle.watchtower.tv.R
-import io.github.jovalle.watchtower.tv.cast.CastRouteButton
 import io.github.jovalle.watchtower.tv.navigation.PlayerRoute
 import io.github.jovalle.watchtower.tv.playback.PLAYBACK_SPEEDS
 import io.github.jovalle.watchtower.tv.playback.PlaybackController
@@ -110,14 +138,13 @@ import io.github.jovalle.watchtower.tv.playback.PlaybackIntent
 import io.github.jovalle.watchtower.tv.playback.PlaybackUiState
 import io.github.jovalle.watchtower.tv.playback.SleepTimerOption
 import io.github.jovalle.watchtower.tv.playback.formatTime
-import io.github.jovalle.watchtower.tv.rooms.RoomChatDock
 import io.github.jovalle.watchtower.tv.rooms.RoomConnectionStatus
 import io.github.jovalle.watchtower.tv.rooms.RoomUiState
 import io.github.jovalle.watchtower.tv.rooms.canResyncPlayback
 import io.github.jovalle.watchtower.tv.rooms.playbackStatus
 import io.github.jovalle.watchtower.tv.settings.VideoDisplayMode
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal fun touchControlsCanHide(playing: Boolean, interacting: Boolean, needsAttention: Boolean): Boolean =
@@ -150,6 +177,8 @@ private fun SleepTimerOption.touchLabel() = when (this) {
 
 private fun Float.touchSpeedLabel() = if (this == 1f) "Normal" else "${this}×"
 
+private data class SeekFeedback(val deltaSeconds: Int, val generation: Int)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TouchPlayer(
@@ -160,9 +189,26 @@ internal fun TouchPlayer(
     onReturnToLobby: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val activity = remember(context) { context.activity() }
+    val haptic = LocalHapticFeedback.current
     val roomOptionsScope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val controller = remember(route) { PlaybackController(context, graph, route, onExit, onOpenItem) }
+
+    var landscapeLocked by rememberSaveable { mutableStateOf(false) }
+    DisposableEffect(activity) {
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+    LaunchedEffect(activity, landscapeLocked) {
+        activity?.requestedOrientation = if (landscapeLocked) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
     DisposableEffect(controller, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -204,7 +250,7 @@ internal fun TouchPlayer(
     var roomActionMessage by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(lastAction) {
         roomActionMessage = lastAction?.takeIf { action ->
-            action.actorName.isNotBlank() && ((roomSnapshot?.serverNowMs ?: 0L) - action.atMs) <= 4_000
+            action.actorName.isNotBlank() && ((roomSnapshot.serverNowMs) - action.atMs) <= 4_000
         }?.let { action ->
             when (action.type) {
                 "play" -> "${action.actorName} resumed playback"
@@ -224,13 +270,20 @@ internal fun TouchPlayer(
     var dragPosition by remember { mutableStateOf<Float?>(null) }
     var controlsVisible by remember { mutableStateOf(true) }
     var controlInteraction by remember { mutableIntStateOf(0) }
+    var screenLocked by rememberSaveable { mutableStateOf(false) }
+    var lockHintVisible by remember { mutableStateOf(false) }
+    var lockHintPulse by remember { mutableIntStateOf(0) }
+    var showRemainingTime by rememberSaveable { mutableStateOf(false) }
+    var seekFeedback by remember { mutableStateOf<SeekFeedback?>(null) }
+    var surfaceWidthPx by remember { mutableIntStateOf(0) }
+
     val activeRoom = room?.takeIf { it.isActive }
     val chatOpen = activeRoom?.chatOpen == true
     val hostDecision = room?.isHost == true && room.snapshot?.sync?.stage == "decision"
     val exploreByTouch = context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
     var pipError by remember { mutableStateOf(false) }
     val pip = touchPictureInPicture(
-        context.activity() as? ComponentActivity,
+        activity as? ComponentActivity,
         controller.surfacePlayer,
         eligible = route.allowsPictureInPicture(casting.isConnected) && !state.loading && state.error == null && !state.postPlayMovie,
         autoEnter = state.isPlaying && settings == null && dragPosition == null,
@@ -244,6 +297,11 @@ internal fun TouchPlayer(
             hostDecision || pipError || (casting.error != null && route.roomId == null && !route.offline),
     )
 
+    val mayControl = !state.loading && !state.terminalRoom && state.error == null &&
+        (room == null || room.status == RoomConnectionStatus.CONNECTED &&
+            (room.isHost || room.snapshot?.policy?.controlMode == "everyone"))
+    val canOpenSettings = (state.descriptor != null || route.offline) && !state.terminalRoom
+
     LaunchedEffect(keepControls, controlInteraction, controlsVisible) {
         if (keepControls) controlsVisible = true
         else if (controlsVisible) {
@@ -251,6 +309,24 @@ internal fun TouchPlayer(
             controlsVisible = false
         }
     }
+    LaunchedEffect(screenLocked, lockHintPulse) {
+        if (screenLocked && lockHintVisible) {
+            delay(3_000)
+            lockHintVisible = false
+        }
+    }
+    LaunchedEffect(seekFeedback) {
+        if (seekFeedback != null) {
+            delay(750)
+            seekFeedback = null
+        }
+    }
+    LaunchedEffect(state.error, state.terminalRoom, state.postPlayMovie) {
+        if (state.error != null || state.terminalRoom || state.postPlayMovie) {
+            screenLocked = false
+        }
+    }
+
     fun interact() {
         controlsVisible = true
         controlInteraction++
@@ -268,6 +344,10 @@ internal fun TouchPlayer(
     }
     BackHandler {
         when {
+            screenLocked -> {
+                lockHintVisible = true
+                lockHintPulse++
+            }
             settings != null -> settings = if (settings == PlaybackSection.SETTINGS) null else PlaybackSection.SETTINGS
             dragPosition != null -> dragPosition = null
             else -> goBack()
@@ -275,7 +355,7 @@ internal fun TouchPlayer(
     }
     ImmersivePlaybackWindow(pinned = pip.active)
 
-    RoomChatDock(
+    TouchRoomChatDock(
         open = chatOpen,
         modifier = Modifier.background(Color.Black).imePadding(),
         chat = { sidePane ->
@@ -287,27 +367,136 @@ internal fun TouchPlayer(
             }
         },
     ) {
-        val showControls = controlsVisible || keepControls
-        Box(Modifier.fillMaxSize()) {
+        val showControls = !screenLocked && (controlsVisible || keepControls)
+        val latestShowControls by rememberUpdatedState(showControls)
+        val latestKeepControls by rememberUpdatedState(keepControls)
+        val latestLocked by rememberUpdatedState(screenLocked)
+        val latestMayControl by rememberUpdatedState(mayControl)
+
+        Box(Modifier.fillMaxSize().onSizeChanged { surfaceWidthPx = it.width }) {
             TouchVideoSurface(controller, state, pip.anchor)
             if (pip.active) return@Box
+
+            // Gesture layer: single tap toggles controls (or lock hint); double-tap left/right thirds seeks -10s/+10s.
             Box(
-                Modifier.matchParentSize().clickable(
-                    interactionSource = null,
-                    indication = null,
-                    onClickLabel = if (showControls && !keepControls) "Hide Playback Controls" else "Show Playback Controls",
-                    role = Role.Button,
-                ) {
-                    if (showControls && !keepControls) controlsVisible = false else interact()
-                },
+                Modifier.matchParentSize()
+                    .pointerInput(controller) {
+                        detectTapGestures(
+                            onTap = {
+                                if (latestLocked) {
+                                    lockHintVisible = !lockHintVisible
+                                    lockHintPulse++
+                                } else if (latestShowControls && !latestKeepControls) {
+                                    controlsVisible = false
+                                } else {
+                                    interact()
+                                }
+                            },
+                            onDoubleTap = { offset ->
+                                if (latestLocked || !latestMayControl) return@detectTapGestures
+                                val width = surfaceWidthPx.toFloat().coerceAtLeast(1f)
+                                val deltaSec = when {
+                                    offset.x < width / 3f -> -10
+                                    offset.x > width * 2f / 3f -> 10
+                                    else -> 0
+                                }
+                                if (deltaSec != 0) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    controller.submit(PlaybackIntent.SeekBy(deltaSec * 1_000L))
+                                    val prior = seekFeedback
+                                    val nextDelta = if (prior != null && (prior.deltaSeconds > 0) == (deltaSec > 0)) {
+                                        prior.deltaSeconds + deltaSec
+                                    } else deltaSec
+                                    seekFeedback = SeekFeedback(nextDelta, (prior?.generation ?: 0) + 1)
+                                }
+                            },
+                        )
+                    },
             )
+
+            // Double-tap seek visual feedback pills (left / right).
+            val feedback = seekFeedback
+            AnimatedVisibility(
+                visible = feedback != null && feedback.deltaSeconds < 0,
+                enter = fadeIn() + scaleIn(initialScale = 0.88f),
+                exit = fadeOut() + scaleOut(targetScale = 0.92f),
+                modifier = Modifier.align(Alignment.CenterStart).padding(start = 36.dp),
+            ) {
+                SeekFeedbackPill(
+                    icon = R.drawable.symbol_rewind,
+                    label = "${feedback?.deltaSeconds ?: -10}s",
+                )
+            }
+            AnimatedVisibility(
+                visible = feedback != null && feedback.deltaSeconds > 0,
+                enter = fadeIn() + scaleIn(initialScale = 0.88f),
+                exit = fadeOut() + scaleOut(targetScale = 0.92f),
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 36.dp),
+            ) {
+                SeekFeedbackPill(
+                    icon = R.drawable.symbol_forward,
+                    label = "+${feedback?.deltaSeconds ?: 10}s",
+                )
+            }
+
             if ((state.loading || state.buffering) && state.error == null) {
                 CircularProgressIndicator(
-                    modifier = Modifier.align(Alignment.Center).size(38.dp),
-                    color = Color.White,
+                    modifier = Modifier.align(Alignment.Center).size(42.dp),
+                    color = MaterialTheme.colorScheme.primary,
                     strokeWidth = 3.dp,
                 )
             }
+
+            // Elevated Playback Error card (always visible & actionable).
+            if (state.error != null) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 24.dp)
+                        .widthIn(max = 420.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.96f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                ) {
+                    Column(
+                        Modifier.padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            "Playback Error",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            state.error.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                        Button(
+                            onClick = controller::retry,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        ) {
+                            Text("Retry")
+                        }
+                        if (canOpenSettings) {
+                            OutlinedButton(
+                                onClick = {
+                                    interact()
+                                    settings = PlaybackSection.SETTINGS
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            ) {
+                                Text("Playback Settings")
+                            }
+                        }
+                        TextButton(onClick = ::goBack) { Text("Go Back") }
+                    }
+                }
+            }
+
             PlaybackChrome(showControls) {
                 val label = when {
                     chatOpen -> "Close Room Chat"
@@ -322,11 +511,11 @@ internal fun TouchPlayer(
                         onBack = ::goBack,
                         trailing = {
                             if (!route.offline && route.roomId == null && (casting.isAvailable || casting.isConnected)) {
-                                CastRouteButton(caster, tint = Color.White)
+                                TouchCastButton(caster, tint = Color.White)
                             }
                             if (activeRoom != null) {
                                 IconButton(onClick = { interact(); roomOptions = true }) {
-                                    Icon(painterResource(R.drawable.symbol_more), "Room Options")
+                                    Icon(painterResource(R.drawable.symbol_more), "Room Options", tint = Color.White)
                                 }
                                 IconButton(onClick = {
                                     interact()
@@ -344,32 +533,63 @@ internal fun TouchPlayer(
                                             count > 1 -> "Open Room Chat, $count Unread Messages"
                                             else -> "Open Room Chat"
                                         }
-                                        Icon(painterResource(R.drawable.symbol_list), chatLabel)
+                                        Icon(painterResource(R.drawable.symbol_chat), chatLabel, tint = Color.White)
                                     }
                                 }
                             }
-                            IconButton(enabled = (state.descriptor != null || route.offline && !state.loading && state.error == null) &&
-                                !state.terminalRoom, onClick = {
-                                interact()
-                                settings = PlaybackSection.SETTINGS
-                            }) { Icon(painterResource(R.drawable.symbol_settings), "Playback Settings") }
+                            IconButton(
+                                enabled = canOpenSettings,
+                                onClick = {
+                                    interact()
+                                    settings = PlaybackSection.SETTINGS
+                                },
+                            ) { Icon(painterResource(R.drawable.symbol_settings), "Playback Settings", tint = Color.White) }
                         },
                     )
-                    val mayControl = !state.loading && !state.terminalRoom && state.error == null &&
-                        (room == null || room.status == RoomConnectionStatus.CONNECTED &&
-                            (room.isHost || room.snapshot?.policy?.controlMode == "everyone"))
+
                     val status = when {
                         state.terminalRoom -> state.roomMessage ?: "This room has ended."
-                        state.error != null -> state.error
                         room?.status == RoomConnectionStatus.RECONNECTING -> "Reconnecting to Room…"
                         activeRoom?.isHost == false && activeRoom.snapshot?.policy?.controlMode == "host_only" ->
                             "The host controls playback."
                         else -> state.roomMessage
                     }
+
                     if (!state.loading && !state.buffering && !state.terminalRoom && state.error == null) {
                         if (state.postPlayMovie) {
-                            Button(onClick = controller::watchAgainFromPostPlay, modifier = Modifier.align(Alignment.Center)) {
-                                Text("Watch Again")
+                            Surface(
+                                modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp).widthIn(max = 360.dp),
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                            ) {
+                                Column(
+                                    Modifier.padding(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(
+                                        state.title.ifBlank { "Finished Playing" },
+                                        style = MaterialTheme.typography.titleLarge,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Button(
+                                        onClick = controller::watchAgainFromPostPlay,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    ) {
+                                        Icon(painterResource(R.drawable.symbol_restart), null, Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Watch Again")
+                                    }
+                                    OutlinedButton(
+                                        onClick = ::goBack,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    ) {
+                                        Text("Back to Details")
+                                    }
+                                }
                             }
                         } else {
                             PlaybackTransport(
@@ -380,65 +600,220 @@ internal fun TouchPlayer(
                             )
                         }
                     }
-                    Column(
-                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .90f))))
-                            .safeDrawingPadding().padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (status != null) {
-                            Text(
-                                status,
-                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White,
-                            )
-                        }
-                        if (state.error != null) TextButton(onClick = controller::retry) { Text("Retry") }
-                        if (pipError) {
-                            Text("Picture-in-picture is unavailable. Check Android settings.", color = Color.White)
-                            TextButton(onClick = { pipError = false }) { Text("Dismiss") }
-                        }
-                        casting.error?.takeIf { route.roomId == null && !route.offline }?.let { message ->
-                            Text(message, color = Color.White)
-                            TextButton(onClick = caster::clearError) { Text("Dismiss Cast Error") }
-                        }
-                        if (activeRoom?.canResyncPlayback == true || hostDecision) {
-                            TextButton(onClick = { roomOptions = true }) { Text("Sync Options") }
-                        }
-                        state.nextDeadlineMs?.let { deadline ->
-                            NextEpisodeCountdown(
-                                title = state.descriptor?.nextItem?.title,
-                                deadlineMs = deadline,
-                                canCancel = room == null || room.isHost,
-                                onPlay = controller::playNextNow,
-                                onCancel = controller::cancelNextCountdown,
-                            )
-                        }
-                        if (state.activeSkipCue != null && mayControl && state.nextDeadlineMs == null) {
-                            TextButton(onClick = { interact(); controller.skipIntro() }, modifier = Modifier.align(Alignment.End)) {
-                                Text(if (state.activeSkipCue?.type == "credits") "Skip Credits" else "Skip Intro")
+
+                    if (state.error == null) {
+                        Column(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .92f))))
+                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (status != null) {
+                                Text(
+                                    status,
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White,
+                                )
                             }
-                        }
-                        if (!state.terminalRoom && state.error == null) {
-                            PlaybackScrubber(
-                                state = state,
-                                dragPosition = dragPosition,
-                                enabled = mayControl,
-                                onDrag = { dragPosition = it },
-                                onCommit = {
-                                    dragPosition?.let { controller.submit(PlaybackIntent.SeekTo((it * state.durationMs).toLong())) }
-                                    dragPosition = null
-                                    interact()
-                                },
-                            )
+                            if (pipError) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        "Picture-in-picture is unavailable. Check Android settings.",
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White,
+                                    )
+                                    TextButton(onClick = { pipError = false }) { Text("Dismiss") }
+                                }
+                            }
+                            casting.error?.takeIf { route.roomId == null && !route.offline }?.let { message ->
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Color.White)
+                                    TextButton(onClick = caster::clearError) { Text("Dismiss") }
+                                }
+                            }
+                            if (activeRoom?.canResyncPlayback == true || hostDecision) {
+                                TextButton(onClick = { roomOptions = true }) { Text("Sync Options") }
+                            }
+                            state.nextDeadlineMs?.let { deadline ->
+                                NextEpisodeCountdown(
+                                    title = state.descriptor?.nextItem?.title,
+                                    deadlineMs = deadline,
+                                    canCancel = room == null || room.isHost,
+                                    onPlay = controller::playNextNow,
+                                    onCancel = controller::cancelNextCountdown,
+                                )
+                            }
+                            if (!state.terminalRoom && !state.postPlayMovie) {
+                                PlaybackScrubber(
+                                    state = state,
+                                    dragPosition = dragPosition,
+                                    enabled = mayControl,
+                                    showRemaining = showRemainingTime,
+                                    onToggleRemaining = {
+                                        interact()
+                                        showRemainingTime = !showRemainingTime
+                                    },
+                                    onDrag = { dragPosition = it },
+                                    onCommit = {
+                                        dragPosition?.let { controller.submit(PlaybackIntent.SeekTo((it * state.durationMs).toLong())) }
+                                        dragPosition = null
+                                        interact()
+                                    },
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (state.room == null) {
+                                        PlayerQuickAction(
+                                            icon = R.drawable.symbol_forward,
+                                            label = if (state.playbackSpeed == 1f) "Speed" else state.playbackSpeed.touchSpeedLabel(),
+                                            active = state.playbackSpeed != 1f,
+                                            onClick = { interact(); settings = PlaybackSection.SPEED },
+                                        )
+                                    }
+                                    PlayerQuickAction(
+                                        icon = R.drawable.symbol_lock,
+                                        label = "Lock",
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            screenLocked = true
+                                            lockHintVisible = true
+                                            lockHintPulse++
+                                        },
+                                    )
+                                    if (canOpenSettings) {
+                                        PlayerQuickAction(
+                                            icon = R.drawable.symbol_subtitles,
+                                            label = "Subtitles & Audio",
+                                            onClick = { interact(); settings = PlaybackSection.SUBTITLES },
+                                        )
+                                        PlayerQuickAction(
+                                            icon = R.drawable.symbol_grid,
+                                            label = state.videoDisplayMode.touchLabel(),
+                                            active = state.videoDisplayMode != VideoDisplayMode.LETTERBOX,
+                                            onClick = { interact(); settings = PlaybackSection.DISPLAY },
+                                        )
+                                    }
+                                    pip.launch?.let { launch ->
+                                        PlayerQuickAction(
+                                            icon = R.drawable.symbol_pip,
+                                            label = "PiP",
+                                            onClick = {
+                                                pipError = !launch()
+                                                interact()
+                                            },
+                                        )
+                                    }
+                                    PlayerQuickAction(
+                                        icon = R.drawable.symbol_rotate,
+                                        label = if (landscapeLocked) "Unlock Rotation" else "Rotate",
+                                        active = landscapeLocked,
+                                        onClick = {
+                                            interact()
+                                            landscapeLocked = !landscapeLocked
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
+
+            // Independent floating Skip Intro / Skip Credits pill (always visible even when controls are hidden!).
+            val skipCue = state.activeSkipCue
+            val showSkip = !screenLocked && skipCue != null && mayControl && state.nextDeadlineMs == null && !state.postPlayMovie
+            val skipBottomPadding by animateDpAsState(if (showControls) 160.dp else 24.dp, label = "Skip Cue Offset")
+            AnimatedVisibility(
+                visible = showSkip,
+                enter = fadeIn() + scaleIn(initialScale = 0.92f),
+                exit = fadeOut() + scaleOut(targetScale = 0.92f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                    .padding(end = 20.dp, bottom = skipBottomPadding),
+            ) {
+                Button(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        controller.skipIntro()
+                    },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        if (skipCue?.type == "credits") "Skip Credits" else "Skip Intro",
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Icon(painterResource(R.drawable.symbol_next), null, Modifier.size(18.dp))
+                }
+            }
+
+            // Screen Lock indicator & unlock pill.
+            AnimatedVisibility(
+                visible = screenLocked && lockHintVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                    .padding(bottom = 28.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.82f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClickLabel = "Unlock Screen") {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            screenLocked = false
+                            lockHintVisible = false
+                            interact()
+                        },
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.symbol_lock),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            "Locked · Tap to Unlock",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                        )
+                    }
+                }
+            }
+
             roomActionMessage?.let { message ->
                 Surface(
-                    modifier = Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 64.dp, start = 12.dp, end = 12.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                        .padding(top = 60.dp, start = 12.dp, end = 12.dp),
                     shape = MaterialTheme.shapes.large,
                     color = Color.Black.copy(alpha = .78f),
                     contentColor = Color.White,
@@ -497,6 +872,54 @@ internal fun TouchPlayer(
 }
 
 @Composable
+private fun SeekFeedbackPill(@DrawableRes icon: Int, label: String) {
+    Surface(
+        shape = CircleShape,
+        color = Color.Black.copy(alpha = 0.72f),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(label, style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun PlayerQuickAction(
+    @DrawableRes icon: Int,
+    label: String,
+    active: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            painterResource(icon),
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = if (active) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.9f),
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (active) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.9f),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun BoxScope.PlaybackChrome(visible: Boolean, content: @Composable () -> Unit) {
     AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.matchParentSize()) { content() }
 }
@@ -548,8 +971,9 @@ private fun PlaybackHeader(
 ) {
     Row(
         Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .92f), Color.Transparent)))
-            .safeDrawingPadding().padding(horizontal = 4.dp, vertical = 4.dp),
+            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .90f), Color.Transparent)))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack) { Icon(painterResource(R.drawable.symbol_back), backLabel, tint = Color.White) }
@@ -577,63 +1001,156 @@ private fun PlaybackTransport(
         room?.snapshot?.phase == "lobby" && room.isHost -> "Start Watching"
         else -> "Play"
     }
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        TransportButton(R.drawable.symbol_rewind, "Back 10 Seconds", mayControl) { onIntent(PlaybackIntent.SeekBy(-10_000)) }
-        TransportButton(
-            if (pause) R.drawable.symbol_pause else R.drawable.symbol_play,
-            centerLabel,
-            mayControl,
-            primary = true,
-        ) { onIntent(if (pause) PlaybackIntent.Pause else PlaybackIntent.Play) }
-        TransportButton(R.drawable.symbol_forward, "Forward 10 Seconds", mayControl) { onIntent(PlaybackIntent.SeekBy(10_000)) }
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
+        SeekTransportButton(
+            symbol = R.drawable.symbol_rewind,
+            badge = "-10s",
+            label = "Back 10 Seconds",
+            enabled = mayControl,
+        ) { onIntent(PlaybackIntent.SeekBy(-10_000)) }
+
+        IconButton(
+            onClick = { onIntent(if (pause) PlaybackIntent.Pause else PlaybackIntent.Play) },
+            enabled = mayControl,
+            modifier = Modifier
+                .size(68.dp)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = if (mayControl) 0.96f else 0.4f), CircleShape),
+        ) {
+            Icon(
+                painterResource(if (pause) R.drawable.symbol_pause else R.drawable.symbol_play_filled),
+                contentDescription = centerLabel,
+                tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = if (mayControl) 1f else 0.5f),
+                modifier = Modifier.size(32.dp),
+            )
+        }
+
+        SeekTransportButton(
+            symbol = R.drawable.symbol_forward,
+            badge = "+10s",
+            label = "Forward 10 Seconds",
+            enabled = mayControl,
+        ) { onIntent(PlaybackIntent.SeekBy(10_000)) }
     }
 }
 
 @Composable
-private fun TransportButton(
+private fun SeekTransportButton(
     @DrawableRes symbol: Int,
+    badge: String,
     label: String,
     enabled: Boolean,
-    primary: Boolean = false,
     onClick: () -> Unit,
 ) {
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(if (primary) 64.dp else 48.dp)
-            .background(if (primary) Color.White.copy(alpha = .95f) else Color.Black.copy(alpha = .74f), CircleShape),
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(
-            painterResource(symbol),
-            contentDescription = label,
-            tint = (if (primary) Color.Black else Color.White).copy(alpha = if (enabled) 1f else .36f),
-            modifier = Modifier.size(if (primary) 30.dp else 24.dp),
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier
+                .size(52.dp)
+                .background(Color.Black.copy(alpha = .68f), CircleShape),
+        ) {
+            Icon(
+                painterResource(symbol),
+                contentDescription = label,
+                tint = Color.White.copy(alpha = if (enabled) 1f else .36f),
+                modifier = Modifier.size(26.dp),
+            )
+        }
+        Text(
+            badge,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = if (enabled) 0.85f else 0.36f),
         )
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PlaybackScrubber(
     state: PlaybackUiState,
     dragPosition: Float?,
     enabled: Boolean,
+    showRemaining: Boolean,
+    onToggleRemaining: () -> Unit,
     onDrag: (Float) -> Unit,
     onCommit: () -> Unit,
 ) {
     val duration = state.durationMs.coerceAtLeast(1L)
+    val currentMs = dragPosition?.let { (it * duration).toLong() } ?: state.positionMs
     val fraction = dragPosition ?: (state.positionMs.toDouble() / duration).coerceIn(0.0, 1.0).toFloat()
-    val elapsed = formatTime(dragPosition?.let { (it * duration).toLong() } ?: state.positionMs)
-    val total = formatTime(state.durationMs)
-    Slider(
-        value = fraction,
-        onValueChange = onDrag,
-        onValueChangeFinished = onCommit,
-        enabled = enabled && duration > 1L,
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Playback Position" },
-    )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(elapsed, style = MaterialTheme.typography.labelMedium, color = Color.White)
-        Text(total, style = MaterialTheme.typography.labelMedium, color = Color.White)
+    val bufferedFraction = (state.bufferedPositionMs.toDouble() / duration).coerceIn(0.0, 1.0).toFloat()
+    val elapsed = formatTime(currentMs)
+    val rightLabel = if (showRemaining) "-${formatTime((state.durationMs - currentMs).coerceAtLeast(0L))}" else formatTime(state.durationMs)
+    val activeColor = MaterialTheme.colorScheme.primary
+    val bufferedColor = Color.White.copy(alpha = 0.42f)
+    val trackColor = Color.White.copy(alpha = 0.20f)
+
+    Column(Modifier.fillMaxWidth()) {
+        Slider(
+            value = fraction,
+            onValueChange = onDrag,
+            onValueChangeFinished = onCommit,
+            enabled = enabled && duration > 1L,
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Playback Position" },
+            colors = SliderDefaults.colors(
+                thumbColor = activeColor,
+                activeTrackColor = activeColor,
+                inactiveTrackColor = trackColor,
+            ),
+            thumb = {
+                Box(
+                    Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(if (enabled) activeColor else Color.White.copy(alpha = 0.5f)),
+                )
+            },
+            track = { sliderState ->
+                val activeFraction = sliderState.value.coerceIn(0f, 1f)
+                Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+                    val radius = CornerRadius(size.height / 2f, size.height / 2f)
+                    drawRoundRect(color = trackColor, size = size, cornerRadius = radius)
+                    if (bufferedFraction > 0f) {
+                        drawRoundRect(
+                            color = bufferedColor,
+                            size = Size(size.width * bufferedFraction, size.height),
+                            cornerRadius = radius,
+                        )
+                    }
+                    if (activeFraction > 0f) {
+                        drawRoundRect(
+                            color = activeColor,
+                            topLeft = Offset.Zero,
+                            size = Size(size.width * activeFraction, size.height),
+                            cornerRadius = radius,
+                        )
+                    }
+                }
+            },
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(elapsed, style = MaterialTheme.typography.labelMedium, color = Color.White)
+            Text(
+                rightLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = if (showRemaining) "Show Total Duration" else "Show Remaining Time",
+                        onClick = onToggleRemaining,
+                    )
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
     }
 }
 
@@ -652,9 +1169,9 @@ private fun NextEpisodeCountdown(
             if (seconds > 0) delay(225)
         } while (seconds > 0)
     }
-    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-            Text("Next Episode in ${seconds}s", style = MaterialTheme.typography.titleSmall)
+    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Next Episode in ${seconds}s", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             title?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) }
             if (canCancel) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -683,6 +1200,7 @@ private fun PlaybackSettingsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             if (section != PlaybackSection.SETTINGS) {
@@ -832,7 +1350,11 @@ private fun RoomOptionsSheet(
             }
         }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
         Text("Room Options", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.titleLarge)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             room.playbackStatus(context).forEach { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
@@ -974,7 +1496,10 @@ internal fun TouchTrailer(title: String, trailerId: String, onExit: () -> Unit) 
                             webView = this
                         }
                     },
-                    modifier = Modifier.weight(1f).fillMaxWidth().safeDrawingPadding(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
                     onRelease = {
                         it.stopLoading()
                         it.destroy()
