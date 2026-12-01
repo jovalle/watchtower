@@ -35,9 +35,9 @@
   },
   "devDependencies": {
     "@remix-run/dev": "^2.15.2",
-    "@semantic-release/changelog": "^6.0.3",
+    "@semantic-release/changelog": "^7.0.0",
     "@semantic-release/exec": "^7.1.0",
-    "@semantic-release/git": "^10.0.1",
+    "@semantic-release/git": "^11.0.0",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.1",
     "@types/express": "^5.0.6",
