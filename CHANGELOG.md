@@ -2,6 +2,56 @@
 
 All notable changes to Watchtower are documented here. Versions follow [Semantic Versioning](https://semver.org) and notes are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.2.0](https://github.com/jovalle/watchtower/compare/v2.1.2...v2.2.0) (2026-12-01)
+
+### 🚀 Features
+
+- **android:** Overhaul mobile touch UI, collapsing details bar, and gesture cinema player ([`f049eb4`](https://github.com/jovalle/watchtower/commit/f049eb4cc6beac2d3d6f86965840baaf2a77f14c))
+- **android-tv:** Eliminate backdrop seam, fix focus traps, and elevate 10-foot Luma UI ([`2ce67eb`](https://github.com/jovalle/watchtower/commit/2ce67eb83abe035ea3939093317aa9d015ca1e54))
+- **web:** Polish streaming UI, inline episodes, player ergonomics, and device link flow ([`d208bdb`](https://github.com/jovalle/watchtower/commit/d208bdbbfe33d5edd0390530f5f4f5f2be995762))
+
+### 🐛 Bug Fixes
+
+- **android:** Repair inbox vector icon, enable edge-to-edge, and add shared media icons ([`09d8f81`](https://github.com/jovalle/watchtower/commit/09d8f8129f226b60ec01b365129e1410978b0633))
+- **android:** Polish touch playback, search, and ratings ([`2a3e120`](https://github.com/jovalle/watchtower/commit/2a3e120f749858f1a17d56d18e6af98165041bf1))
+- **android:** Resolve list state crash, polish touch icons and status pills, and align mobile tests ([`45de9ce`](https://github.com/jovalle/watchtower/commit/45de9ced63e2de9fc2d65eba18e7667713944238))
+- **android:** Standardize card, cast, and hero dimensions across mobile and TV ([`ecaf29a`](https://github.com/jovalle/watchtower/commit/ecaf29aef7d713282ce94c5d831618c2eb047c25))
+- **android:** Import BuildConfig in PairingScreen and migrate PlaybackScrubber to SliderState ([`a87062d`](https://github.com/jovalle/watchtower/commit/a87062d8e00f17bf4c284fde191d1025d989ffb5))
+- **web:** Lock hero, poster, cast, episode, and recommendation heights against layout shift ([`292dc1a`](https://github.com/jovalle/watchtower/commit/292dc1ab6ba4a3d3be8910bbd216f95d2d160a15))
+
+### 📚 Documentation
+
+- **android:** Add APK distribution research and Downloader plan ([`c99c81c`](https://github.com/jovalle/watchtower/commit/c99c81c4a50dded25f8656951f679345596466fe))
+
+<details>
+<summary><strong>🔧 Maintenance</strong> (13)</summary>
+
+- **deps:** Update docker/login-action action to v4 ([`0331fbe`](https://github.com/jovalle/watchtower/commit/0331fbed0c6ce391aa6cd52354787ac4f108f057)) by @renovate[bot]
+- **deps:** Update dependency vite to v8 ([`314062c`](https://github.com/jovalle/watchtower/commit/314062c60ee1697616409ed539dbcf009e18271e)) by @renovate[bot]
+- **deps:** Use the supported Vite 6.4.6 patch ([`23cfb57`](https://github.com/jovalle/watchtower/commit/23cfb57158f00e86c6af39e068d8395e42099b3c))
+- **deps:** Update docker/build-push-action action to v7 ([`00a9d50`](https://github.com/jovalle/watchtower/commit/00a9d5028f552a0054379355679b2f85231474de)) by @renovate[bot]
+- **ci:** Pin Docker Build Push Action v7.4.0 ([`1ab59b5`](https://github.com/jovalle/watchtower/commit/1ab59b5adce72908f20924844eec32ad0e7567ae))
+- **ci:** Pin Docker login-action v4.8.0 ([`b4d368f`](https://github.com/jovalle/watchtower/commit/b4d368f4c38e873a46661faab3c170c4a11f2e30))
+- **deps:** Update docker/setup-buildx-action action to v4 ([`b6998af`](https://github.com/jovalle/watchtower/commit/b6998aff4b12346b1836cbee64398aca07e3837c)) by @renovate[bot]
+- **ci:** Pin Docker setup-buildx-action v4.4.1 ([`a83957c`](https://github.com/jovalle/watchtower/commit/a83957c669d1b3d8cf256848246ff7beeb67f07f))
+- **git:** Add pre-push hook to block disallowed attribution ([`d7611cb`](https://github.com/jovalle/watchtower/commit/d7611cb887ef244fb6ae7758b1548f9610cf0707))
+- **renovate:** Cap vite updates to Remix 2 supported v6 range ([`6b9aced`](https://github.com/jovalle/watchtower/commit/6b9aced74501801ffcc054628021825992d05cf4))
+- **deps:** Update docker/setup-qemu-action action to v4 ([`b53cc71`](https://github.com/jovalle/watchtower/commit/b53cc71ba49664b96e820e253c1b2accb5358afc)) by @renovate[bot]
+- **ci:** Pin Docker setup-qemu-action v4.4.0 ([`a265611`](https://github.com/jovalle/watchtower/commit/a26561187dc70a20a52926b1bb6a8832bcf96814))
+- **deps:** Update semantic-release monorepo ([`5d56a4f`](https://github.com/jovalle/watchtower/commit/5d56a4fd63b55771bd203945948984a2ae424368)) by @renovate[bot]
+
+</details>
+
+### 🐳 Upgrade
+
+```sh
+docker pull ghcr.io/jovalle/watchtower:2.2.0
+```
+
+**Full Changelog**: [`v2.1.2...v2.2.0`](https://github.com/jovalle/watchtower/compare/v2.1.2...v2.2.0)
+
+<sub>23 commits · 1 day since v2.1.2</sub>
+
 ## [2.1.2](https://github.com/jovalle/watchtower/compare/v2.1.1...v2.1.2) (2026-11-30)
 
 ### 🐛 Bug Fixes
