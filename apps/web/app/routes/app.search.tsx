@@ -19,7 +19,7 @@ import { Typography } from "~/components/ui";
 import { createSeerrClient } from "~/lib/integrations/seerr.server";
 import { requireServerToken } from "~/lib/auth/session.server";
 import { PlexClient } from "~/lib/plex/client.server";
-import { buildPosterUrl } from "~/lib/plex/images";
+import { buildPosterUrl, buildProxiedExternalImageUrl } from "~/lib/plex/images";
 import { createTMDBClient } from "~/lib/tmdb/client.server";
 import { excludeLibraryMatches } from "~/lib/search";
 import { env } from "~/lib/env.server";
@@ -78,7 +78,13 @@ export async function loader({ request }: LoaderFunctionArgs) {
     posterUrl: buildPosterUrl(item.thumb),
   }));
   const discover = tmdbResult?.success
-    ? excludeLibraryMatches(tmdbResult.data, plexItems).slice(0, 24)
+    ? excludeLibraryMatches(tmdbResult.data, plexItems)
+        .slice(0, 24)
+        .map((item) => ({
+          ...item,
+          posterUrl: buildProxiedExternalImageUrl(item.posterUrl),
+          backdropUrl: buildProxiedExternalImageUrl(item.backdropUrl),
+        }))
     : [];
 
   return json({ q, library, discover, seerrEnabled, libraryError: !plexResult.success, discoverError: !!tmdbResult && !tmdbResult.success });

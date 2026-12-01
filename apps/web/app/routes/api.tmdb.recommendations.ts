@@ -7,6 +7,7 @@
  */
 
 import { json, type LoaderFunctionArgs } from "@remix-run/node";
+import { buildProxiedExternalImageUrl } from "~/lib/plex/images";
 import { createTMDBClient } from "~/lib/tmdb/client.server";
 import type { TMDBRecommendation } from "~/lib/tmdb/types";
 
@@ -70,7 +71,11 @@ export async function loader({
     }
 
     const response: RecommendationsResponse = {
-      recommendations: result.data,
+      recommendations: result.data.map((rec) => ({
+        ...rec,
+        posterUrl: buildProxiedExternalImageUrl(rec.posterUrl),
+        backdropUrl: buildProxiedExternalImageUrl(rec.backdropUrl),
+      })),
       source: "tmdb",
       matchedTitle: title,
     };

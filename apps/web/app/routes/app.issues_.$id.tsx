@@ -12,6 +12,7 @@ import {
 } from "@remix-run/react";
 import { requireUser } from "~/lib/auth/user.server";
 import { seerrForUser } from "~/lib/integrations/seerr.server";
+import { buildProxiedExternalImageUrl } from "~/lib/plex/images";
 import { mediaTitles, positiveId } from "~/lib/integrations/seerr-pages.server";
 import { MediaPoster, MediaStatus, mediaRowClass } from "~/components/seerr/media";
 import {
@@ -32,7 +33,11 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     const issue = await client.getIssue(id, userId);
     const [item] = await mediaTitles(client, userId, [issue]);
     return json({
-      item: { ...item, canEdit: issue.createdBy.id === userId },
+      item: {
+        ...item,
+        posterUrl: buildProxiedExternalImageUrl(item.posterUrl),
+        canEdit: issue.createdBy.id === userId,
+      },
       error: null as string | null,
     });
   } catch (error) {

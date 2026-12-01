@@ -43,6 +43,7 @@ import {
 } from "~/lib/watchlist/cache.server";
 import { getUserSettings } from "~/lib/settings/storage.server";
 import { env } from "~/lib/env.server";
+import { buildProxiedExternalImageUrl } from "~/lib/plex/images";
 import type {
   WatchlistSource,
   WatchlistCounts,
@@ -121,6 +122,16 @@ function buildPlexImageUrl(thumb: string | undefined): string {
   return thumb;
 }
 
+function proxyExternalWatchlistItem(
+  item: UnifiedWatchlistItem
+): UnifiedWatchlistItem {
+  if (!item.thumb?.startsWith("https://image.tmdb.org/")) return item;
+  return {
+    ...item,
+    thumb: buildProxiedExternalImageUrl(item.thumb) ?? item.thumb,
+  };
+}
+
 /**
  * Get earliest addedAt timestamp from an item.
  */
@@ -168,11 +179,13 @@ export async function loader({ request }: LoaderFunctionArgs) {
   if (cached) {
     // Fast path: return cached data immediately without library lookup
     // Availability info may be stale but that's acceptable for fast initial load
-    const items = [...cached.items].sort((a, b) => {
-      const aTime = getEarliestAddedAt(a) || cached.cachedAt;
-      const bTime = getEarliestAddedAt(b) || cached.cachedAt;
-      return bTime - aTime;
-    });
+    const items = cached.items
+      .map(proxyExternalWatchlistItem)
+      .sort((a, b) => {
+        const aTime = getEarliestAddedAt(a) || cached.cachedAt;
+        const bTime = getEarliestAddedAt(b) || cached.cachedAt;
+        return bTime - aTime;
+      });
 
     return json({
       traktEnabled,
@@ -275,7 +288,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
       localItemsByGuid,
       { traktUsername, imdbWatchlistIds }
     );
-    const rawItems = result.items;
+    const rawItems = result.items.map(proxyExternalWatchlistItem);
     const counts = result.counts;
     const cachedAt = Math.floor(Date.now() / 1000);
 

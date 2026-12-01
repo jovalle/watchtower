@@ -108,7 +108,12 @@ interface ExtraRow {
 }
 
 // Use shared image URL helpers with proper sizing
-import { buildBackdropUrl } from "~/lib/plex/images";
+import {
+  buildBackdropUrl,
+  buildPlexImageUrl,
+  buildProxiedExternalImageUrl,
+} from "~/lib/plex/images";
+import { resolveImageUrl } from "~/lib/plex/image-proxy.server";
 
 function formatRuntime(durationMs?: number): string | undefined {
   if (!durationMs) return undefined;
@@ -119,6 +124,20 @@ function formatRuntime(durationMs?: number): string | undefined {
     return `${hours}h ${remainingMinutes}m`;
   }
   return `${remainingMinutes}m`;
+}
+
+function extractPlexClearLogoUrl(item: PlexMediaItem): string | undefined {
+  const logo = item.Image?.find((img) => img.type === "clearLogo")?.url;
+  if (!logo || /x-plex-token/i.test(logo)) return undefined;
+  const resolved = resolveImageUrl(logo, "", "https://plex.invalid");
+  if (!resolved) return undefined;
+  try {
+    const parsed = new URL(resolved);
+    if (parsed.username || parsed.password) return undefined;
+  } catch {
+    return undefined;
+  }
+  return buildPlexImageUrl(logo) || undefined;
 }
 
 function transformToView(
@@ -151,7 +170,7 @@ function transformToView(
     rating: item.contentRating,
     summary: item.summary,
     isInWatchlist: watchlistGuids.has(item.guid),
-    logoUrl,
+    logoUrl: extractPlexClearLogoUrl(item) ?? logoUrl,
     showTitle: isEpisode ? item.grandparentTitle : undefined,
     seasonEpisode: isEpisode
       ? `S${item.parentIndex}:E${item.index}`
@@ -185,7 +204,22 @@ async function getTrendingRow(
 ): Promise<RowItem[]> {
   const cacheKey = getUserCacheKey("home-trending-guid-v2", token);
   const cached = await getCache<RowItem[]>(cacheKey);
-  if (cached) return cached.data;
+  if (cached) {
+    return cached.data.map((item) => ({
+      ...item,
+      imageUrl: item.imageUrl.startsWith("https://image.tmdb.org/")
+        ? buildProxiedExternalImageUrl(item.imageUrl) || ""
+        : item.imageUrl,
+      tmdb: item.tmdb
+        ? {
+            ...item.tmdb,
+            posterUrl: item.tmdb.posterUrl?.startsWith("https://image.tmdb.org/")
+              ? buildProxiedExternalImageUrl(item.tmdb.posterUrl)
+              : item.tmdb.posterUrl,
+          }
+        : undefined,
+    }));
+  }
 
   const tmdb = createTMDBClient();
   const trending = tmdb ? await tmdb.getTrending() : null;
@@ -201,9 +235,13 @@ async function getTrendingRow(
       key: `tmdb-${rec.type}-${rec.id}`,
       title: rec.title,
       year: rec.releaseDate?.slice(0, 4),
-      imageUrl: rec.backdropUrl || "",
+      imageUrl: buildProxiedExternalImageUrl(rec.backdropUrl) || "",
       href: `/app/media/${rec.type}/tmdb-${rec.id}`,
-      tmdb: { id: rec.id, type: rec.type, posterUrl: rec.posterUrl },
+      tmdb: {
+        id: rec.id,
+        type: rec.type,
+        posterUrl: buildProxiedExternalImageUrl(rec.posterUrl),
+      },
     };
   });
   if (items.length > 0) await setCache(cacheKey, items);
@@ -310,13 +348,16 @@ export async function loader({ request }: LoaderFunctionArgs) {
     })();
     const logos = (async () => {
       const tmdb = prefs.discoveryDisabled ? null : createTMDBClient();
-      if (!tmdb) return {};
       const items = [
         ...data.continueWatching,
         ...data.recentlyAdded.slice(0, 10),
       ];
       const pairs = await Promise.all(
         items.map(async (item) => {
+          if (item.logoUrl) {
+            return [item.ratingKey, item.logoUrl] as const;
+          }
+          if (!tmdb) return [item.ratingKey, null] as const;
           try {
             const year = item.year ? parseInt(item.year) : undefined;
             const logo =

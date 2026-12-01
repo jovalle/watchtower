@@ -7,6 +7,7 @@ import { getUserSettings } from "~/lib/settings/storage.server";
 import { redirect } from "@remix-run/node";
 import { requireUser } from "~/lib/auth/user.server";
 import { seerrForUser, type SeerrTitle } from "~/lib/integrations/seerr.server";
+import { buildProxiedExternalImageUrl } from "~/lib/plex/images";
 
 export const meta = () => [{ title: "Discover | Watchtower" }];
 const feeds = [
@@ -79,9 +80,11 @@ export default function DiscoverPage() {
                   item.firstAirDate ||
                   ""
                 ).slice(0, 4);
-                const posterUrl = item.posterPath
-                  ? `https://image.tmdb.org/t/p/w342${item.posterPath}`
-                  : null;
+                const posterUrl = buildProxiedExternalImageUrl(
+                  item.posterPath
+                    ? `https://image.tmdb.org/t/p/w342${item.posterPath}`
+                    : null
+                );
                 return (
                   <Link
                     key={`${item.mediaType}-${item.id}`}

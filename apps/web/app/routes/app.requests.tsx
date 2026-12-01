@@ -14,6 +14,7 @@ import {
 import { requireUser } from "~/lib/auth/user.server";
 import { seerrForUser } from "~/lib/integrations/seerr.server";
 import { requestState } from "~/lib/integrations/request-state";
+import { buildProxiedExternalImageUrl } from "~/lib/plex/images";
 import { MediaPoster, MediaStatus, mediaLinkClass, mediaRowClass } from "~/components/seerr/media";
 import {
   listParams,
@@ -38,7 +39,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
     const { client, userId } = await seerrForUser(user.id);
     const data = await client.getRequests(userId, page, filter);
     return json({
-      items: await mediaTitles(client, userId, data.results),
+      items: (await mediaTitles(client, userId, data.results)).map((item) => ({
+        ...item,
+        posterUrl: buildProxiedExternalImageUrl(item.posterUrl),
+      })),
       pages: data.pageInfo.pages,
       page,
       filter,

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useRevalidator } from "@remix-run/react";
 import { Container } from "~/components/layout";
 import { Button, buttonStyles } from "~/components/ui";
+import { buildProxiedExternalImageUrl } from "~/lib/plex/images";
 import { RequestModal } from "./RequestModal";
 
 export interface ExternalTitleData {
@@ -23,7 +24,9 @@ const statuses: Record<number, string> = { 1: "Not requested", 2: "Awaiting appr
 export function ExternalTitle({ data }: { data: ExternalTitleData }) {
   const [requesting, setRequesting] = useState(false);
   const revalidator = useRevalidator();
-  const posterUrl = data.posterPath ? `https://image.tmdb.org/t/p/w500${data.posterPath}` : null;
+  const posterUrl = buildProxiedExternalImageUrl(
+    data.posterPath ? `https://image.tmdb.org/t/p/w500${data.posterPath}` : null
+  );
   return (
     <Container size="wide" className="py-10">
       <div className="flex flex-col gap-8 sm:flex-row">

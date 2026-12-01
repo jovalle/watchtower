@@ -16,6 +16,8 @@ import {
   AlertCircle,
   XCircle,
   Trash2,
+  Play,
+  Square,
 } from "lucide-react";
 import { Container, PageHeader } from "~/components/layout";
 import { buttonStyles } from "~/components/ui/Button";
@@ -44,6 +46,8 @@ import { ProfileSection } from "~/components/settings/ProfileSection";
 import { TraktConnectSection } from "~/components/settings/TraktConnectSection";
 import { getTraktConnectionStatus } from "~/lib/trakt/oauth.server";
 import type { TraktConnectionStatus } from "~/lib/trakt/types";
+import type { DiskCacheStats } from "~/lib/cache/image-cache.server";
+import type { WarmPhase, WarmStatus } from "~/lib/cache/warmer.server";
 
 const PREFERENCE_GROUPS: Array<{
   title: string;
@@ -178,6 +182,419 @@ function PreferencesSection({ initial }: { initial: UserPreferences }) {
         </div>
       )}
     </>
+  );
+}
+
+function formatMegabytes(bytes: number): string {
+  const mb = bytes / (1024 * 1024);
+  if (mb > 0 && mb < 1) {
+    return `${mb.toFixed(1)} MB`;
+  }
+  return `${Math.round(mb).toLocaleString("en-US")} MB`;
+}
+
+function formatWarmPhase(phase: WarmPhase): string {
+  switch (phase) {
+    case "catalog":
+      return "Warming Catalog Artwork...";
+    case "seasons_and_cast":
+      return "Warming Seasons and Cast...";
+    case "episodes":
+      return "Warming Episode Stills...";
+    case "done":
+      return "Warming Complete";
+    case "stopped":
+      return "Warming Stopped";
+    case "error":
+      return "Warming Failed";
+    case "idle":
+    default:
+      return "Idle";
+  }
+}
+
+function ArtworkCachePanel() {
+  const [images, setImages] = useState<DiskCacheStats | null>(null);
+  const [warmer, setWarmer] = useState<WarmStatus | null>(null);
+  const [includeEpisodes, setIncludeEpisodes] = useState(true);
+  const [busyAction, setBusyAction] = useState<"warm" | "stop" | null>(null);
+  const [clearStatus, setClearStatus] = useState<ClearCacheStatus>("idle");
+  const [statusMessage, setStatusMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+  const mountAbortRef = useRef<AbortController | null>(null);
+  const pollAbortRef = useRef<AbortController | null>(null);
+
+  const refreshCacheStatus = useCallback(
+    async (signal?: AbortSignal): Promise<WarmStatus | null> => {
+      const response = await fetch("/api/cache", { signal });
+      if (signal?.aborted) return null;
+      const data = await response.json().catch(() => null);
+      if (signal?.aborted) return null;
+      if (!response.ok) {
+        const error = new Error(
+          data?.error || "Failed to load artwork cache status"
+        ) as Error & { status?: number };
+        error.status = response.status;
+        throw error;
+      }
+      if (data?.images && data?.warmer) {
+        setImages(data.images);
+        setWarmer(data.warmer);
+        return data.warmer as WarmStatus;
+      }
+      return null;
+    },
+    []
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    mountAbortRef.current = controller;
+    void refreshCacheStatus(controller.signal).catch((err) => {
+      if (controller.signal.aborted) return;
+      setErrorMessage(
+        err instanceof Error ? err.message : "Failed to load artwork cache status"
+      );
+    });
+    return () => {
+      controller.abort();
+      if (mountAbortRef.current === controller) {
+        mountAbortRef.current = null;
+      }
+    };
+  }, [refreshCacheStatus]);
+
+  useEffect(() => {
+    if (!warmer?.running) return;
+    const controller = new AbortController();
+    pollAbortRef.current = controller;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleNext = () => {
+      if (controller.signal.aborted) return;
+      timer = setTimeout(() => {
+        void pollOnce();
+      }, 2000);
+    };
+
+    const pollOnce = async () => {
+      if (controller.signal.aborted) return;
+      let shouldContinue = true;
+      try {
+        const nextWarmer = await refreshCacheStatus(controller.signal);
+        if (nextWarmer && !nextWarmer.running) {
+          shouldContinue = false;
+        }
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        const status = (err as { status?: number } | null)?.status;
+        if (status === 401 || status === 403) {
+          shouldContinue = false;
+          setErrorMessage(
+            err instanceof Error ? err.message : "Failed to load artwork cache status"
+          );
+        }
+        // Ignore transient polling failures while warming is active
+      }
+      if (shouldContinue && !controller.signal.aborted) {
+        scheduleNext();
+      }
+    };
+
+    scheduleNext();
+
+    return () => {
+      controller.abort();
+      if (pollAbortRef.current === controller) {
+        pollAbortRef.current = null;
+      }
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+    };
+  }, [warmer?.running, refreshCacheStatus]);
+
+  useEffect(() => {
+    if (clearStatus === "success") {
+      const timer = setTimeout(() => setClearStatus("idle"), 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [clearStatus]);
+
+  useEffect(() => {
+    if (warmer?.running && clearStatus === "confirming") {
+      setClearStatus("idle");
+    }
+  }, [warmer?.running, clearStatus]);
+
+  const handleWarmAction = async (action: "warm" | "stop") => {
+    setBusyAction(action);
+    setErrorMessage("");
+    setStatusMessage("");
+
+    try {
+      const response = await fetch("/api/cache", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          action === "warm" ? { action: "warm", includeEpisodes } : { action: "stop" }
+        ),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(
+          data?.error ||
+            (action === "warm"
+              ? "Failed to start artwork warming"
+              : "Failed to stop artwork warming")
+        );
+      }
+      mountAbortRef.current?.abort();
+      pollAbortRef.current?.abort();
+      if (data?.warmer) {
+        setWarmer(data.warmer);
+      }
+      if (action === "stop") {
+        await refreshCacheStatus().catch(() => {});
+        toast("Artwork warming stopped");
+      } else if (data?.warmer?.phase === "error") {
+        setErrorMessage(
+          data.warmer.lastError || "Failed to start artwork warming"
+        );
+      } else {
+        toast("Artwork warming started");
+      }
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : action === "warm"
+            ? "Failed to start artwork warming"
+            : "Failed to stop artwork warming"
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleClearArtworkCache = async () => {
+    setClearStatus("clearing");
+    setErrorMessage("");
+    setStatusMessage("");
+
+    try {
+      const response = await fetch("/api/cache?scope=images", {
+        method: "DELETE",
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(data?.error || "Failed to clear artwork cache");
+      }
+      mountAbortRef.current?.abort();
+      pollAbortRef.current?.abort();
+      await refreshCacheStatus().catch(() => {});
+      setClearStatus("success");
+      setStatusMessage("Artwork cache cleared");
+      toast("Artwork cache cleared");
+    } catch (err) {
+      setClearStatus("error");
+      setErrorMessage(
+        err instanceof Error ? err.message : "Failed to clear artwork cache"
+      );
+    }
+  };
+
+  const diskPercent = images
+    ? Math.min(100, Math.round((images.diskBytes / Math.max(1, images.diskMaxBytes)) * 100))
+    : 0;
+  const processed = warmer ? warmer.completed + warmer.skipped + warmer.failed : 0;
+  const showsWarmerCard = Boolean(
+    warmer && (warmer.running || warmer.phase !== "idle" || warmer.total > 0)
+  );
+
+  return (
+    <div className="mt-6 border-t border-border-subtle pt-6">
+      <div className="mb-4">
+        <Typography
+          variant="body"
+          as="h3"
+          className="font-medium text-foreground-primary"
+        >
+          Artwork Cache
+        </Typography>
+        <Typography variant="caption" className="text-foreground-muted">
+          Pre-fetch and store transcoded artwork on disk for faster browsing and TV playback.
+        </Typography>
+      </div>
+
+      {images && (
+        <div className="mb-4 rounded-md border border-border-subtle bg-background-primary/50 p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+            <span className="font-medium text-foreground-primary">
+              {formatMegabytes(images.diskBytes)} / {formatMegabytes(images.diskMaxBytes)}
+            </span>
+            <span className="text-foreground-muted">
+              {images.diskItems.toLocaleString("en-US")} cached{" "}
+              {images.diskItems === 1 ? "file" : "files"}
+            </span>
+          </div>
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-background-elevated">
+            <div
+              className="h-full rounded-full bg-accent-primary transition-[width] duration-300"
+              style={{ width: `${diskPercent}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {showsWarmerCard && warmer && (
+        <div className="mb-4 rounded-md border border-border-subtle bg-background-primary/40 p-3 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="flex items-center gap-2 font-medium text-foreground-primary">
+              {warmer.running && <Loader2 className="h-4 w-4 animate-spin text-accent-primary" />}
+              {formatWarmPhase(warmer.phase)}
+            </span>
+            <span className="text-foreground-muted">
+              {processed.toLocaleString("en-US")} / {warmer.total.toLocaleString("en-US")} processed
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-foreground-muted">
+            {warmer.completed.toLocaleString("en-US")} fetched,{" "}
+            {warmer.skipped.toLocaleString("en-US")} cached,{" "}
+            {warmer.failed.toLocaleString("en-US")} failed
+          </p>
+          {warmer.lastError && (
+            <p role="alert" className="mt-1.5 text-xs text-red-400">
+              {warmer.lastError}
+            </p>
+          )}
+        </div>
+      )}
+
+      <div className="mb-4 flex items-start gap-3">
+        <input
+          id="includeEpisodeStills"
+          type="checkbox"
+          checked={includeEpisodes}
+          onChange={(e) => setIncludeEpisodes(e.target.checked)}
+          disabled={busyAction === "warm"}
+          aria-describedby="includeEpisodeStillsHelp"
+          className="mt-0.5 h-5 w-5 flex-shrink-0 cursor-pointer accent-accent-primary"
+        />
+        <div>
+          <label
+            htmlFor="includeEpisodeStills"
+            className="block cursor-pointer text-sm font-medium text-foreground-primary"
+          >
+            Include Episode Stills
+          </label>
+          <p id="includeEpisodeStillsHelp" className="text-xs text-foreground-muted">
+            Pre-fetch episode thumbnails in addition to posters, backdrops, and cast.
+          </p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {warmer?.running ? (
+          <button
+            type="button"
+            onClick={() => handleWarmAction("stop")}
+            disabled={busyAction === "stop"}
+            className={buttonStyles({ variant: "secondary", size: "sm", className: "gap-2" })}
+          >
+            {busyAction === "stop" ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Stopping...
+              </>
+            ) : (
+              <>
+                <Square className="h-4 w-4" />
+                Stop Warming
+              </>
+            )}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => handleWarmAction("warm")}
+            disabled={busyAction === "warm"}
+            className={buttonStyles({ variant: "secondary", size: "sm", className: "gap-2" })}
+          >
+            {busyAction === "warm" ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Starting...
+              </>
+            ) : (
+              <>
+                <Play className="h-4 w-4" />
+                Warm Artwork Cache
+              </>
+            )}
+          </button>
+        )}
+
+        {clearStatus === "confirming" && !warmer?.running ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setClearStatus("idle")}
+              className={buttonStyles({ variant: "secondary", size: "sm" })}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleClearArtworkCache}
+              className={buttonStyles({
+                variant: "ghost",
+                size: "sm",
+                className: "!bg-red-600 hover:!bg-red-700",
+              })}
+            >
+              Confirm Clear
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setClearStatus("confirming")}
+            disabled={clearStatus === "clearing" || Boolean(warmer?.running)}
+            className={buttonStyles({ variant: "secondary", size: "sm", className: "gap-2" })}
+          >
+            {clearStatus === "clearing" ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Clearing...
+              </>
+            ) : (
+              <>
+                <Trash2 className="h-4 w-4" />
+                Clear Artwork Cache
+              </>
+            )}
+          </button>
+        )}
+      </div>
+
+      {clearStatus === "success" && statusMessage && (
+        <div role="status" className="mt-3 flex items-center gap-2 text-green-500">
+          <CheckCircle className="h-4 w-4" />
+          <span className="min-w-0 break-words text-sm">{statusMessage}</span>
+        </div>
+      )}
+
+      {errorMessage && !(showsWarmerCard && warmer?.lastError === errorMessage) && (
+        <div
+          role="alert"
+          className="mt-3 flex min-w-0 items-center gap-2 break-words text-red-400 [&>svg]:shrink-0"
+        >
+          <AlertCircle className="h-4 w-4" />
+          <span className="min-w-0 break-words text-sm">{errorMessage}</span>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -865,6 +1282,8 @@ export default function SettingsPage() {
               </div>
             )}
           </div>
+
+          <ArtworkCachePanel />
         </section>
       )}
 

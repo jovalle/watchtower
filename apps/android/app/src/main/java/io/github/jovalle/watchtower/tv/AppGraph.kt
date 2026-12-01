@@ -135,7 +135,7 @@ class AppGraph(private val app: Application) {
             .diskCache {
                 DiskCache.Builder()
                     .directory(app.cacheDir.resolve("images/${snapshot.deviceSessionId}-${snapshot.identityVersion}").toOkioPath())
-                    .maxSizeBytes(64L * 1024 * 1024)
+                    .maxSizeBytes(128L * 1024 * 1024)
                     .build()
             }
             .build()

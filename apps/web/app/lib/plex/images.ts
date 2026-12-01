@@ -35,6 +35,18 @@ export function buildPlexImageUrl(
 }
 
 /**
+ * Wrap an external artwork URL (e.g., TMDB) so it routes through Watchtower's
+ * server-side image cache at /api/plex/image.
+ */
+export function buildProxiedExternalImageUrl(
+  url: string | null | undefined
+): string | null {
+  if (!url) return null;
+  if (url.startsWith("/api/plex/")) return url;
+  return `/api/plex/image?path=${encodeURIComponent(url)}`;
+}
+
+/**
  * Standard poster dimensions for vertical 2:3 cards.
  * 400x600 provides good quality without excessive bandwidth.
  */
