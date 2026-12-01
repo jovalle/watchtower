@@ -134,10 +134,14 @@ class TouchHomeTest {
 
     @Test fun watchlistActionUpdatesTheTitleAndSavedTitles() = withCatalog {
         waitForText("Featured One")
-        compose.onAllNodes(hasText("View Details"))[0].performClick()
-        waitForText("Add to Watchlist")
-        compose.onNodeWithText("Add to Watchlist").performClick()
-        waitForText("Remove from Watchlist")
+        compose.onAllNodes(hasText("Details"))[0].performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Add to Watchlist")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Add to Watchlist").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Remove from Watchlist")).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Library").performClick()
         compose.onNodeWithText("Watchlist").performClick()
@@ -146,11 +150,15 @@ class TouchHomeTest {
 
     @Test fun watchedStatusCanBeChangedInBothDirections() = withCatalog {
         waitForText("Featured One")
-        compose.onAllNodes(hasText("View Details"))[0].performClick()
+        compose.onAllNodes(hasText("Details"))[0].performClick()
+        waitForText("More")
+        compose.onNodeWithText("More").performClick()
         waitForText("Mark as Watched")
         compose.onNodeWithText("Mark as Watched").performClick()
+        compose.onNodeWithText("More").performClick()
         waitForText("Mark as Unwatched")
         compose.onNodeWithText("Mark as Unwatched").performClick()
+        compose.onNodeWithText("More").performClick()
         waitForText("Mark as Watched")
     }
 
@@ -162,7 +170,7 @@ class TouchHomeTest {
         compose.onNode(hasSetTextAction()).performTextInput("Weekend Movies")
         compose.onNode(hasText("Create List") and hasClickAction()).performClick()
         waitForText("Weekend Movies")
-        waitForText("This list is empty.")
+        waitForText("This List Is Empty")
     }
 
     @Test fun theLibraryLoadsTheNextPageAtTheEndOfTheGrid() = withCatalog {
@@ -184,7 +192,7 @@ class TouchHomeTest {
         waitForText("Fixture Request")
         compose.onNodeWithText("Fixture Request").performClick()
         waitForText("Request Processing")
-        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithContentDescription("Close").performClick()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Load More"))
         compose.onNodeWithText("Load More").performClick()
         waitForText("Fixture Older Request")
@@ -193,6 +201,41 @@ class TouchHomeTest {
         waitForText("Your Watchlist Is Empty")
         compose.onNodeWithText("Lists").performClick()
         waitForText("Fixture List")
+    }
+
+    @Test fun activityOpensFilteredIssuesAndUsesTheIssuesApiForFollowUp() = withCatalog {
+        compose.onNodeWithText("Activity").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Issues"))
+        waitForText("Issues")
+        compose.onNodeWithText("Issues").performClick()
+        waitForText("Fixture Issue")
+        compose.onNodeWithText("Load More").performClick()
+        waitForText("Older Fixture Issue")
+        compose.onNodeWithText("Resolved").performClick()
+        waitForText("No Resolved Issues")
+        compose.onNodeWithText("Open").performClick()
+        waitForText("Fixture Issue")
+        compose.onNodeWithText("Fixture Issue").performClick()
+        waitForText("Checking the source file.")
+        compose.onNode(hasSetTextAction()).performTextInput("The video still stutters.")
+        compose.onNodeWithText("Post Comment").performClick()
+        waitForText("Fixture User")
+        compose.onNodeWithText("The video still stutters.").assertExists()
+        compose.onNodeWithText("Resolve Issue").performClick()
+        waitForText("Reopen Issue")
+        compose.onNodeWithContentDescription("Close Issue Details").performClick()
+        waitForText("No Open Issues")
+        compose.onNodeWithText("Resolved").performClick()
+        waitForText("Fixture Issue")
+        compose.onNodeWithText("Fixture Issue").performClick()
+        waitForText("Reopen Issue")
+        compose.onNodeWithText("Reopen Issue").performClick()
+        waitForText("Resolve Issue")
+        compose.onNodeWithContentDescription("Close Issue Details").performClick()
+        waitForText("No Resolved Issues")
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitForText("Fixture Notification")
     }
 
     @Test fun ownerCanSwitchBetweenTheirStreamsAndAllStreams() = withCatalog(canViewAllStreams = true) {
@@ -208,14 +251,13 @@ class TouchHomeTest {
         compose.onNodeWithText("Other Stream").assertDoesNotExist()
     }
 
-    @Test fun watchTogetherIsVisibleInNarrowLibrary() = withCatalog(width = 320, roomsEnabled = true) {
-        compose.onNodeWithText("Library").performClick()
-        compose.onNodeWithText("Watch Together").assertIsDisplayed()
-        compose.onNodeWithText("Watch Together").performClick()
+    @Test fun watchTogetherIsReachableFromNarrowActivity() = withCatalog(width = 320, roomsEnabled = true) {
+        compose.onNodeWithText("Activity").performClick()
+        waitForText("See All Rooms")
+        compose.onNodeWithText("See All Rooms").performClick()
         compose.onNodeWithText("Join by Code").assertIsDisplayed()
-        compose.onNode(hasText("Library") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).assertIsSelected()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithText("Browse").assertIsDisplayed()
+        waitForText("Watch Together")
     }
 
     @Test fun invitationsLeadOpenRoomsAndLiveStreams() {
@@ -257,6 +299,8 @@ class TouchHomeTest {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as WatchtowerApp
         MockWebServer().use { server ->
             var saved = false
+            var issueStatus = "open"
+            var issueReply = ""
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val body = when (request.url.encodedPath) {
@@ -302,6 +346,31 @@ class TouchHomeTest {
                             """{"items":[$mine$other],"canViewAll":$canViewAllStreams}"""
                         }
                         "/api/v1/notifications" -> """{"items":[{"id":"notice","title":"Fixture Notification","state":"Available","createdAtMs":1764300000000,"read":false}],"unreadCount":1}"""
+                        "/api/v1/issues" -> {
+                            val filter = request.url.queryParameter("filter")
+                            val page = request.url.queryParameter("page")
+                            val entries = when {
+                                filter == "all" && page == "2" -> issue("8", "Older Fixture Issue", "open")
+                                filter == "all" || filter == issueStatus -> issue("7", "Fixture Issue", issueStatus)
+                                else -> ""
+                            }
+                            val pages = if (filter == "all") 2 else 1
+                            """{"items":[$entries],"page":$page,"pages":$pages,"totalResults":$pages}"""
+                        }
+                        "/api/v1/issues/7" -> {
+                            if (request.method == "POST") {
+                                val body = request.body?.utf8()?.let(Json::parseToJsonElement)
+                                when (body) {
+                                    Json.parseToJsonElement("""{"action":"resolved","message":null}""") -> issueStatus = "resolved"
+                                    Json.parseToJsonElement("""{"action":"open","message":null}""") -> issueStatus = "open"
+                                    Json.parseToJsonElement("""{"action":"comment","message":"The video still stutters."}""") ->
+                                        issueReply = """,{"id":2,"author":"Fixture User","message":"The video still stutters.","createdAt":"2026-11-30"}"""
+                                    else -> return MockResponse(code = 400)
+                                }
+                            }
+                            issue("7", "Fixture Issue", issueStatus).dropLast(1) +
+                                ""","comments":[{"id":1,"author":"Fixture Admin","message":"Checking the source file.","createdAt":"2026-11-30"}$issueReply]}"""
+                        }
                         "/api/v1/requests" -> if (request.url.queryParameter("page") == "2") {
                             """{"items":[{"id":2,"type":"movie","tmdbId":43,"title":"Fixture Older Request","posterUrl":null,"ratingKey":null,"status":"Available","is4k":false,"createdAt":"2026-11-26T00:00:00Z"}],"page":2,"pages":2,"totalResults":2}"""
                         } else {
@@ -334,7 +403,7 @@ class TouchHomeTest {
                         TouchActivity(
                             app.graph.api, session, app.graph.imageLoader(session), roomsEnabled = true, currentRoom = null,
                             rooms = Result.success(activityRooms), roomBusy = false, roomError = null, requestsEnabled = true,
-                            onRooms = {}, onJoinByCode = {}, onRoomsRetry = {}, onJoin = onJoin, onOpen = {}, onExternal = {},
+                            onRooms = {}, onJoinByCode = {}, onRoomsRetry = {}, onJoin = onJoin, onIssues = {}, onOpen = {}, onExternal = {},
                         )
                     }
                 }
@@ -348,4 +417,8 @@ class TouchHomeTest {
         "durationMs":400000,"viewOffsetMs":0,"viewCount":0,"leafCount":null,"viewedLeafCount":null,"contentRating":null,
         "showTitle":${if (type == "episode") """"Fixture Show"""" else "null"},"seasonNumber":null,"episodeNumber":null,"parentRatingKey":null,"grandparentRatingKey":null,"external":null}
     """.trimIndent()
+
+    private fun issue(id: String, title: String, status: String) =
+        """{"id":$id,"type":"movie","tmdbId":42,"title":"$title","posterUrl":null,"ratingKey":null,
+            "status":"$status","issueType":1,"message":"Playback stutters.","createdAt":"2026-11-30"}""".trimIndent()
 }

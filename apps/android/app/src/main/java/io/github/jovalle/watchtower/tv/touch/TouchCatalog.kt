@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -675,7 +676,7 @@ private fun TouchHero(
                             tint = Color.White,
                         )
                         Text(
-                            if (paused) "Paused" else "${pager.currentPage + 1}/${titles.size}",
+                            if (paused) "Paused" else "${pager.currentPage + 1} / ${titles.size}",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
                         )
@@ -1504,17 +1505,24 @@ internal fun TouchArtwork(
     fallbackTitle: String? = null,
 ) {
     var failed by remember(model) { mutableStateOf(false) }
-    Box(modifier.background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
-        if (model == null || failed) {
+    var loaded by remember(model) { mutableStateOf(false) }
+    val showPlaceholder = model == null || failed
+    val bgModifier = if (!showPlaceholder && !loaded) {
+        modifier.background(rememberShimmerBrush())
+    } else {
+        modifier.background(MaterialTheme.colorScheme.surfaceContainer)
+    }
+    Box(bgModifier, contentAlignment = Alignment.Center) {
+        if (showPlaceholder) {
             Column(
-                modifier = Modifier.padding(8.dp),
+                modifier = Modifier.padding(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Icon(
                     painterResource(R.drawable.symbol_movies),
                     null,
-                    Modifier.size(26.dp),
+                    Modifier.sizeIn(maxWidth = 22.dp, maxHeight = 22.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
                 if (!fallbackTitle.isNullOrBlank()) {
@@ -1535,6 +1543,7 @@ internal fun TouchArtwork(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
+                onSuccess = { loaded = true },
                 onError = { failed = true },
             )
         }
@@ -2065,6 +2074,7 @@ private fun TouchDetailsContent(
                     TouchDetailActionTile(
                         icon = if (inWatchlist) R.drawable.symbol_bookmark_filled else R.drawable.symbol_bookmark,
                         label = if (inWatchlist) "Saved" else "Watchlist",
+                        contentDescription = if (inWatchlist) "Remove from Watchlist" else "Add to Watchlist",
                         active = inWatchlist,
                         enabled = !saving,
                         modifier = Modifier.weight(1f),
@@ -2660,6 +2670,7 @@ private fun TouchDetailsContent(
 private fun TouchDetailActionTile(
     @DrawableRes icon: Int,
     label: String,
+    contentDescription: String? = null,
     active: Boolean = false,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
@@ -2669,6 +2680,9 @@ private fun TouchDetailActionTile(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 56.dp)
             .clip(RoundedCornerShape(12.dp))
+            .semantics(mergeDescendants = true) {
+                if (contentDescription != null) this.contentDescription = contentDescription
+            }
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

@@ -294,6 +294,7 @@ private enum class Destination(val label: String, val icon: Int, val primary: Bo
     SEARCH("Search", R.drawable.symbol_search),
     ACTIVITY("Activity", R.drawable.symbol_bell),
     ROOMS("Watch Together", R.drawable.symbol_group, primary = false),
+    ISSUES("Issues", R.drawable.symbol_issues, primary = false),
     WATCHLIST("Watchlist", R.drawable.symbol_bookmark, primary = false),
     LISTS("Lists", R.drawable.symbol_list, primary = false),
     DOWNLOADS("Downloads", R.drawable.symbol_download, primary = false),
@@ -303,7 +304,7 @@ private enum class Destination(val label: String, val icon: Int, val primary: Bo
 
     val tab: Destination
         get() = when (this) {
-            ROOMS -> ACTIVITY
+            ROOMS, ISSUES -> ACTIVITY
             WATCHLIST, LISTS, DOWNLOADS -> LIBRARY
             else -> this
         }
@@ -312,7 +313,7 @@ private enum class Destination(val label: String, val icon: Int, val primary: Bo
         get() = this == SETTINGS || this == PROFILES || this == AVATARS
 
     val isPushedSecondary: Boolean
-        get() = isSettings || this == ROOMS
+        get() = isSettings || this == ROOMS || this == ISSUES
 }
 
 @Composable
@@ -739,6 +740,7 @@ private fun TouchSignedIn(
             destination == Destination.SETTINGS -> destination = settingsBack
             destination == Destination.ROOMS && room.isActive && room.chatOpen -> graph.rooms.setChatOpen(false)
             destination == Destination.ROOMS -> destination = roomsBack
+            destination == Destination.ISSUES -> select(Destination.ACTIVITY)
             details.isNotEmpty() -> details.removeAt(details.lastIndex)
             destination == Destination.LISTS && selectedList != null -> {
                 selectedList = null
@@ -1116,7 +1118,7 @@ private fun TouchSignedIn(
                                                 compact = compact,
                                                 reloadKey = libraryRevision,
                                                 details = {
-                                                    if (currentDetail != null) screenState.SaveableStateProvider("details:$currentDetail") {
+                                                    if (currentDetail != null) screenState.SaveableStateProvider("library:details:$currentDetail") {
                                                         TouchDetails(
                                                             api = graph.api,
                                                             session = session,
@@ -1231,11 +1233,15 @@ private fun TouchSignedIn(
                                                 },
                                                 onRoomsRetry = { roomsRevision++ },
                                                 onJoin = ::join,
+                                                onIssues = { select(Destination.ISSUES) },
                                                 onOpen = ::openDetails,
                                                 onExternal = { external = it },
                                                 onUnreadCountChanged = { unreadNotifications = it },
                                                 compact = compact,
                                             )
+                                        }
+                                        currentDest == Destination.ISSUES -> screenState.SaveableStateProvider("issues") {
+                                            TouchIssues(graph.api, session, loader)
                                         }
                                         currentDest == Destination.WATCHLIST -> screenState.SaveableStateProvider("watchlist") {
                                             TouchWatchlist(graph.api, session, loader, ::openDetails, onExternal = { external = it })
@@ -1251,7 +1257,9 @@ private fun TouchSignedIn(
                                                 onRemove = graph.downloads::remove,
                                             )
                                         }
-                                        currentDest == Destination.LISTS -> screenState.SaveableStateProvider("lists") {
+                                        currentDest == Destination.LISTS -> screenState.SaveableStateProvider(
+                                            if (currentList != null) "list:$currentList" else "lists",
+                                        ) {
                                             TouchLists(
                                                 api = graph.api,
                                                 session = session,

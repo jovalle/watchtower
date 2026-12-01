@@ -735,7 +735,7 @@ internal fun TouchPlayer(
                                         onClick = { interact(); settings = PlaybackSection.SUBTITLES },
                                     )
                                     PlayerQuickAction(
-                                        icon = R.drawable.symbol_grid,
+                                        icon = R.drawable.symbol_aspect,
                                         label = state.videoDisplayMode.touchLabel(),
                                         active = state.videoDisplayMode != VideoDisplayMode.LETTERBOX,
                                         onClick = { interact(); settings = PlaybackSection.DISPLAY },
@@ -1007,7 +1007,7 @@ private fun PlaybackTransport(
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
         SeekTransportButton(
             symbol = R.drawable.symbol_rewind,
-            badge = "-10s",
+            badge = "−10s",
             label = "Back 10 Seconds",
             enabled = mayControl,
         ) { onIntent(PlaybackIntent.SeekBy(-10_000)) }

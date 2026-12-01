@@ -83,20 +83,12 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun TouchAvatar(title: String?, url: String?, imageLoader: ImageLoader, modifier: Modifier = Modifier) {
     var failed by remember(url) { mutableStateOf(false) }
+    var loaded by remember(url) { mutableStateOf(false) }
     Box(
         modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {
-        if (url != null && !failed) {
-            AsyncImage(
-                model = url,
-                imageLoader = imageLoader,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-                onError = { failed = true },
-            )
-        } else {
+        if (url == null || failed || !loaded) {
             val initials = title.orEmpty().trim().split(Regex("\\s+")).take(2)
                 .mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("")
             if (initials.isEmpty()) {
@@ -109,6 +101,17 @@ internal fun TouchAvatar(title: String?, url: String?, imageLoader: ImageLoader,
             } else {
                 Text(initials, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
+        }
+        if (url != null && !failed) {
+            AsyncImage(
+                model = url,
+                imageLoader = imageLoader,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                onSuccess = { loaded = true },
+                onError = { failed = true },
+            )
         }
     }
 }

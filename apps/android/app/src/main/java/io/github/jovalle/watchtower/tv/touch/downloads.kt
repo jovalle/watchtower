@@ -50,6 +50,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -104,10 +105,19 @@ internal fun TouchTitleDownloadAction(
     val active = download?.status == OfflineStatus.Ready
     val transferring = download?.status == OfflineStatus.Downloading || download?.status == OfflineStatus.Queued
 
+    val accessibleLabel = when (download?.status) {
+        null -> "Download"
+        OfflineStatus.Ready -> "Play Download"
+        OfflineStatus.Failed, OfflineStatus.Interrupted -> "Retry Download"
+        OfflineStatus.Queued -> "Download Queued"
+        OfflineStatus.Downloading -> "Downloading"
+    }
+
     Column(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 56.dp)
             .clip(RoundedCornerShape(12.dp))
+            .semantics(mergeDescendants = true) { contentDescription = accessibleLabel }
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

@@ -462,13 +462,13 @@ internal fun TouchDiscoveryDetails(
         else -> if (requestsEnabled && loaded == null) "Checking Availability…" else "Outside Your Library"
     }
     val statusAccent = when (rawStatus) {
-        "available" -> MaterialTheme.colorScheme.primary
-        "partially_available", "pending", "processing" -> MaterialTheme.colorScheme.onSecondaryContainer
+        "available" -> Color(0xFF6EE7B7)
+        "partially_available", "pending", "processing" -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val statusContainer = when (rawStatus) {
-        "available" -> MaterialTheme.colorScheme.primaryContainer
-        "partially_available", "pending", "processing" -> MaterialTheme.colorScheme.secondaryContainer
+        "available" -> Color(0xFF143524)
+        "partially_available", "pending", "processing" -> MaterialTheme.colorScheme.primaryContainer
         else -> MaterialTheme.colorScheme.surfaceContainerHighest
     }
     val surfaceColor = MaterialTheme.colorScheme.surfaceContainerLow

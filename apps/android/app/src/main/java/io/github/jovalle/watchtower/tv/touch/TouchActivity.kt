@@ -119,6 +119,7 @@ internal fun TouchActivity(
     onJoinByCode: () -> Unit,
     onRoomsRetry: () -> Unit,
     onJoin: (String, String?) -> Unit,
+    onIssues: () -> Unit,
     onOpen: (String) -> Unit,
     onExternal: (DiscoverItem) -> Unit,
     onUnreadCountChanged: (Int) -> Unit = {},
@@ -272,8 +273,8 @@ internal fun TouchActivity(
                             },
                         )
                     }
-                    Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                        TextButton(onClick = onJoinByCode) { Text("Join by Code") }
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        OutlinedButton(onClick = onJoinByCode) { Text("Join by Code") }
                     }
                 }
             }
@@ -325,6 +326,29 @@ internal fun TouchActivity(
     }
 
     val updates: LazyListScope.() -> Unit = {
+        if (requestsEnabled) {
+            item("issues-link") {
+                Surface(
+                    onClick = onIssues,
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = { Text("Issues", style = MaterialTheme.typography.titleMedium) },
+                        leadingContent = {
+                            Icon(
+                                painterResource(R.drawable.symbol_issues),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                        trailingContent = { Icon(painterResource(R.drawable.symbol_chevron), contentDescription = null) },
+                    )
+                }
+            }
+        }
         item("notifications-card") {
             ActivitySectionCard(
                 title = "Notifications",
@@ -562,19 +586,19 @@ private fun ActivitySectionCard(
 }
 
 @Composable
-private fun ActivityStatusPill(raw: String) {
+internal fun ActivityStatusPill(raw: String) {
     val label = formatActivityStatus(raw)
     val normalized = raw.trim().lowercase(Locale.ROOT)
     val container = when (normalized) {
-        "available", "completed", "ready", "added" -> MaterialTheme.colorScheme.primaryContainer
+        "available", "completed", "ready", "added", "resolved" -> Color(0xFF143524)
         "declined", "failed" -> MaterialTheme.colorScheme.errorContainer
-        "pending", "processing", "approved", "partially_available" -> MaterialTheme.colorScheme.secondaryContainer
+        "pending", "processing", "approved", "partially_available", "open" -> MaterialTheme.colorScheme.primaryContainer
         else -> MaterialTheme.colorScheme.surfaceContainerHighest
     }
     val content = when (normalized) {
-        "available", "completed", "ready", "added" -> MaterialTheme.colorScheme.onPrimaryContainer
+        "available", "completed", "ready", "added", "resolved" -> Color(0xFF6EE7B7)
         "declined", "failed" -> MaterialTheme.colorScheme.onErrorContainer
-        "pending", "processing", "approved", "partially_available" -> MaterialTheme.colorScheme.onSecondaryContainer
+        "pending", "processing", "approved", "partially_available", "open" -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     Surface(shape = CircleShape, color = container) {

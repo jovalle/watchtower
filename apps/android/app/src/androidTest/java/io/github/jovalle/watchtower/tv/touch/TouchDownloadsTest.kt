@@ -78,12 +78,15 @@ class TouchDownloadsTest {
                     val auth by fixture.graph.session.state.collectAsState()
                     TouchApp(fixture.graph, auth)
                 }
-                waitForDownloadText("View Details")
-                compose.onNodeWithText("View Details").performClick()
+                waitForDownloadText("Details")
+                compose.onNodeWithText("Details").performClick()
                 waitForDownloadText("Download")
                 compose.onNodeWithText("Download").performClick()
                 compose.onNodeWithText("Start Download").performClick()
-                waitForDownloadText("Retry Download")
+                compose.waitUntil(10_000) {
+                    compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Retry Download")).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText("Retry").assertIsDisplayed()
                 assertEquals(OfflineStatus.Failed, downloads.items.value.single().status)
                 assertNull(runBlocking { downloads.playback(key) })
 
