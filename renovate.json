@@ -8,6 +8,14 @@
     {
       "matchPackageNames": ["vite"],
       "allowedVersions": "<7"
+    },
+    {
+      "matchPackageNames": ["react", "react-dom", "@types/react-dom"],
+      "allowedVersions": "<19"
+    },
+    {
+      "matchPackageNames": ["eslint-plugin-react-hooks"],
+      "allowedVersions": "<7"
     }
   ]
 }
