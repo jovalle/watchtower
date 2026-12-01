@@ -471,13 +471,18 @@ fun LumaDetailsScreen(
                         .fillMaxWidth()
                         .padding(start = LumaDimens.SafeStart, end = LumaDimens.SafeEnd),
                 ) {
-                    LumaHeroLogoOrTitle(
-                        title = if (detail?.type == "episode" && !detail?.showTitle.isNullOrBlank()) detail!!.showTitle!! else effectiveTitle,
-                        clearLogoUrl = detail?.clearLogoUrl ?: externalFallback?.clearLogoUrl,
-                        imageLoader = imageLoader,
-                        maxHeight = if (isSeriesView) 46.dp else 54.dp,
-                        maxWidth = 340.dp,
-                    )
+                    Box(
+                        modifier = Modifier.height(if (isSeriesView) 48.dp else 56.dp),
+                        contentAlignment = Alignment.BottomStart,
+                    ) {
+                        LumaHeroLogoOrTitle(
+                            title = if (detail?.type == "episode" && !detail?.showTitle.isNullOrBlank()) detail!!.showTitle!! else effectiveTitle,
+                            clearLogoUrl = detail?.clearLogoUrl ?: externalFallback?.clearLogoUrl,
+                            imageLoader = imageLoader,
+                            maxHeight = if (isSeriesView) 46.dp else 54.dp,
+                            maxWidth = 340.dp,
+                        )
+                    }
                     if (isSeriesView) {
                         Spacer(Modifier.height(4.dp))
                         Text(

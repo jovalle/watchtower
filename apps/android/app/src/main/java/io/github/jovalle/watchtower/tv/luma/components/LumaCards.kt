@@ -262,20 +262,20 @@ fun LumaPosterCard(
                     color = if (focused) LumaColors.White else LumaColors.TextPrimary.copy(alpha = 0.92f),
                 ),
                 textAlign = TextAlign.Start,
+                minLines = 1,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    text = subtitle,
-                    style = LumaType.CardSubtitle,
-                    textAlign = TextAlign.Start,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            Text(
+                text = subtitle.orEmpty(),
+                style = LumaType.CardSubtitle,
+                textAlign = TextAlign.Start,
+                minLines = 1,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -506,18 +506,18 @@ fun LumaCastCircle(
                 color = if (focused) LumaColors.White else LumaColors.TextPrimary,
             ),
             textAlign = TextAlign.Center,
+            minLines = 1,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (!person.role.isNullOrBlank()) {
-            Text(
-                text = person.role,
-                style = LumaType.CardSubtitle,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            text = person.role.orEmpty(),
+            style = LumaType.CardSubtitle,
+            textAlign = TextAlign.Center,
+            minLines = 1,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

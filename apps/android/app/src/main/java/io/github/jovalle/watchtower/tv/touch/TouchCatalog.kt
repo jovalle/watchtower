@@ -780,6 +780,7 @@ private fun ContinueWatchingShelf(
                             Text(
                                 media.showTitle ?: media.title,
                                 style = MaterialTheme.typography.titleSmall,
+                                minLines = 1,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -790,15 +791,14 @@ private fun ContinueWatchingShelf(
                                     listOfNotNull(episodeNumber(media), media.title).joinToString(" · ")
                                 else -> remaining
                             }
-                            subtitle?.let {
-                                Text(
-                                    it,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                            Text(
+                                subtitle.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                minLines = 1,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         Box {
                             IconButton(onClick = { menu = true }) {
@@ -1484,16 +1484,22 @@ internal fun TouchPoster(
                 )
             }
         }
-        Text(title, Modifier.padding(top = 7.dp), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        note?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            title,
+            Modifier.padding(top = 7.dp),
+            style = MaterialTheme.typography.titleSmall,
+            minLines = 2,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            note.orEmpty(),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            minLines = 1,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -1635,16 +1641,23 @@ private fun TouchTitleBanner(
             Box(Modifier.matchParentSize().background(gradient))
         }
         val top = maxOf(titleClearance, if (hasArtwork && !landscape) artworkSpace else if (compact) 12.dp else 20.dp)
+        val featuredHeight = if (featured) {
+            if (compact) 216.dp else if (landscape) 232.dp else 368.dp
+        } else null
         Column(
             Modifier.fillMaxWidth(if (compact || (landscape && hasArtwork)) 0.64f else 1f)
-                .heightIn(min = if (compact) 160.dp else if (landscape && hasArtwork) 174.dp else 0.dp)
+                .heightIn(min = featuredHeight ?: if (compact) 160.dp else if (landscape && hasArtwork) 174.dp else 0.dp)
                 .padding(
                     start = if (compact && featured) 16.dp else 20.dp,
                     end = 20.dp,
-                    top = top,
+                    top = if (featuredHeight != null) 16.dp else top,
                     bottom = bottomExtraPadding,
                 ),
-            verticalArrangement = if (compact) Arrangement.spacedBy(5.dp, Alignment.CenterVertically) else Arrangement.spacedBy(8.dp),
+            verticalArrangement = when {
+                featuredHeight != null -> Arrangement.spacedBy(if (compact) 5.dp else 8.dp, Alignment.Bottom)
+                compact -> Arrangement.spacedBy(5.dp, Alignment.CenterVertically)
+                else -> Arrangement.spacedBy(8.dp)
+            },
         ) {
             if (!badge.isNullOrBlank()) {
                 Surface(
@@ -1666,7 +1679,18 @@ private fun TouchTitleBanner(
                 maxLines = if (featured) 2 else Int.MAX_VALUE,
                 overflow = TextOverflow.Ellipsis,
             )
-            metadata?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
+            if (featured) {
+                Text(
+                    metadata.orEmpty(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    minLines = 1,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                metadata?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
+            }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -2446,19 +2470,19 @@ private fun TouchDetailsContent(
                                 Modifier.padding(top = 7.dp),
                                 style = MaterialTheme.typography.titleSmall,
                                 textAlign = TextAlign.Center,
+                                minLines = 2,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            actor.role?.let {
-                                Text(
-                                    it,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                            Text(
+                                actor.role.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                minLines = 1,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }

@@ -290,23 +290,29 @@ internal fun LumaHomeHeroCopy(
     ) {
         if (item == null) return@Column
         val primaryTitle = if (item.type == "episode" && !item.showTitle.isNullOrBlank()) item.showTitle else item.title
-        LumaHeroLogoOrTitle(
-            title = primaryTitle,
-            clearLogoUrl = item.clearLogoUrl,
-            imageLoader = imageLoader,
-            maxHeight = 52.dp,
-        )
-        Spacer(Modifier.height(6.dp))
-        if (item.type == "episode") {
-            Text(
-                text = item.title,
-                style = LumaType.HeroSubtitle,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        Box(
+            modifier = Modifier.height(54.dp),
+            contentAlignment = Alignment.BottomStart,
+        ) {
+            LumaHeroLogoOrTitle(
+                title = primaryTitle,
+                clearLogoUrl = item.clearLogoUrl,
+                imageLoader = imageLoader,
+                maxHeight = 52.dp,
             )
-            Spacer(Modifier.height(4.dp))
         }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = if (item.type == "episode") item.title else "",
+            style = LumaType.HeroSubtitle,
+            minLines = 1,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.height(18.dp),
+        )
+        Spacer(Modifier.height(4.dp))
         Row(
+            modifier = Modifier.height(18.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -320,14 +326,17 @@ internal fun LumaHomeHeroCopy(
             }
             item.contentRating?.takeIf { it.isNotBlank() }?.let { LumaRatingBadge(it) }
         }
-        if (!item.summary.isNullOrBlank()) {
-            Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(7.dp))
+        Box(
+            modifier = Modifier.widthIn(max = 430.dp).height(38.dp),
+            contentAlignment = Alignment.TopStart,
+        ) {
             Text(
-                text = item.summary,
+                text = item.summary.orEmpty(),
                 style = LumaType.Body.copy(color = LumaColors.TextPrimary.copy(alpha = 0.88f)),
+                minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 430.dp),
             )
         }
     }
