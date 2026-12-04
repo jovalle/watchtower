@@ -55,16 +55,17 @@ export function Billboard({
   const hasCarousel = slideCount > 1;
 
   const [backdrops, setBackdrops] = useState({ current: backdropUrl, previous: "" });
+  const displayedBackdrop = backdrops.current;
   useEffect(() => {
-    if (!backdropUrl || backdropUrl === backdrops.current) return;
+    if (!backdropUrl || backdropUrl === displayedBackdrop) return;
     const image = new Image();
     image.onload = () => setBackdrops({
       current: backdropUrl,
-      previous: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "" : backdrops.current,
+      previous: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "" : displayedBackdrop,
     });
     image.src = backdropUrl;
     return () => { image.onload = null; };
-  }, [backdropUrl, backdrops.current]);
+  }, [backdropUrl, displayedBackdrop]);
 
   return (
     <div

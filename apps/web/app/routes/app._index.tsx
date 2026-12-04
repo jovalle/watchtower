@@ -579,7 +579,10 @@ export default function AppIndex() {
     let timer: ReturnType<typeof setTimeout>;
     const update = () => {
       clearTimeout(timer);
-      if (!motion?.matches) timer = setTimeout(() => setBillboardIndex((activeIndex + 1) % slideCount), 8000);
+      if (motion?.matches) return;
+      timer = setTimeout(() => {
+        if (!motion?.matches) setBillboardIndex((activeIndex + 1) % slideCount);
+      }, 8000);
     };
     update();
     motion?.addEventListener("change", update);
