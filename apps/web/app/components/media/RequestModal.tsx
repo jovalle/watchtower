@@ -33,9 +33,10 @@ const STATUS_LABEL: Record<Status, string> = {
 interface RequestModalProps {
   item: RequestableItem;
   onClose: () => void;
+  quickRequest?: { library: string; onSubmitted: () => void };
 }
 
-export function RequestModal({ item, onClose }: RequestModalProps) {
+export function RequestModal({ item, onClose, quickRequest }: RequestModalProps) {
   usePageScrollLock(true);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const mediaType = item.type === "show" ? "tv" : "movie";
@@ -95,8 +96,10 @@ export function RequestModal({ item, onClose }: RequestModalProps) {
         }),
       });
       const data = await res.json();
-      if (res.ok) { setStatus(data.status); setStatus4k(data.status4k); setSeasons(data.seasons ?? []); setRequests(data.requests ?? []); setError(data.statusError || ""); }
-      else setError(data.error || "Request failed");
+      if (res.ok) {
+        setStatus(data.status); setStatus4k(data.status4k); setSeasons(data.seasons ?? []); setRequests(data.requests ?? []); setError(data.statusError || "");
+        quickRequest?.onSubmitted();
+      } else setError(data.error || "Request failed");
     } catch {
       setError("Request failed");
     } finally {
@@ -147,6 +150,20 @@ export function RequestModal({ item, onClose }: RequestModalProps) {
           {status4k && <p className="text-sm text-foreground-secondary">4K: {STATUS_LABEL[status4k]}</p>}
           {seasons.length > 0 && <ul className="mt-3 max-h-40 overflow-y-auto text-sm">{seasons.map((season) => <li key={season.number}>Season {season.number}: {STATUS_LABEL[season.status]}{season.status4k !== "unknown" ? ` (4K: ${STATUS_LABEL[season.status4k]})` : ""}</li>)}</ul>}
           {!native && status === "partially_available" && item.type === "show" && <p className="mt-3 text-sm">Some episodes are available. Seerr checks which remaining seasons can be requested.</p>}
+          {quickRequest && (
+            <dl className="mt-4 space-y-2 text-sm">
+              <div>
+                <dt className="font-medium">Library Destination</dt>
+                <dd className="text-foreground-secondary">{quickRequest.library}</dd>
+              </div>
+              {!native && (
+                <div>
+                  <dt className="font-medium">Requested Quality</dt>
+                  <dd className="text-foreground-secondary">Standard</dd>
+                </div>
+              )}
+            </dl>
+          )}
           {native && (
             <fieldset disabled={isRequesting} className="mt-4 grid gap-2 text-sm">
               <label className="grid gap-1">
@@ -182,7 +199,7 @@ export function RequestModal({ item, onClose }: RequestModalProps) {
                 className="gap-2"
               >
                 {isRequesting && <Loader2 className="h-4 w-4 animate-spin" />}
-                {native && item.type === "show" && !allSeasons ? "Request Selected Seasons" : status === "partially_available" ? "Request Missing Seasons" : "Request"}
+                {quickRequest ? "Confirm Request" : native && item.type === "show" && !allSeasons ? "Request Selected Seasons" : status === "partially_available" ? "Request Missing Seasons" : "Request"}
               </Button>
             )}
             <a

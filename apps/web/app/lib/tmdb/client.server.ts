@@ -193,6 +193,7 @@ export class TMDBClient {
       id: number;
       title?: string;
       name?: string;
+      original_title?: string;
       overview?: string;
       backdrop_path?: string | null;
       release_date?: string;
@@ -462,6 +463,20 @@ export class TMDBClient {
    * Find a movie or TV show by IMDB ID.
    * Uses TMDB's find endpoint to look up by external ID.
    */
+  async movieMatchesByImdb(imdbId: string): Promise<TMDBResult<number[]>> {
+    const result = await this.request<TMDBFindResponse>(`/find/${encodeURIComponent(imdbId)}?external_source=imdb_id`);
+    if (!result.success) return result;
+    return { success: true, data: [...new Set(result.data.movie_results.map(({ id }) => id))] };
+  }
+
+  async searchExactMovie(title: string, year: number): Promise<TMDBResult<TMDBMovie[]>> {
+    const params = new URLSearchParams({ query: title, year: String(year), include_adult: "false" });
+    const result = await this.request<TMDBPaginatedResponse<TMDBMovie>>(`/search/movie?${params}`);
+    if (!result.success) return result;
+    // A truncated search can't establish uniqueness.
+    return { success: true, data: result.data.total_pages <= 1 ? result.data.results : [] };
+  }
+
   async findByIMDB(imdbId: string): Promise<TMDBResult<TMDBFindResult | null>> {
     const result = await this.request<TMDBFindResponse>(
       `/find/${imdbId}?external_source=imdb_id`

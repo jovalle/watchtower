@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "charts": [
+    {
+      "market": "US",
+      "currency": "USD",
+      "source": "Operator Test Chart",
+      "start": "2026-11-27",
+      "end": "2026-11-29",
+      "publishedAt": "2026-11-30T17:00:00Z",
+      "entries": [
+        {"rank": 2, "title": "Blue Meridian", "year": 2026, "imdbId": "tt0000042", "tmdbId": 42, "grossMinor": 1610000000},
+        {"rank": 1, "title": "Night Signal", "year": 2026, "imdbId": "tt0000017", "tmdbId": 17, "grossMinor": 2840000000},
+        {"rank": 3, "title": "Quiet Coast", "year": 2026, "grossMinor": 920000000}
+      ]
+    },
+    {
+      "market": "US",
+      "currency": "USD",
+      "source": "Operator Test Chart",
+      "start": "2026-11-20",
+      "end": "2026-11-22",
+      "publishedAt": "2026-11-23T17:00:00Z",
+      "entries": [
+        {"rank": 1, "title": "Quiet Coast", "year": 2026, "grossMinor": 1920000000},
+        {"rank": 3, "title": "Blue Meridian", "year": 2026, "imdbId": "tt0000042", "tmdbId": 42, "grossMinor": 950000000}
+      ]
+    }
+  ]
+}
