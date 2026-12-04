@@ -31,3 +31,13 @@ it("omits carousel controls for a single slide", () => {
   expect(screen.queryByRole("group", { name: "Featured Slides" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Next Featured Title" })).toBeNull();
 });
+
+it("allows rotation when the route focuses the hero heading", () => {
+  const focus = vi.fn();
+  render(<Billboard title="A Film" backdropUrl="/first.jpg" slideCount={2} onFocusChange={focus} />);
+  const title = screen.getByRole("heading", { name: "A Film" });
+  title.tabIndex = -1;
+  title.focus();
+  expect(title).toHaveFocus();
+  expect(focus).not.toHaveBeenCalled();
+});

@@ -1,5 +1,7 @@
 import { Bookmark, Compass, Film, House, Tv } from "lucide-react";
 
+export const desktopNavigation = "(min-width: 1024px)";
+
 const primary = [
   { label: "Home", to: "/app", icon: House, deepLink: /^\/app\/?$/ },
   { label: "Series", to: "/app/watch/series", icon: Tv, deepLink: /^\/app\/media\/(show|season|episode)\/\d+\/?$/ },

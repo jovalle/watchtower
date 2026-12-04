@@ -6,12 +6,13 @@ import { buttonStyles } from "~/components/ui/Button";
 
 interface UserMenuProps {
   user: PlexUser;
+  isOwner?: boolean;
 }
 
 /**
  * User menu with dropdown displaying profile and logout options.
  */
-export function UserMenu({ user }: UserMenuProps) {
+export function UserMenu({ user, isOwner = false }: UserMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -106,6 +107,7 @@ export function UserMenu({ user }: UserMenuProps) {
           {[
             ["Watch", "/app/watch"],
             ["My Stuff", "/app/stuff"],
+            ...(isOwner ? [["Server Activity", "/app/activity"]] : []),
             ["Requests", "/app/requests"],
             ["Issues", "/app/issues"],
             ["Watch Together History", "/app/rooms/history"],

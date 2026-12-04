@@ -14,7 +14,7 @@ import { json, redirect } from "@remix-run/node";
 import { Outlet, useLoaderData, useLocation, useMatches, useRouteLoaderData, useRouteError, isRouteErrorResponse, Link } from "@remix-run/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Header, Container, PageHeader } from "~/components/layout";
-import { MobileBottomNavigation } from "~/components/layout/MobileBottomNavigation";
+import { MobileBottomNavigation } from "~/components/layout/bottom";
 import { VideoPlayer } from "~/components/player";
 import { buttonStyles, Toaster } from "~/components/ui";
 import type { loader as watchLoader } from "./app.watch.$ratingKey";
@@ -94,6 +94,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const settings = await getUserSettings(user.id);
   return json({
     user: applyUserProfile(user, settings?.profile),
+    isOwner: session.get("isOwner") === true,
     discoveryDisabled: settings?.preferences.discoveryDisabled ?? false,
   });
 }
@@ -102,7 +103,7 @@ export default function AppLayout() {
   useRemoteNavigation();
   const main = useRef<HTMLElement>(null);
   useRouteFocus(main);
-  const { user, discoveryDisabled } = useLoaderData<typeof loader>();
+  const { user, discoveryDisabled, isOwner } = useLoaderData<typeof loader>();
   const location = useLocation();
   const watchMatch = useMatches().find((match) => match.id === "routes/app.watch.$ratingKey");
   const watchData = watchMatch?.data as SerializeFrom<typeof watchLoader> | undefined;
@@ -136,7 +137,7 @@ export default function AppLayout() {
   return (
     <div className="min-h-screen">
       {/* Header with navigation */}
-      {!isPlayer && <Header user={user} discoveryDisabled={discoveryDisabled} />}
+      {!isPlayer && <Header user={user} discoveryDisabled={discoveryDisabled} isOwner={isOwner} />}
 
       {/* Main content - add top padding to account for fixed header */}
       <main ref={main} tabIndex={-1} className={isPlayer ? "" : browseFrame}>
@@ -184,7 +185,7 @@ export function ErrorBoundary() {
   const title = isRouteErrorResponse(error) && error.status === 404 ? "Page Not Found" : "Something Went Wrong";
   return (
     <div className="min-h-screen">
-      {data?.user && <Header user={data.user} discoveryDisabled={data.discoveryDisabled} />}
+      {data?.user && <Header user={data.user} discoveryDisabled={data.discoveryDisabled} isOwner={data.isOwner} />}
       <main className={data?.user ? browseFrame : ""}>
         <Container size="wide" className="py-8">
           <PageHeader title={title} />

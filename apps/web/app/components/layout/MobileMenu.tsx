@@ -17,6 +17,7 @@ interface MobileMenuProps {
   onClose: () => void;
   onOpenActivity: () => void;
   user: PlexUser;
+  isOwner?: boolean;
   unreadCount?: number;
 }
 
@@ -25,6 +26,7 @@ export function MobileMenu({
   onClose,
   onOpenActivity,
   user,
+  isOwner = false,
   unreadCount = 0,
 }: MobileMenuProps) {
   const { pathname } = useLocation();
@@ -75,6 +77,7 @@ export function MobileMenu({
           {[
             { label: "Watch", to: "/app/watch" },
             { label: "My Stuff", to: "/app/stuff" },
+            ...(isOwner ? [{ label: "Server Activity", to: "/app/activity" }] : []),
             { label: "Notifications", to: "/app/notifications" },
             { label: "Requests", to: "/app/requests" },
             { label: "Issues", to: "/app/issues" },

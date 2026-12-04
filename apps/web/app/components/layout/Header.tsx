@@ -14,18 +14,18 @@ import { Logo } from "~/components/ui";
 import { useBrand } from "~/lib/brand";
 import { Container } from "./Container";
 import { MobileMenu } from "./MobileMenu";
-import { primaryNavigation } from "./navigation";
+import { desktopNavigation, primaryNavigation } from "./navigation";
 import type { PlexUser } from "~/lib/auth/plex.server";
 
 interface HeaderProps {
   user: PlexUser;
   discoveryDisabled?: boolean;
+  isOwner?: boolean;
 }
 
-const desktop = "(min-width: 1024px)";
 const actionClass = "min-h-11 min-w-11 items-center justify-center rounded-md p-2 text-foreground-secondary transition-colors hover:bg-background-elevated hover:text-foreground-primary aria-[current=page]:text-accent-primary";
 
-export function Header({ user, discoveryDisabled = false }: HeaderProps) {
+export function Header({ user, discoveryDisabled = false, isOwner = false }: HeaderProps) {
   const brand = useBrand();
   const { pathname } = useLocation();
   const items = primaryNavigation(pathname, discoveryDisabled);
@@ -36,7 +36,7 @@ export function Header({ user, discoveryDisabled = false }: HeaderProps) {
   const changeActivity = useCallback((open: boolean) => {
     setActivityOpen(open);
     if (open) setIsMobileMenuOpen(false);
-    else if (!window.matchMedia(desktop).matches) menuButton.current?.focus();
+    else if (!window.matchMedia(desktopNavigation).matches) menuButton.current?.focus();
   }, []);
   const closeOverlays = useCallback(() => {
     setIsMobileMenuOpen(false);
@@ -44,7 +44,7 @@ export function Header({ user, discoveryDisabled = false }: HeaderProps) {
   }, []);
   useEffect(() => { closeOverlays(); }, [pathname, closeOverlays]);
   useEffect(() => {
-    const breakpoint = window.matchMedia(desktop);
+    const breakpoint = window.matchMedia(desktopNavigation);
     breakpoint.addEventListener("change", closeOverlays);
     return () => breakpoint.removeEventListener("change", closeOverlays);
   }, [closeOverlays]);
@@ -177,7 +177,7 @@ export function Header({ user, discoveryDisabled = false }: HeaderProps) {
               <StreamingDashboard isOpen={activityOpen} onOpenChange={changeActivity} triggerClassName="hidden lg:inline-flex" />
 
               <div className="hidden lg:block">
-                <UserMenu user={user} />
+                <UserMenu user={user} isOwner={isOwner} />
               </div>
 
               {/* Mobile hamburger menu */}
@@ -208,6 +208,7 @@ export function Header({ user, discoveryDisabled = false }: HeaderProps) {
         onClose={closeMobileMenu}
         onOpenActivity={() => changeActivity(true)}
         user={user}
+        isOwner={isOwner}
         unreadCount={inbox.data?.unread ?? 0}
       />
     </>

@@ -58,6 +58,11 @@ function apiData(id, scenario, request) {
         return { playlists: [{ ratingKey: "9", title: "Example Playlist", leafCount: 2 }], memberships: [], success: true };
     if (id === "routes/api.seerr")
         return { enabled: true, status: "unknown", status4k: "unknown", error: null, canRequest: true, seasons: [], profiles: [{ id: 1, name: "Standard" }], rootFolders: [{ id: 1, path: "/media" }], requests: [] };
+    if (id === "routes/api.tmdb.offers") {
+        const region = url.searchParams.get("region") ?? "US";
+        const providers = region === "CA" ? [{ id: 20, name: "Sample Service", offer: "flatrate", logoUrl: null }] : [];
+        return { region, availability: { region, providers, link: "https://www.themoviedb.org/movie/17/watch?locale=CA" } };
+    }
     if (id === "routes/api.vote.showings")
         return { showings: [] };
     if (id === "routes/api.vote.movies")

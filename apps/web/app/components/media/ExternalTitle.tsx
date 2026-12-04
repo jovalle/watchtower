@@ -4,7 +4,7 @@ import { Container } from "~/components/layout";
 import { Button, buttonStyles } from "~/components/ui";
 import { buildProxiedExternalImageUrl } from "~/lib/plex/images";
 import { RequestModal } from "./RequestModal";
-import { WhereToWatch } from "./WhereToWatch";
+import { WhereToWatch } from "./offers";
 
 export interface ExternalTitleData {
   title: string;

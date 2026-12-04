@@ -51,7 +51,7 @@ import type { TMDBRecommendation } from "~/lib/tmdb/types";
 import { externalTitle, externalImdbTitle } from "~/lib/title.server";
 import { RequestModal } from "~/components/media/RequestModal";
 import { ExternalTitle } from "~/components/media/ExternalTitle";
-import { WhereToWatch } from "~/components/media/WhereToWatch";
+import { WhereToWatch } from "~/components/media/offers";
 
 interface SeasonView {
   ratingKey: string;

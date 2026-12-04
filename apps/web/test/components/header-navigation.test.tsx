@@ -3,7 +3,7 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useRef } from "react";
 import { Header } from "~/components/layout/Header";
-import { MobileBottomNavigation } from "~/components/layout/MobileBottomNavigation";
+import { MobileBottomNavigation } from "~/components/layout/bottom";
 import { useRouteFocus } from "~/hooks/useRouteFocus";
 import type { PlexUser } from "~/lib/auth/plex.server";
 vi.mock("@remix-run/react", async () => await import("react-router-dom"));
@@ -17,9 +17,9 @@ beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
-function mount(discoveryDisabled = false, path = "/app/watch/movies") {
+function mount(discoveryDisabled = false, path = "/app/watch/movies", isOwner = false) {
   const router = createMemoryRouter([
-    { path: "/app/*", element: <><Header user={user} discoveryDisabled={discoveryDisabled} /><MobileBottomNavigation discoveryDisabled={discoveryDisabled} /></> },
+    { path: "/app/*", element: <><Header user={user} discoveryDisabled={discoveryDisabled} isOwner={isOwner} /><MobileBottomNavigation discoveryDisabled={discoveryDisabled} /></> },
     { path: "/api/notifications", loader: () => ({ unread: 0 }) },
   ], { initialEntries: [path] });
   render(<RouterProvider router={router} />);
@@ -199,4 +199,14 @@ it("keeps My Stuff available from desktop and mobile menus", () => {
   const menu = within(screen.getByRole("dialog", { name: "Navigation Menu" }));
   expect(menu.getByRole("link", { name: "My Stuff" })).toHaveAttribute("href", "/app/stuff");
   expect(menu.getByRole("link", { name: "Watch" })).toHaveAttribute("href", "/app/watch");
+});
+
+it.each([true, false])("only offers Server Activity to an owner in either menu (owner=%s)", (isOwner) => {
+  mount(false, "/app", isOwner);
+  fireEvent.click(screen.getByRole("button", { name: "Account Menu" }));
+  expect(screen.queryByRole("link", { name: "Server Activity" })?.getAttribute("href")).toBe(isOwner ? "/app/activity" : undefined);
+  fireEvent.keyDown(document, { key: "Escape" });
+  fireEvent.click(screen.getByRole("button", { name: "Open Menu" }));
+  const menu = within(screen.getByRole("dialog", { name: "Navigation Menu" }));
+  expect(menu.queryByRole("link", { name: "Server Activity" })?.getAttribute("href")).toBe(isOwner ? "/app/activity" : undefined);
 });

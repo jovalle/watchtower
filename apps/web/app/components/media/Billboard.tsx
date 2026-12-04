@@ -69,9 +69,12 @@ export function Billboard({
   return (
     <div
       className="relative flex min-h-[max(34rem,min(74svh,820px))] w-full flex-col justify-end overflow-hidden"
-      onFocus={() => onFocusChange?.(true)}
+      onFocus={(event) => {
+        if (event.target instanceof HTMLElement && event.target.tabIndex >= 0) onFocusChange?.(true);
+      }}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) {
+        const next = event.relatedTarget;
+        if (!(next instanceof HTMLElement) || !event.currentTarget.contains(next) || next.tabIndex < 0) {
           onFocusChange?.(false);
         }
       }}
