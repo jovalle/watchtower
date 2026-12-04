@@ -128,11 +128,10 @@ export default function AppLayout() {
   useEffect(() => saveClientPlaybackCaps(), []);
   const playbackBackTo = useRef("/app");
   useEffect(() => {
-    const isLibrary = /^\/app\/watch\/(movies|series|recent)\/?$/.test(location.pathname);
-    if (isLibrary || !location.pathname.startsWith("/app/watch/")) {
+    if (!watchMatch) {
       playbackBackTo.current = location.pathname + location.search + location.hash;
     }
-  }, [location]);
+  }, [location, watchMatch]);
 
   return (
     <div className="min-h-screen">

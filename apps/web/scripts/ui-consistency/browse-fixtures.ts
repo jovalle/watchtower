@@ -16,6 +16,30 @@ const playlist={ratingKey:"9",title:"Example Playlist",itemCount:4,thumb:poster,
 const collection={...playlist,ratingKey:"10",title:"Example Collection",type:"collection"};
 const wlItem={id:"plex-42",title,type:"movie",thumb:poster,year:2024,sources:["plex"],addedAt:{plex:1700000000},localRatingKey:"42",isLocal:true,rating:8};
 const watchlist=(items:unknown[],isStale=false,failed=false)=>()=>defer({traktEnabled:true,imdbEnabled:true,watchlistData:delayed({items,counts:{plex:items.length,trakt:0,imdb:0,total:items.length},isStale,cachedAt:1700000000},failed)});
+const moodTitles = [
+  { ratingKey: "42", title: "A Long Walk Home", type: "movie", year: 2024, posterUrl: poster, detailsHref: "/app/media/movie/42" },
+  { ratingKey: "43", title, type: "movie", year: 2018, posterUrl: poster, detailsHref: "/app/media/movie/43" },
+];
+function mood(request: Request) {
+  const params = new URL(request.url).searchParams;
+  const activeMood = params.get("mood") || "feel-good";
+  const picking = params.get("pick") === "1";
+  const selected = params.get("after") === "42" ? moodTitles[1] : moodTitles[0];
+  const empty = activeMood === "crime-thriller";
+  return {
+    filters: { mood: activeMood, filter: params.get("filter") || "all", type: params.get("type") || "all" },
+    matches: empty ? [] : moodTitles,
+    picking,
+    suggestion: picking && !empty ? {
+      ...selected,
+      backdropUrl: poster,
+      summary: "Old friends return to their hometown for the annual festival and find unexpected reasons to stay.",
+      playHref: `/app/watch/${selected.ratingKey}`,
+      playLabel: "Resume",
+    } : null,
+    error: null,
+  };
+}
 type Case={id:string,path:string,routeId:string,data:unknown};
 const c=(route:string,path:string,id:string,data:unknown):Case=>({id,path,routeId:"routes/"+route,data});
 export const cases:Case[]=[
@@ -27,6 +51,9 @@ export const cases:Case[]=[
     ["paged-rating",{...lib,items:[item],pages:3,total:100,currentFilters:{...lib.currentFilters,sort:"userRating"}}],
   ].map(([n,d])=>c("app.watch."+family,"/app/watch/"+family+(n==="filtered-empty"?"?genre=Drama":""),"library-"+family+"-"+n,d))),
   ...[["full",{items:[item],error:null}],["empty",{items:[],error:null}],["error",{items:[],error:"Could not load recent titles."}]].map(([n,d])=>c("app.watch.recent","/app/watch/recent","recent-"+n,d)),
+  c("app.watch.mood", "/app/watch/mood", "mood-shortlist", mood),
+  c("app.watch.mood", "/app/watch/mood?pick=1", "mood-suggestion", mood),
+  c("app.watch.mood", "/app/watch/mood?mood=crime-thriller", "mood-empty", mood),
   ...[["full",{rows}],["empty",{rows:[{title:"Trending",items:[]}]}],["partial",{rows:[...rows,{title:"Popular",items:[],error:"Could not load Popular."}]}],["error",{rows:[],error:"Discover is unavailable."}]].map(([n,d])=>c("app.discover","/app/discover","discover-"+n,d)),
   ...[["idle",{q:"",library:[],discover:[]}],["results",search],["empty",{...search,library:[],discover:[]}],["partial",{...search,library:[],libraryError:true}],["error",{...search,library:[],discover:[],libraryError:true,discoverError:true}]].map(([n,d])=>c("app.search","/app/search"+(n==="idle"?"":"?q=example"),"search-"+n,d)),
   ...[["full",{playlists:[playlist],collections:[collection],errors:[]}],["empty",{playlists:[],collections:[],errors:[]}],["error",{playlists:[],collections:[],errors:["Could not load playlists."]}]].map(([n,d])=>c("app.stuff.lists","/app/stuff/lists","lists-"+n,d)),

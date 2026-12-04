@@ -39,6 +39,7 @@ import {
   requireServerToken,
   requirePlexToken,
 } from "~/lib/auth/session.server";
+import { orderedChildren, selectOnDeckEpisode, selectOnDeckSeason } from "~/lib/plex/episodes";
 import { PlexClient } from "~/lib/plex/client.server";
 import { env } from "~/lib/env.server";
 import { createTMDBClient } from "~/lib/tmdb/client.server";
@@ -951,10 +952,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   if (type === "show") {
     const seasonsResult = await client.getChildren(ratingKey);
     if (seasonsResult.success && seasonsResult.data.length > 0) {
-      // Filter to only actual seasons (not specials which have index 0)
-      const seasonItems = seasonsResult.data
-        .filter((s) => s.type === "season")
-        .sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+      const seasonItems = orderedChildren(seasonsResult.data, "season");
 
       loaderData.seasons = seasonItems.map((season) => ({
         ratingKey: season.ratingKey,
@@ -965,29 +963,12 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
         thumb: buildPosterUrl(season.thumb),
       }));
 
-      // Get episodes for the first unwatched season, or latest if all watched
-      const regularSeasons = seasonItems
-        .filter((s) => (s.index ?? 0) >= 1)
-        .sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
-
-      let targetSeason = seasonItems[0]; // Fallback
-      if (regularSeasons.length > 0) {
-        // Find first season that's not fully watched
-        const firstUnwatched = regularSeasons.find(
-          (s) =>
-            (s.leafCount ?? 0) > 0 &&
-            (s.viewedLeafCount ?? 0) < (s.leafCount ?? 0)
-        );
-        targetSeason =
-          firstUnwatched || regularSeasons[regularSeasons.length - 1];
-      }
+      const targetSeason = selectOnDeckSeason(seasonItems);
 
       if (targetSeason) {
         const episodesResult = await client.getChildren(targetSeason.ratingKey);
         if (episodesResult.success) {
-          const sortedEpisodes = episodesResult.data
-            .filter((e) => e.type === "episode")
-            .sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+          const sortedEpisodes = orderedChildren(episodesResult.data, "episode");
 
           loaderData.episodes = sortedEpisodes.map((episode) => ({
             ratingKey: episode.ratingKey,
@@ -1004,14 +985,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
           // Store the initially selected season index
           loaderData.initialSeasonIndex = targetSeason.index ?? 1;
 
-          // Find On Deck episode (first with viewOffset or first unwatched)
-          const inProgressEp = sortedEpisodes.find(
-            (e) => e.viewOffset && e.viewOffset > 0
-          );
-          const firstUnwatchedEp = sortedEpisodes.find(
-            (e) => (e.viewCount ?? 0) === 0
-          );
-          const onDeckEpisode = inProgressEp || firstUnwatchedEp;
+          const onDeckEpisode = selectOnDeckEpisode(sortedEpisodes);
 
           if (onDeckEpisode) {
             loaderData.onDeck = {

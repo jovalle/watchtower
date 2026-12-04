@@ -4,11 +4,16 @@ import { Link, useOutletContext } from "@remix-run/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import AppLayout from "~/routes/app";
 
-vi.mock("@remix-run/react", async () => ({
-  ...(await import("react-router-dom")),
-  useLoaderData: () => ({ user: {} }),
-  useMatches: () => [],
-}));
+vi.mock("@remix-run/react", async () => {
+  const router = await import("react-router-dom");
+  return {
+    ...router,
+    useLoaderData: () => ({ user: {} }),
+    useMatches: () => router.useLocation().pathname === "/app/watch/42"
+      ? [{ id: "routes/app.watch.$ratingKey" }]
+      : [],
+  };
+});
 vi.mock("~/components/layout", () => ({ Header: () => null }));
 vi.mock("~/lib/auth/session.server", () => ({}));
 vi.mock("~/lib/auth/plex.server", () => ({}));
@@ -30,6 +35,7 @@ it.each([
   "/app/watch/movies?sort=titleSort",
   "/app/watch/series?filter=unwatched",
   "/app/watch/recent?tab=top10",
+  "/app/watch/mood?mood=mind-benders&pick=1&after=7",
   "/app/watch/42?t=100000",
 ])("remembers a non-player page across seek navigation from %s", (entry) => {
   render(
@@ -50,6 +56,10 @@ it.each([
           />
           <Route
             path="watch/series"
+            element={<Link to="/app/watch/42?t=100000">Play</Link>}
+          />
+          <Route
+            path="watch/mood"
             element={<Link to="/app/watch/42?t=100000">Play</Link>}
           />
           <Route path="watch/:id" element={<PlayerDestination />} />
