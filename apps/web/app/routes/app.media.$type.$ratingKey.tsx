@@ -54,6 +54,7 @@ import { externalTitle, externalImdbTitle } from "~/lib/title.server";
 import { RequestModal } from "~/components/media/RequestModal";
 import { ExternalTitle } from "~/components/media/ExternalTitle";
 import { WhereToWatch } from "~/components/media/offers";
+import { SourceRatings, sourceScores } from "~/components/media/ratings";
 
 interface SeasonView {
   ratingKey: string;
@@ -1169,6 +1170,7 @@ function LibraryDetail({ data }: { data: LoaderData }) {
     audioStreams,
     subtitleStreams,
   } = data;
+  const scores = sourceScores(externalRatings);
 
   // For TV shows/seasons, watched = all episodes watched. For movies/episodes, watched = viewCount > 0
   const isWatched =
@@ -1518,14 +1520,15 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                         {contentRating}
                       </span>
                     )}
-                    {criticRating && (
+                    {type === "show" && <SourceRatings ratings={externalRatings} />}
+                    {criticRating && scores.critic === null && (
                       <RatingBadge
                         type="critic"
                         value={criticRating}
                         externalRatings={externalRatings}
                       />
                     )}
-                    {audienceRating && (
+                    {audienceRating && scores.imdb === null && (
                       <RatingBadge
                         type="audience"
                         value={audienceRating}
@@ -1995,14 +1998,15 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                           {contentRating}
                         </span>
                       )}
-                      {criticRating && (
+                      {type === "movie" && <SourceRatings ratings={externalRatings} />}
+                      {criticRating && scores.critic === null && (
                         <RatingBadge
                           type="critic"
                           value={criticRating}
                           externalRatings={externalRatings}
                         />
                       )}
-                      {audienceRating && (
+                      {audienceRating && scores.imdb === null && (
                         <RatingBadge
                           type="audience"
                           value={audienceRating}
