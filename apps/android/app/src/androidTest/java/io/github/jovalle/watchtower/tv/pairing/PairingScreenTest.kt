@@ -1,8 +1,10 @@
 package io.github.jovalle.watchtower.tv.pairing
 
 import android.os.SystemClock
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
@@ -12,7 +14,8 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -36,7 +39,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class PairingScreenTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(config = ComposeUiTestConfig(inputMode = InputMode.Keyboard))
 
     @Test fun pairingFitsAtLargeTextWithTheChangeServerButtonFocused() {
         compose.setContent {
@@ -127,9 +130,8 @@ class PairingScreenTest {
                 }
             }
             val current = compose.onNodeWithText("Viewer")
-            compose.waitUntil(5_000) { compose.onAllNodes(hasText("Viewer")).fetchSemanticsNodes().isNotEmpty() }
-            current.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-                .performKeyInput { pressKey(Key.DirectionDown) }
+            compose.waitUntil(5_000) { compose.onAllNodes(hasText("Viewer") and isFocused()).fetchSemanticsNodes().isNotEmpty() }
+            current.performKeyInput { pressKey(Key.DirectionDown) }
             compose.onNodeWithText("Guest").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
             compose.onNodeWithText("Enter PIN for Guest").assertIsDisplayed()
             compose.onNodeWithText("OK").assertIsDisplayed()
