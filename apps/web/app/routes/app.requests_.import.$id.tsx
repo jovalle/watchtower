@@ -6,6 +6,7 @@ import { positiveId } from "~/lib/integrations/seerr-pages.server";
 import { nativePlexClient } from "~/lib/native/catalog.server";
 import { NativeError } from "~/lib/native/http.server";
 import { resolveRequestPrincipal } from "~/lib/native/principal.server";
+import { recordOperationsJobOutcome } from "~/lib/operations/runtime.server";
 import { importDestinations, resumeImport, startImport } from "~/lib/requests/import.server";
 import { nativeRequestsEnabled } from "~/lib/requests/service.server";
 import { importJobs } from "~/lib/requests/store.server";
@@ -63,6 +64,9 @@ export async function action({ request, params }: ActionFunctionArgs) {
       result = await startImport(principal, requestId, jobId, { source, rootId, episode: episode === null ? undefined : Number(episode) }, plex);
     } else {
       throw new NativeError(400, "invalid_request", "Invalid import action.");
+    }
+    if (result.jobAvailable) {
+      recordOperationsJobOutcome({ serverMachineId: principal.serverMachineId, attemptId: `import:${jobId}`, result: "succeeded" });
     }
     const message = result.jobAvailable ? "Plex verified the requested media." : result.state === "verified"
       ? "Plex verified this file. The season still has episodes to verify."

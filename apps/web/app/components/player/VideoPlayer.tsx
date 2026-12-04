@@ -35,6 +35,7 @@ import { setClientPlaybackPref } from "~/lib/playback-prefs";
 import { findActiveMarker, type PlaybackMarker } from "~/lib/plex/markers";
 import { NextEpisodeCard, type NextEpisode } from "./NextEpisodeCard";
 import { TrackPicker } from "./tracks";
+import { PreviewFrame } from "./preview";
 import { documentPictureInPicture, openFloatingPlayer } from "./pip";
 import { FloatingReactions } from "~/components/rooms/FloatingReactions";
 import { PlayerWatchTogetherSidebar, WatchTogetherPlaybackStatus } from "~/components/rooms/PlayerWatchTogether";
@@ -2001,6 +2002,9 @@ export function VideoPlayer({
   };
 
   const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
+  const previewUrl = partId && hoverTime !== null
+    ? `/api/plex/preview/${encodeURIComponent(ratingKey)}?part=${partId}&time=${Math.floor(hoverTime / 5) * 5000}`
+    : null;
   const bufferedPercent = duration > 0 ? (buffered / duration) * 100 : 0;
   const inPageControls = !background && fullscreenSurface !== "video";
   const transportPlaying = activeRoomId ? wantsToPlay : isPlaying;
@@ -2247,9 +2251,10 @@ export function VideoPlayer({
           <div className="group/progress relative mb-3">
             {hoverTime !== null && (
               <div
-                className="absolute bottom-full mb-4 -translate-x-1/2 transform"
-                style={{ left: hoverPosition }}
+                className="pointer-events-none absolute bottom-full z-10 mb-3 flex w-[min(8.5rem,100%)] -translate-x-1/2 flex-col items-center gap-1"
+                style={{ left: `clamp(min(4.25rem, 50%), calc(3.75rem + ${hoverPosition}px), max(50%, calc(100% - 4.25rem)))` }}
               >
+                {previewUrl && <PreviewFrame key={previewUrl} source={previewUrl} />}
                 <div className="rounded bg-black/90 px-2 py-1 text-sm font-medium text-white">
                   {formatTime(hoverTime)}
                 </div>

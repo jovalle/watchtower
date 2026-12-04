@@ -16,11 +16,8 @@ const PORT = process.env.PORT || 9001;
 const pairingClientIp = createPairingClientIpResolver();
 
 async function start() {
-  // Dynamically import the Remix build (only exists after remix build)
-  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-  // @ts-ignore
-  // eslint-disable-next-line import/no-unresolved
-  const build = await import("./build/server/index.js");
+  // The generated build may be absent or older than the sources during typecheck.
+  const build = await import(new URL("./build/server/index.js", import.meta.url).href);
 
   const { startOperations, recordOperationsHttp, recordOperationsStartup, startFulfillment } = build.entry.module as Pick<
     typeof import("./app/lib/operations/runtime.server"),
