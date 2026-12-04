@@ -5,12 +5,6 @@ on:
     workflows: ["CI"]
     branches: [main]
     types: [completed]
-  workflow_dispatch:
-    inputs:
-      release_tag:
-        description: Existing release tag to publish Android assets for
-        required: true
-        type: string
 
 permissions:
   contents: write
@@ -25,7 +19,10 @@ env:
 jobs:
   android-validation:
     name: Validate Android
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      !startsWith(github.event.workflow_run.head_commit.message, 'ci(release): publish Android assets for v')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -140,7 +137,12 @@ jobs:
 
   android-recovery:
     name: Verify Existing Release
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    # Recover assets through the same successful main CI event used for ordinary signing.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_commit.message, 'ci(release): publish Android assets for v')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -152,15 +154,18 @@ jobs:
         id: target
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          CI_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          CI_HEAD_MESSAGE: ${{ github.event.workflow_run.head_commit.message }}
         run: |
           set -euo pipefail
+          RELEASE_TAG=$(sed -nE '1s/^ci\(release\): publish Android assets for (v[0-9]+\.[0-9]+\.[0-9]+)$/\1/p' <<< "$CI_HEAD_MESSAGE")
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$CI_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName \
             --jq 'select(.isDraft == false and .isPrerelease == false) | .tagName' | grep -Fx "$RELEASE_TAG"
           commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)
           [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
-          comparison=$(gh api "repos/$GITHUB_REPOSITORY/compare/$commit...$GITHUB_SHA" --jq .status)
+          comparison=$(gh api "repos/$GITHUB_REPOSITORY/compare/$commit...$CI_HEAD_SHA" --jq .status)
           [[ "$comparison" == ahead || "$comparison" == identical ]]
           echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
