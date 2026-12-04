@@ -133,15 +133,34 @@ export function Header({ user, discoveryDisabled = false }: HeaderProps) {
   const navigate = useNavigate();
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if (e.defaultPrevented || e.repeat || e.isComposing) return;
+      const chord = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k";
+      const slash = e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey;
+      if (!chord && !slash) return;
+      if (slash) {
+        const target = e.target instanceof Element ? e.target : document.activeElement;
+        if (
+          target?.closest('input, textarea, select, [role="textbox"], [contenteditable]:not([contenteditable="false"])') ||
+          document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]:not([hidden]), [data-player-page]:not([hidden])')
+        ) return;
+      }
+
+      if (pathname === "/app/search" || pathname === "/app/search/") {
+        const search = document.querySelector<HTMLInputElement>('main input[type="search"][data-route-focus]');
+        if (!search) return;
         e.preventDefault();
         closeOverlays();
-        navigate("/app/search");
+        search.focus({ preventScroll: true });
+        return;
       }
+
+      e.preventDefault();
+      closeOverlays();
+      navigate("/app/search");
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [navigate, closeOverlays]);
+  }, [navigate, closeOverlays, pathname]);
 
   return (
     <>
@@ -177,11 +196,14 @@ export function Header({ user, discoveryDisabled = false }: HeaderProps) {
               </Link>
               <Link
                 to="/app/search"
-                className="flex min-h-11 min-w-11 items-center justify-center rounded-md p-2 text-foreground-secondary transition-colors hover:bg-background-elevated hover:text-foreground-primary"
+                className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-md p-2 text-foreground-secondary transition-colors hover:bg-background-elevated hover:text-foreground-primary md:px-3"
                 aria-label="Search"
-                title="Search (⌘K)"
+                aria-keyshortcuts="/"
+                title="Search"
               >
-                <Search className="h-5 w-5" />
+                <Search aria-hidden="true" className="h-5 w-5" />
+                <span className="hidden text-sm md:inline">Search</span>
+                <kbd aria-hidden="true" className="hidden rounded border border-border-subtle bg-background-elevated px-1.5 text-xs md:inline">/</kbd>
               </Link>
 
               {/* Streaming Dashboard */}
