@@ -1,7 +1,11 @@
 package io.github.jovalle.watchtower.tv.catalog
 
+import android.view.KeyEvent
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
 import io.github.jovalle.watchtower.tv.api.ExternalId
 import io.github.jovalle.watchtower.tv.api.MediaSummary
 import io.github.jovalle.watchtower.tv.api.Person
@@ -14,7 +18,7 @@ import org.junit.Test
 class PersonProfileScreenTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun appearancesDeduplicateLocalCreditsAndOpenTheExactExternalTitle() {
+    @Test fun dpadNavigatesAppearancesAndOpensTheExactExternalTitle() {
         val person = Person("Ada Torres", "Detective", null, "ada")
         val local = media("A Local Credit", "106")
         val external = media("A Requestable Credit").copy(external = ExternalId("tmdb", "86", "movie"))
@@ -32,12 +36,26 @@ class PersonProfileScreenTest {
             val opened = mutableListOf<MediaSummary>()
             compose.setContent { LumaTheme { fixture.Details(onOpenMedia = { opened.add(it) }) } }
             compose.waitFor(action("AT"))
-            compose.onNode(action("AT")).performScrollTo().performClick()
+            val remote = InstrumentationRegistry.getInstrumentation()
+            remote.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            val cast = compose.onNode(action("AT"))
+            cast.performSemanticsAction(SemanticsActions.RequestFocus)
+                .assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
             compose.waitFor(action(external.title))
 
             compose.onNodeWithText("Appearances").assertIsDisplayed()
             compose.onAllNodes(action(local.title)).assertCountEquals(1)
-            compose.onNode(action(external.title)).performClick()
+            val firstCredit = compose.onNode(action(local.title))
+            firstCredit.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
+            firstCredit.assertIsFocused()
+
+            remote.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            compose.onNodeWithText("Appearances").assertDoesNotExist()
+            cast.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.waitFor(action(local.title) and isFocused())
+            firstCredit.performKeyInput { pressKey(Key.DirectionRight) }
+            compose.onNode(action(external.title)).assertIsFocused()
+                .performKeyInput { pressKey(Key.DirectionCenter) }
             compose.runOnIdle { assertEquals(listOf(external), opened) }
             compose.onNodeWithText("Appearances").assertDoesNotExist()
         }

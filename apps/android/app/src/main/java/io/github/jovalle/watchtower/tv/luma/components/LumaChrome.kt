@@ -2,7 +2,6 @@ package io.github.jovalle.watchtower.tv.luma.components
 
 import android.graphics.Bitmap
 import android.os.SystemClock
-import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -42,9 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
@@ -63,6 +60,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +68,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -77,6 +76,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import com.google.zxing.BarcodeFormat
@@ -90,6 +91,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /**
  * Sleek gold loading spinner driven by wall-clock uptime so it animates smoothly
@@ -574,27 +576,27 @@ val LumaTopAnchorBringIntoViewSpec = object : BringIntoViewSpec {
  * Tracks the first interactive control composed inside a [LumaFloatingSheet] so opening any sheet
  * moves D-pad focus straight onto its first interactive row or button.
  */
-class LumaSheetFocusCoordinator {
+private class LumaSheetFocusCoordinator {
     val firstTarget = FocusRequester()
-    var ownerToken: Any? = null
-    var hasFocusInside: Boolean = false
+    var hasFirstTarget = false
 }
 
-val LocalLumaSheetFocus = compositionLocalOf<LumaSheetFocusCoordinator?> { null }
+private val LocalLumaSheetFocus = compositionLocalOf<LumaSheetFocusCoordinator?> { null }
 
 @Composable
 fun Modifier.attachSheetFirstFocus(): Modifier {
     val coordinator = LocalLumaSheetFocus.current ?: return this
-    val token = remember { Any() }
     val isFirst = remember(coordinator) {
-        if (coordinator.ownerToken == null) {
-            coordinator.ownerToken = token
-            true
-        } else {
-            false
-        }
+        (!coordinator.hasFirstTarget).also { coordinator.hasFirstTarget = true }
     }
-    return if (isFirst) this.focusRequester(coordinator.firstTarget) else this
+    if (!isFirst) return this
+
+    val windowInfo = LocalWindowInfo.current
+    LaunchedEffect(coordinator, windowInfo) {
+        snapshotFlow { windowInfo.isWindowFocused }.first { it }
+        coordinator.firstTarget.requestFocus()
+    }
+    return focusRequester(coordinator.firstTarget)
 }
 
 /**
@@ -647,67 +649,65 @@ fun LumaFloatingSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val coordinator = remember(title) { LumaSheetFocusCoordinator() }
-    BackHandler(onBack = onDismiss)
-    LaunchedEffect(coordinator) {
-        repeat(6) { attempt ->
-            delay(if (attempt == 0) 50L else 90L)
-            if (coordinator.hasFocusInside) return@LaunchedEffect
-            runCatching { coordinator.firstTarget.requestFocus() }
-        }
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(LumaColors.ScrimDark)
-            .padding(inset),
-        contentAlignment = alignment,
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            scrimAlpha = LumaColors.ScrimDark.alpha,
+        ),
     ) {
-        Column(
-            modifier = modifier
-                .width(width)
-                .then(
-                    if (alignment == Alignment.Center) {
-                        Modifier.wrapContentHeight()
-                    } else {
-                        Modifier.fillMaxHeight()
-                    },
-                )
-                .clip(shape)
-                .background(LumaColors.PanelBlack)
-                .border(1.dp, LumaColors.BorderHairline, shape)
-                .focusGroup()
-                .onFocusChanged { coordinator.hasFocusInside = it.hasFocus }
-                .padding(horizontal = 20.dp, vertical = if (alignment == Alignment.Center) 24.dp else 22.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+        Box(
+            modifier = Modifier.fillMaxSize().padding(inset),
+            contentAlignment = alignment,
         ) {
-            Text(
-                text = title,
-                style = LumaType.ShelfTitle.copy(fontSize = 17.sp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!subtitle.isNullOrBlank() || badges.isNotEmpty()) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (!subtitle.isNullOrBlank()) {
-                        Text(
-                            text = subtitle,
-                            style = LumaType.Meta,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                    }
-                    badges.forEach { (badgeLabel, badgeTint) ->
-                        LumaMetaChip(label = badgeLabel, tint = badgeTint)
+            Column(
+                modifier = modifier
+                    .width(width)
+                    .then(
+                        if (alignment == Alignment.Center) {
+                            Modifier.wrapContentHeight()
+                        } else {
+                            Modifier.fillMaxHeight()
+                        },
+                    )
+                    .clip(shape)
+                    .background(LumaColors.PanelBlack)
+                    .border(1.dp, LumaColors.BorderHairline, shape)
+                    .focusGroup()
+                    .padding(horizontal = 20.dp, vertical = if (alignment == Alignment.Center) 24.dp else 22.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = LumaType.ShelfTitle.copy(fontSize = 17.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!subtitle.isNullOrBlank() || badges.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (!subtitle.isNullOrBlank()) {
+                            Text(
+                                text = subtitle,
+                                style = LumaType.Meta,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
+                        badges.forEach { (badgeLabel, badgeTint) ->
+                            LumaMetaChip(label = badgeLabel, tint = badgeTint)
+                        }
                     }
                 }
-            }
-            Spacer(Modifier.height(8.dp))
-            CompositionLocalProvider(LocalLumaSheetFocus provides coordinator) {
-                content()
+                Spacer(Modifier.height(8.dp))
+                CompositionLocalProvider(LocalLumaSheetFocus provides coordinator) {
+                    content()
+                }
             }
         }
     }
