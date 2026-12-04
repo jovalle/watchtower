@@ -124,3 +124,34 @@ it("falls back to TMDB when Plex clearLogo URL is unsafe or disallowed", async (
     expect(state.getCachedMovieLogoUrl).toHaveBeenCalledWith("Unsafe Logo Movie", undefined);
   }
 });
+
+it("streams the existing Home feed while the franchise library is still loading", async () => {
+  let openSections!: () => void;
+  const holdSections = new Promise<void>((resolve) => { openSections = resolve; });
+  vi.stubGlobal("fetch", vi.fn(async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/library/sections") {
+      await holdSections;
+      return Response.json({ MediaContainer: { Directory: [{ key: "franchises", type: "movie" }] } });
+    }
+    if (url.pathname === "/library/sections/franchises/all") {
+      return Response.json({ MediaContainer: { totalSize: 1, Metadata: [{
+        ratingKey: "1", title: "Star Wars", type: "movie", Guid: [{ id: "tmdb://11" }],
+      }] } });
+    }
+    return Response.json({ MediaContainer: { Metadata: [] } });
+  }));
+  try {
+    const result = await Promise.race([
+      loader({ request: new Request("http://localhost/app"), params: {}, context: {} }),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 200)),
+    ]);
+    expect(result).not.toBeNull();
+    openSections();
+    expect(result && "data" in result && await result.data.franchiseCards).toEqual([
+      { key: "star-wars", name: "Star Wars", backdropUrl: null, inLibrary: 1, total: 13 },
+    ]);
+  } finally {
+    openSections();
+  }
+});

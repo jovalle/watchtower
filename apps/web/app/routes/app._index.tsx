@@ -16,10 +16,13 @@ import {
 } from "@remix-run/react";
 import { Plus, ListX, X, Users } from "lucide-react";
 import { Billboard, MediaCard, MediaRow } from "~/components/media";
+import { FranchiseRail } from "~/components/media/FranchiseRail";
 import { Container } from "~/components/layout";
 import { buttonStyles, ContextMenu, MediaRowSkeleton, type ContextMenuItem } from "~/components/ui";
 import { listActiveRooms, type ActiveRoomSummaryClient } from "~/lib/rooms/client";
 import { moodHref } from "~/lib/mood";
+import type { FranchiseCard } from "~/lib/franchise";
+import { loadFranchises } from "~/lib/franchise.server";
 import {
   requireServerToken,
   requirePlexToken,
@@ -89,6 +92,7 @@ interface LoaderData {
   recentlyAdded: MediaItemView[];
   nextRows: ExtraRow[];
   extraRows: Promise<ExtraRow[]>;
+  franchiseCards: Promise<FranchiseCard[]>;
   logos: Promise<Record<string, string>>;
   feedErrors: string[];
 }
@@ -347,6 +351,17 @@ export async function loader({ request }: LoaderFunctionArgs) {
         }))
         .filter((row) => row.items.length > 0);
     })();
+    const franchiseCards = loadFranchises(extrasClient, token, prefs.discoveryDisabled ? null : createTMDBClient())
+      .then((result) => {
+        if (!result.success) return [];
+        return [...result.data.franchises]
+          .sort((left, right) => Number(right.chronological) - Number(left.chronological))
+          .slice(0, 12)
+          .map(({ key, name, backdropUrl, inLibrary, films }) => ({
+            key, name, backdropUrl, inLibrary, total: prefs.discoveryDisabled ? inLibrary : films.length,
+          }));
+      })
+      .catch(() => []);
     const logos = (async () => {
       const tmdb = prefs.discoveryDisabled ? null : createTMDBClient();
       const items = [
@@ -384,6 +399,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
       recentlyAdded,
       nextRows,
       extraRows,
+      franchiseCards,
       logos,
       feedErrors: data.feedErrors ?? [],
     } satisfies LoaderData);
@@ -539,6 +555,7 @@ export default function AppIndex() {
     recentlyAdded,
     nextRows,
     extraRows,
+    franchiseCards,
     logos,
     feedErrors,
   } = useLoaderData<LoaderData>();
@@ -849,6 +866,11 @@ export default function AppIndex() {
                 </MediaRow>
               ))
             }
+          </Await>
+        </Suspense>
+        <Suspense fallback={null}>
+          <Await resolve={franchiseCards} errorElement={<></>}>
+            {(items: FranchiseCard[] | undefined) => items && <FranchiseRail items={items} />}
           </Await>
         </Suspense>
         {/* Recently Added row */}

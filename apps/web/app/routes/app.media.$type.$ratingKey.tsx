@@ -34,7 +34,7 @@ import { createRoomForRatingKey } from "~/lib/rooms/client";
 import { Container } from "~/components/layout";
 import { CastRow, MediaCard, MediaRow } from "~/components/media";
 import { TrailerModal } from "~/components/media/TrailerModal";
-import { Typography, Button } from "~/components/ui";
+import { Typography, Button, buttonStyles } from "~/components/ui";
 import {
   requireServerToken,
   requirePlexToken,
@@ -43,6 +43,8 @@ import { orderedChildren, selectOnDeckEpisode, selectOnDeckSeason } from "~/lib/
 import { PlexClient } from "~/lib/plex/client.server";
 import { env } from "~/lib/env.server";
 import { createTMDBClient } from "~/lib/tmdb/client.server";
+import { franchiseHref } from "~/lib/franchise";
+import { movieFranchiseKey } from "~/lib/franchise.server";
 import { createOMDbClient } from "~/lib/omdb/client.server";
 import { getCurrentUser } from "~/lib/auth/user.server";
 import { getUserSettings } from "~/lib/settings/storage.server";
@@ -120,6 +122,7 @@ interface LoaderData {
     type: string;
   }>;
   recommendations: TMDBRecommendation[];
+  franchiseKey?: string | null;
   trailerKey?: string; // YouTube video key from TMDB
   type: "movie" | "show" | "season" | "episode";
   viewOffset?: number; // Resume position in milliseconds
@@ -1043,6 +1046,10 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     }
   }
 
+  if (type === "movie") {
+    loaderData.franchiseKey = await movieFranchiseKey(metadata);
+  }
+
   // Fetch TMDB recommendations (optional, non-blocking - only for movies and shows)
   if (type === "movie" || type === "show") {
     const tmdbClient = createTMDBClient();
@@ -1053,14 +1060,18 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
         const discoveryDisabled = user
           ? (await getUserSettings(user.id))?.preferences.discoveryDisabled
           : false;
-        const [recsResult, trailerKey] = await Promise.all([
+        const [recsResult, trailerKey, franchiseKey] = await Promise.all([
           discoveryDisabled
             ? null
             : type === "movie"
             ? tmdbClient.getMovieRecommendationsByTitle(metadata.title, year)
             : tmdbClient.getTVRecommendationsByTitle(metadata.title, year),
           tmdbId ? tmdbClient.getTrailerKey(type, tmdbId) : null,
+          type === "movie" && !discoveryDisabled && !loaderData.franchiseKey
+            ? movieFranchiseKey(metadata, tmdbClient).catch(() => null)
+            : null,
         ]);
+        if (franchiseKey) loaderData.franchiseKey = franchiseKey;
 
         if (recsResult?.success) {
           loaderData.recommendations = recsResult.data.map((rec) => ({
@@ -2374,6 +2385,15 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                 )}
               </div>
             </div>
+
+            {data.franchiseKey && (
+              <section aria-labelledby="movie-franchise" className="flex flex-wrap items-center gap-4 border-y border-border-subtle py-4">
+                <h2 id="movie-franchise" className="text-lg font-semibold">Franchise</h2>
+                <Link to={franchiseHref(data.franchiseKey)} className={buttonStyles({ variant: "secondary" })}>
+                  View Timeline
+                </Link>
+              </section>
+            )}
 
             {/* Similar Section (from Plex) */}
             {similar.length > 0 && (

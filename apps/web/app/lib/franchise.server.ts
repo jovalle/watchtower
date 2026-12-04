@@ -94,6 +94,79 @@ function franchise(
   };
 }
 
+function curatedFranchise(saga: typeof sagas[number], local: Map<number, LocalFilm>) {
+  if (!saga.films.some(([id]) => local.has(id))) return null;
+  const films = saga.films.map(([id, title, date]) => makeFilm(id, title, date, null, local.get(id)));
+  return franchise(saga.key, saga.name, true, films, local);
+}
+
+function collectionFranchise(collection: TMDBCollection, local: Map<number, LocalFilm>) {
+  const films = new Map<number, FranchiseFilm>();
+  for (const part of collection.parts) {
+    if (!part || !Number.isSafeInteger(part.id) || part.id < 1 || curatedFilmIds.has(part.id)
+        || typeof part.title !== "string" || !part.title.trim() || films.has(part.id)) continue;
+    films.set(part.id, makeFilm(part.id, part.title, releaseDate(part.release_date), part.poster_path, local.get(part.id)));
+  }
+  const entry = franchise(`tmdb-${collection.id}`, collection.name, false, [...films.values()], local, image(collection.backdrop_path, "w780"));
+  return entry.inLibrary ? { ...entry, films: franchiseTimeline(entry, "release") } : null;
+}
+
+async function movieMembership(tmdb: TMDBClient, id: number) {
+  const cached = memberships.get(id);
+  if (cached) return cached.collectionId;
+  const result = await tmdb.getMovieCollection(id);
+  if (!result.success) return undefined;
+  memberships.set(id, { collectionId: result.data });
+  return result.data;
+}
+
+async function collectionDetail(tmdb: TMDBClient, id: number) {
+  const cached = collections.get(id);
+  if (cached) return { success: true as const, data: cached };
+  const result = await tmdb.getCollection(id);
+  if (result.success) collections.set(id, result.data);
+  return result;
+}
+
+async function accessibleFilms(client: PlexClient, token: string) {
+  const libraries = await client.getLibraries();
+  if (!libraries.success) return libraries;
+  const sections = libraries.data.filter((section) => section.type === "movie").map(({ key }) => key);
+  const index = await getLibraryIndex(client, token, sections, { includeGuids: true });
+  return index.success ? { success: true as const, data: localFilms(index.data) } : index;
+}
+
+export async function movieFranchiseKey(item: PlexMediaItem, tmdb?: TMDBClient | null) {
+  const id = item.type === "movie" ? tmdbMovieId(item) : undefined;
+  if (!id) return null;
+  const saga = sagas.find(({ films }) => films.some(([filmId]) => filmId === id));
+  if (saga) return saga.key;
+  const collection = tmdb ? await movieMembership(tmdb, id) : null;
+  return collection && !curatedCollectionIds.has(collection) ? `tmdb-${collection}` : null;
+}
+
+export async function loadFranchise(
+  client: PlexClient,
+  token: string,
+  key: string,
+  tmdb?: TMDBClient | null,
+): Promise<PlexResult<Franchise | null>> {
+  const saga = sagas.find((entry) => entry.key === key);
+  const collectionId = /^tmdb-[1-9]\d*$/.test(key) ? Number(key.slice(5)) : NaN;
+  if (!saga && (!tmdb || !Number.isSafeInteger(collectionId) || curatedCollectionIds.has(collectionId))) {
+    return { success: true, data: null };
+  }
+  const local = await accessibleFilms(client, token);
+  if (!local.success) return local;
+  if (saga) return { success: true, data: curatedFranchise(saga, local.data) };
+  if (!tmdb || !local.data.size) return { success: true, data: null };
+  const collection = await collectionDetail(tmdb, collectionId);
+  if (!collection.success) {
+    return collection.error.status === 404 ? { success: true, data: null } : collection;
+  }
+  return { success: true, data: collectionFranchise(collection.data, local.data) };
+}
+
 async function inBatches<T, R>(items: T[], fetchOne: (item: T) => Promise<R>) {
   const results: R[] = [];
   for (let offset = 0; offset < items.length; offset += 6) {
@@ -106,10 +179,7 @@ async function discoverCollections(tmdb: TMDBClient, local: Map<number, LocalFil
   const candidates = [...local.keys()].filter((id) => !curatedFilmIds.has(id));
   const uncached = candidates.filter((id) => !memberships.has(id));
   // Limit cold work per consumer load. Subsequent loads continue from the public cache.
-  await inBatches(uncached.slice(0, lookupLimit), async (id) => {
-    const result = await tmdb.getMovieCollection(id);
-    if (result.success) memberships.set(id, { collectionId: result.data });
-  });
+  await inBatches(uncached.slice(0, lookupLimit), (id) => movieMembership(tmdb, id));
 
   let complete = true;
   const represented = new Map<number, Set<number>>();
@@ -127,10 +197,7 @@ async function discoverCollections(tmdb: TMDBClient, local: Map<number, LocalFil
   }
 
   const pending = [...represented.keys()].filter((id) => !collections.has(id));
-  await inBatches(pending.slice(0, lookupLimit), async (id) => {
-    const result = await tmdb.getCollection(id);
-    if (result.success) collections.set(id, result.data);
-  });
+  await inBatches(pending.slice(0, lookupLimit), (id) => collectionDetail(tmdb, id));
 
   const franchises: Franchise[] = [];
   for (const [id, seeds] of represented) {
@@ -139,36 +206,21 @@ async function discoverCollections(tmdb: TMDBClient, local: Map<number, LocalFil
       complete = false;
       continue;
     }
-    const films = new Map<number, FranchiseFilm>();
-    for (const part of collection.parts) {
-      if (!part || !Number.isSafeInteger(part.id) || part.id < 1 || curatedFilmIds.has(part.id)
-          || typeof part.title !== "string" || !part.title.trim() || films.has(part.id)) continue;
-      films.set(part.id, makeFilm(part.id, part.title, releaseDate(part.release_date), part.poster_path, local.get(part.id)));
-    }
-    const entry = franchise(`tmdb-${id}`, collection.name, false, [...films.values()], local, image(collection.backdrop_path, "w780"));
-    if (!entry.inLibrary) {
+    const entry = collectionFranchise(collection, local);
+    if (!entry) {
       complete = false;
       continue;
     }
-    entry.films = franchiseTimeline(entry, "release");
     franchises.push(entry);
   }
   return { franchises, complete };
 }
 
 export async function loadFranchises(client: PlexClient, token: string, tmdb?: TMDBClient | null): Promise<PlexResult<FranchiseCatalog>> {
-  const libraries = await client.getLibraries();
-  if (!libraries.success) return libraries;
-  const sections = libraries.data.filter((section) => section.type === "movie").map(({ key }) => key);
-  const index = await getLibraryIndex(client, token, sections, { includeGuids: true });
-  if (!index.success) return index;
-
-  const local = localFilms(index.data);
-  const curated = sagas.flatMap((saga) => saga.films.some(([id]) => local.has(id)) ? [
-    franchise(saga.key, saga.name, true, saga.films.map(([id, title, date]) =>
-      makeFilm(id, title, date, null, local.get(id))
-    ), local),
-  ] : []);
+  const accessible = await accessibleFilms(client, token);
+  if (!accessible.success) return accessible;
+  const local = accessible.data;
+  const curated = sagas.map((saga) => curatedFranchise(saga, local)).filter((entry) => entry !== null);
   const discovered = tmdb ? await discoverCollections(tmdb, local) : null;
   const franchises = [...curated, ...(discovered?.franchises ?? [])].sort((left, right) =>
     right.inLibrary - left.inLibrary || left.name.localeCompare(right.name)

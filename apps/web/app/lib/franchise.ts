@@ -21,6 +21,14 @@ export interface Franchise {
   watched: number;
 }
 
+export interface FranchiseCard extends Pick<Franchise, "key" | "name" | "backdropUrl" | "inLibrary"> {
+  total: number;
+}
+
+export function franchiseHref(key: string) {
+  return `/app/franchises/${encodeURIComponent(key)}`;
+}
+
 export function franchiseTimeline(franchise: Franchise, order: FranchiseOrder = "chronological") {
   if (franchise.chronological && order === "chronological") return franchise.films;
   return [...franchise.films].sort((left, right) =>
