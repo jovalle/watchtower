@@ -1,5 +1,6 @@
 package io.github.jovalle.watchtower.tv.catalog
 
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -16,7 +17,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class CatalogCategoriesTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(config = ComposeUiTestConfig(inputMode = InputMode.Keyboard))
 
     @Test fun categoriesUseFourColumnsAndTheRemoteOpensFilteredBrowse() {
         val genres = listOf("Action", "Comedy", "Drama", "Mystery", "Thriller")

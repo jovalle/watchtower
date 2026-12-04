@@ -1,5 +1,6 @@
 package io.github.jovalle.watchtower.tv.catalog
 
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import io.github.jovalle.watchtower.tv.api.WatchlistMutationRequest
@@ -12,7 +13,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class DetailsActionsTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(config = ComposeUiTestConfig(inputMode = InputMode.Keyboard))
 
     @Test fun resumeAndPlayFromBeginningDispatchDifferentOffsetsForTheSameTitle() {
         val detail = movieDetail()
@@ -21,7 +22,7 @@ class DetailsActionsTest {
         }.use { fixture ->
             val played = mutableListOf<PlayerRoute>()
             compose.setContent { LumaTheme { fixture.Details(onPlay = { played.add(it) }) } }
-            compose.waitFor(hasContentDescription("Resume"))
+            compose.waitFor(hasContentDescription("Resume") and isFocused())
 
             compose.onNodeWithContentDescription("Resume").assertIsFocused().performClick()
             compose.onNodeWithContentDescription("Play from Beginning").performClick()

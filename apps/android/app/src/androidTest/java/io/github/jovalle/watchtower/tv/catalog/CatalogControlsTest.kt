@@ -1,5 +1,6 @@
 package io.github.jovalle.watchtower.tv.catalog
 
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -17,7 +18,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class CatalogControlsTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(config = ComposeUiTestConfig(inputMode = InputMode.Keyboard))
 
     @Test fun homeStartsAtFirstPosterAndMovingRightChangesHeroAndOpenedTitle() {
         val first = media("Local Film", "101").copy(summary = "A local film synopsis.")
@@ -33,7 +34,8 @@ class CatalogControlsTest {
             }
         }
 
-        compose.onNode(action(first.title)).assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitFor(action(first.title) and isFocused())
+        compose.onNode(action(first.title)).performKeyInput { pressKey(Key.DirectionRight) }
         compose.onNode(action(second.title)).assertIsFocused()
         compose.onNodeWithText("A different synopsis.").assertIsDisplayed()
         compose.onNodeWithText("A local film synopsis.").assertDoesNotExist()
@@ -56,7 +58,8 @@ class CatalogControlsTest {
         }
         val heading = compose.onNodeWithText("Recently Added")
         val initialShelf = heading.getBoundsInRoot()
-        compose.onNode(action(first.title)).assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitFor(action(first.title) and isFocused())
+        compose.onNode(action(first.title)).performKeyInput { pressKey(Key.DirectionRight) }
         compose.onNode(action(second.title)).assertIsFocused().assertIsDisplayed()
         compose.onNodeWithText(second.summary!!).assertIsDisplayed()
         assertEquals(initialShelf, heading.getBoundsInRoot())
@@ -77,7 +80,8 @@ class CatalogControlsTest {
                 )
             }
         }
-        compose.onNode(action("Fixture Show")).assertIsFocused().performKeyInput { pressKey(Key.Menu) }
+        compose.waitFor(action("Fixture Show") and isFocused())
+        compose.onNode(action("Fixture Show")).performKeyInput { pressKey(Key.Menu) }
         compose.runOnIdle {
             assertEquals(listOf(episode), actions)
             assertEquals(emptyList<MediaSummary>(), opened)
