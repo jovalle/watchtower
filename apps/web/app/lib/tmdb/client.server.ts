@@ -35,6 +35,7 @@ export interface TMDBWatchProvider {
   provider_id: number;
   provider_name: string;
   display_priority: number;
+  logo_path?: string;
 }
 
 export type WatchOffer = "flatrate" | "free" | "ads" | "rent" | "buy";
@@ -305,9 +306,16 @@ export class TMDBClient {
   }
 
   getWatchProviders(type: "movie" | "show", tmdbId: number) {
-    return this.request<{ results: Record<string, Partial<Record<WatchOffer, TMDBWatchProvider[]>>> }>(
+    return this.request<{ results: Record<string, { link?: string } & Partial<Record<WatchOffer, TMDBWatchProvider[]>>> }>(
       `/${type === "movie" ? "movie" : "tv"}/${tmdbId}/watch/providers`
     );
+  }
+
+  getMovieReleaseDates(tmdbId: number) {
+    return this.request<{ results: Array<{
+      iso_3166_1: string;
+      release_dates: Array<{ type: number; release_date: string }>;
+    }> }>(`/movie/${tmdbId}/release_dates`);
   }
 
   /**

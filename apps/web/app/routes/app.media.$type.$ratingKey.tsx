@@ -50,6 +50,7 @@ import type { TMDBRecommendation } from "~/lib/tmdb/types";
 import { externalTitle, externalImdbTitle } from "~/lib/title.server";
 import { RequestModal } from "~/components/media/RequestModal";
 import { ExternalTitle } from "~/components/media/ExternalTitle";
+import { WhereToWatch } from "~/components/media/WhereToWatch";
 
 interface SeasonView {
   ratingKey: string;
@@ -1837,6 +1838,12 @@ function LibraryDetail({ data }: { data: LoaderData }) {
             </Container>
           )}
 
+          {tmdbId && type === "show" && (
+            <Container size="wide" className="mt-6 sm:mt-8">
+              <WhereToWatch type="show" tmdbId={tmdbId} />
+            </Container>
+          )}
+
           {/* TMDB Recommendations */}
           {recommendations.length > 0 && (
             <Container size="wide" className="mt-6 sm:mt-8">
@@ -2113,6 +2120,8 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                 </Typography>
               </div>
             )}
+
+            {tmdbId && type === "movie" && <WhereToWatch type="movie" tmdbId={tmdbId} />}
 
             {/* Cast - horizontal scroll */}
             {cast.length > 0 && (

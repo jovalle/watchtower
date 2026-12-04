@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as React from "react";
 import { cleanup, render } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -282,8 +283,9 @@ describe("web search TMDB artwork proxying", () => {
       "/api/plex/image?path=https%3A%2F%2Fimage.tmdb.org%2Ft%2Fp%2Fw342%2Fposter.jpg"
     );
 
-    const externalView = render(
-      React.createElement(ExternalTitle, {
+    const router = createMemoryRouter([{
+      path: "/",
+      element: React.createElement(ExternalTitle, {
         data: {
           title: "Fight Club",
           posterPath: "/poster.jpg",
@@ -295,8 +297,9 @@ describe("web search TMDB artwork proxying", () => {
           requestEnabled: true,
           error: null,
         },
-      })
-    );
+      }),
+    }]);
+    const externalView = render(React.createElement(RouterProvider, { router }));
     const externalImg = externalView.container.querySelector("img");
     expect(externalImg?.getAttribute("src")).toBe(
       "/api/plex/image?path=https%3A%2F%2Fimage.tmdb.org%2Ft%2Fp%2Fw500%2Fposter.jpg"

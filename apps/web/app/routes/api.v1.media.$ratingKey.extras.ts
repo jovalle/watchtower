@@ -2,9 +2,8 @@ import type { LoaderFunctionArgs } from "@remix-run/node";
 import { mediaDetail, nativePlexClient, plexData } from "~/lib/native/catalog.server";
 import { NativeError, nativeJson, requireMethod, withNativeErrors } from "~/lib/native/http.server";
 import { recheckPrincipal, requireNativePrincipal } from "~/lib/native/principal.server";
-import { createTMDBClient, type WatchOffer } from "~/lib/tmdb/client.server";
-
-const offers: WatchOffer[] = ["flatrate", "free", "ads", "rent", "buy"];
+import { createTMDBClient } from "~/lib/tmdb/client.server";
+import { getRegionalOffers } from "~/lib/tmdb/offers.server";
 
 export async function loader({ request, params }: LoaderFunctionArgs) {
   return withNativeErrors(request, async (requestId) => {
@@ -27,16 +26,11 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
 
     const [candidate, availability] = await Promise.all([
       tmdb.getTrailerKey(type, tmdbId, true),
-      tmdb.getWatchProviders(type, tmdbId),
+      getRegionalOffers(tmdb, type, tmdbId, region),
     ]);
     await recheckPrincipal(principal);
-    const regional = availability.success ? availability.data.results[region] : undefined;
-    const providers = offers.flatMap((offer) =>
-      (regional?.[offer] ?? []).filter((provider) => provider.provider_name?.trim())
-        .sort((a, b) => a.display_priority - b.display_priority)
-        .map((provider) => ({ id: provider.provider_id, name: provider.provider_name, offer })),
-    );
+    const providers = availability?.providers.map(({ id, name, offer }) => ({ id, name, offer })) ?? [];
     const trailerId = candidate && /^[\w-]{11}$/.test(candidate) ? candidate : null;
-    return nativeJson({ trailerId, providers, providersUnavailable: !availability.success, region }, requestId);
+    return nativeJson({ trailerId, providers, providersUnavailable: !availability, region }, requestId);
   });
 }
