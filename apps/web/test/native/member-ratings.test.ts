@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { canonicalMediaKeys, getMemberRatings, recordMemberRating } from "~/lib/ratings/store.server";
 
 describe("synced Plex member ratings store", () => {
@@ -15,12 +15,14 @@ describe("synced Plex member ratings store", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     if (prevDataPath === undefined) delete process.env.DATA_PATH;
     else process.env.DATA_PATH = prevDataPath;
     rmSync(dir, { recursive: true, force: true });
   });
 
   it("shares member ratings across canonical keys and isolates by server", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
     const editionA = canonicalMediaKeys({
       ratingKey: "101",
       guid: "plex://movie/abc",
@@ -33,6 +35,7 @@ describe("synced Plex member ratings store", () => {
     });
 
     await recordMemberRating("server-1", editionA, { userId: "u1", userTitle: "Alex" }, 8);
+    clock.mockReturnValue(Date.now() + 1000);
     await recordMemberRating("server-1", editionB, { userId: "u2", userTitle: "Sam" }, 9);
     await recordMemberRating("server-2", editionA, { userId: "u3", userTitle: "OtherServer" }, 10);
 
