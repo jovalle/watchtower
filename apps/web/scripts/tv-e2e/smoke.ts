@@ -1,6 +1,7 @@
 /** Isolated local smoke driver. Reads only the test credential emitted by seed.ts. */
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { HomeResponse } from "../../app/lib/native/contract";
 
 const root = process.env.WATCHTOWER_URL ?? "http://127.0.0.1:9031";
 const token = (await readFile(path.resolve("tmp/tv-e2e/token.txt"), "utf8")).trim();
@@ -17,9 +18,11 @@ async function request(label: string, url: string, init: RequestInit = {}) {
 
 await request("GET /api/v1/instance", "/api/v1/instance");
 await request("GET /api/v1/me", "/api/v1/me");
-const home = JSON.parse(await request("GET /api/v1/home", "/api/v1/home"));
-if (!home.rows.some((row: { kind: string }) => row.kind === "next_episodes")) {
-  throw new Error("Home did not expose the next-episodes row.");
+const home = JSON.parse(await request("GET /api/v1/home", "/api/v1/home")) as HomeResponse;
+const continuing = home.rows.find((row) => row.kind === "continue_watching");
+if (!continuing?.items.some((item) => item.ratingKey === "1" && item.viewOffsetMs === 12_000) ||
+    !continuing.items.some((item) => item.type === "episode" && item.ratingKey === "121")) {
+  throw new Error("Home did not expose the in-progress movie and next episode together in Continue Watching.");
 }
 const libraries = JSON.parse(await request("GET /api/v1/libraries", "/api/v1/libraries"));
 if (libraries.items.length !== 2) throw new Error("Expected movie and show libraries.");

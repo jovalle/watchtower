@@ -73,6 +73,16 @@ jobs:
         with:
           context: apps/web
           push: false
-          tags: ghcr.io/${{ github.repository }}:test
+          load: true
+          tags: watchtower:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Start image with a fresh data volume
+        run: |
+          set -euo pipefail
+          container=$(docker run --rm --detach --publish 127.0.0.1::9001 --mount type=volume,target=/data watchtower:ci)
+          trap 'docker stop "$container" >/dev/null 2>&1 || true' EXIT
+          address=$(docker port "$container" 9001/tcp)
+          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-all-errors \
+            "http://$address/api/lan/readiness" | jq -e '.product == "Watchtower"'
