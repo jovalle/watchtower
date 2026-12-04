@@ -5,6 +5,12 @@ on:
     workflows: ["CI"]
     branches: [main]
     types: [completed]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag to publish Android assets for
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -132,19 +138,48 @@ jobs:
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
 
+  android-recovery:
+    name: Verify Existing Release
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.target.outputs.version }}
+      commit: ${{ steps.target.outputs.commit }}
+    steps:
+      - name: Verify release tag on main
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName \
+            --jq 'select(.isDraft == false and .isPrerelease == false) | .tagName' | grep -Fx "$RELEASE_TAG"
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          comparison=$(gh api "repos/$GITHUB_REPOSITORY/compare/$commit...$GITHUB_SHA" --jq .status)
+          [[ "$comparison" == ahead || "$comparison" == identical ]]
+          echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
   android-release:
     name: Publish Signed Android TV APKs
-    needs: release
-    if: needs.release.outputs.new_release_published == 'true'
+    needs: [release, android-recovery]
+    if: ${{ !cancelled() && (needs.release.outputs.new_release_published == 'true' || needs.android-recovery.result == 'success') }}
     runs-on: ubuntu-latest
     environment: production
+    env:
+      RELEASE_VERSION: ${{ needs.release.outputs.new_release_version || needs.android-recovery.outputs.version }}
     permissions:
       contents: write
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: v${{ needs.release.outputs.new_release_version }}
+          ref: ${{ needs.android-recovery.outputs.commit || format('v{0}', needs.release.outputs.new_release_version) }}
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -163,8 +198,6 @@ jobs:
           include-imports: false
       - name: Build signed APKs
         working-directory: apps/android
-        env:
-          RELEASE_VERSION: ${{ needs.release.outputs.new_release_version }}
         run: |
           set -eu
           [[ "$RELEASE_VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]
@@ -189,8 +222,7 @@ jobs:
       - name: Attach APKs to release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_VERSION: ${{ needs.release.outputs.new_release_version }}
         run: |
           cd "$RUNNER_TEMP"
-          gh release upload "v$RELEASE_VERSION" watchtower-tv.apk watchtower-tv.apk.sha256 \
+          gh release upload "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" watchtower-tv.apk watchtower-tv.apk.sha256 \
             watchtower-remote-startup.apk watchtower-remote-startup.apk.sha256
