@@ -36,6 +36,13 @@ export interface TMDBMovie {
   genre_ids: number[];
 }
 
+export interface TMDBCollection {
+  id: number;
+  name: string;
+  backdrop_path: string | null;
+  parts: Pick<TMDBMovie, "id" | "title" | "release_date" | "poster_path">[];
+}
+
 /**
  * TMDB TV show from API responses.
  */

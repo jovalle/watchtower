@@ -6,6 +6,7 @@
 import type {
   TMDBResult,
   TMDBMovie,
+  TMDBCollection,
   TMDBShow,
   TMDBPaginatedResponse,
   TMDBRecommendation,
@@ -199,6 +200,27 @@ export class TMDBClient {
       poster_path?: string | null;
       seasons?: Array<{ season_number: number; episode_count: number }>;
     }>(`/${type}/${id}`);
+  }
+
+  async getMovieCollection(movieId: number): Promise<TMDBResult<number | null>> {
+    const result = await this.request<{ id: number; belongs_to_collection: { id: number } | null }>(`/movie/${movieId}`);
+    if (!result.success) return result;
+    const collection = result.data?.belongs_to_collection;
+    if (result.data?.id === movieId) {
+      if (collection === null) return { success: true, data: null };
+      if (collection && Number.isSafeInteger(collection.id) && collection.id > 0) {
+        return { success: true, data: collection.id };
+      }
+    }
+    return { success: false, error: { code: -1, message: "Invalid movie collection membership." } };
+  }
+
+  async getCollection(id: number): Promise<TMDBResult<TMDBCollection>> {
+    const result = await this.request<TMDBCollection>(`/collection/${id}`);
+    if (!result.success) return result;
+    if (result.data?.id === id && typeof result.data.name === "string"
+        && result.data.name.trim() && Array.isArray(result.data.parts)) return result;
+    return { success: false, error: { code: -1, message: "Invalid collection details." } };
   }
 
   async getTitleCast(
