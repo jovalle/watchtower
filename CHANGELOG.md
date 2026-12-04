@@ -2,6 +2,23 @@
 
 All notable changes to Watchtower are documented here. Versions follow [Semantic Versioning](https://semver.org) and notes are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.3.1](https://github.com/jovalle/watchtower/compare/v2.3.0...v2.3.1) (2026-12-04)
+
+### 🐛 Bug Fixes
+
+- **android:** Keep remote focus inside floating sheets ([`3dbc53c`](https://github.com/jovalle/watchtower/commit/3dbc53cc0d422ee0f238b606fb9e32ef5d675fb7))
+- **web:** Show a dedicated device link confirmation ([`39cf073`](https://github.com/jovalle/watchtower/commit/39cf07330197d4a9ec13bafeb341617732b43b9d))
+
+### 🐳 Upgrade
+
+```sh
+docker pull ghcr.io/jovalle/watchtower:2.3.1
+```
+
+**Full Changelog**: [`v2.3.0...v2.3.1`](https://github.com/jovalle/watchtower/compare/v2.3.0...v2.3.1)
+
+<sub>2 commits · 3 days since v2.3.0</sub>
+
 ## [2.3.0](https://github.com/jovalle/watchtower/compare/v2.2.0...v2.3.0) (2026-12-01)
 
 ### 🚀 Features
