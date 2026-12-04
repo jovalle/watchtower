@@ -2,6 +2,45 @@
 
 All notable changes to Watchtower are documented here. Versions follow [Semantic Versioning](https://semver.org) and notes are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.5.0](https://github.com/jovalle/watchtower/compare/v2.4.0...v2.5.0) (2026-12-04)
+
+### 🚀 Features
+
+- **boxoffice:** Add native automatic request rules ([`4925558`](https://github.com/jovalle/watchtower/commit/492555896d58db95f42312fcc4d56a12dce3788b))
+- **operations:** Track private viewing time and rehearse monitoring ([`2f346fa`](https://github.com/jovalle/watchtower/commit/2f346facfa4c7ce5217da6580ef58bd1ecf34957))
+- **requests:** Acquire verified media over HTTPS ([`7984b57`](https://github.com/jovalle/watchtower/commit/7984b5711fe62594f4ae23c18f3bd285617dfee1))
+- **requests:** Monitor newly announced series seasons ([`c30b7e4`](https://github.com/jovalle/watchtower/commit/c30b7e4b05d7ca6f9936683bde03972c67bfacf8))
+- **requests:** Upgrade managed media with verified rollback ([`de9eb1b`](https://github.com/jovalle/watchtower/commit/de9eb1bec9a9d8e4f7a0d5394c8002d59f33cd59))
+- **web:** Show verified Popcornmeter ratings ([`2ca3eb8`](https://github.com/jovalle/watchtower/commit/2ca3eb81ec623bd2ff5e95df0d310f849996b1b5))
+
+### 🐛 Bug Fixes
+
+- **player:** Offer playback on iOS after loading media metadata ([`0308f52`](https://github.com/jovalle/watchtower/commit/0308f5267f3a07358cdea20f321e31540aaa854c))
+- **web:** Verify fresh container startup and TV smoke flows ([`ea97245`](https://github.com/jovalle/watchtower/commit/ea972456647c3fe8cb3949a1b6c1e26f20e230ca))
+- Complete Android pairing and fulfillment acceptance checks ([`4d32568`](https://github.com/jovalle/watchtower/commit/4d3256837b04987309e66dea38e309fa2f475ef1))
+
+<details>
+<summary><strong>🔧 Maintenance</strong> (6)</summary>
+
+- **release:** Recover signed Android release assets ([`47ed6e4`](https://github.com/jovalle/watchtower/commit/47ed6e4fdbf2b931a07c6195830f63458f210d6e))
+- **release:** Recover Android assets after main CI ([`fba19e1`](https://github.com/jovalle/watchtower/commit/fba19e1a8e2293a0303b62f64a840ecc97f1f555))
+- **release:** Publish Android assets for v2.4.0 ([`9c176da`](https://github.com/jovalle/watchtower/commit/9c176da2025e896e1ef45e4e28bb80555b573905)) in [#70](https://github.com/jovalle/watchtower/pull/70)
+- **android:** Match playback countdown and scrub readouts ([`d56df1e`](https://github.com/jovalle/watchtower/commit/d56df1e3563c3c98d4426a1b03e595e413f20adc))
+- **android:** Verify controls after navigation and focus changes ([`b0e6d18`](https://github.com/jovalle/watchtower/commit/b0e6d1897ae5440c86c3313c39d019a309ab4048))
+- **android:** Keep touch navigation actions in view ([`8fc8027`](https://github.com/jovalle/watchtower/commit/8fc8027c9af361153f370c4df6fa00cdf0b42622))
+
+</details>
+
+### 🐳 Upgrade
+
+```sh
+docker pull ghcr.io/jovalle/watchtower:2.5.0
+```
+
+**Full Changelog**: [`v2.4.0...v2.5.0`](https://github.com/jovalle/watchtower/compare/v2.4.0...v2.5.0)
+
+<sub>15 commits</sub>
+
 ## [2.4.0](https://github.com/jovalle/watchtower/compare/v2.3.2...v2.4.0) (2026-12-04)
 
 ### 🚀 Features
