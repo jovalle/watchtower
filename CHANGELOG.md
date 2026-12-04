@@ -2,6 +2,31 @@
 
 All notable changes to Watchtower are documented here. Versions follow [Semantic Versioning](https://semver.org) and notes are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.3.2](https://github.com/jovalle/watchtower/compare/v2.3.1...v2.3.2) (2026-12-04)
+
+### 🐛 Bug Fixes
+
+- **deps:** Update dependency androidx.compose:compose-bom to v2026.12.00 ([`f103fb7`](https://github.com/jovalle/watchtower/commit/f103fb7ca5e0472aea67b479b5cc5ac327b01b15)) by @renovate[bot]
+- **web:** Use the legacy React Hooks lint preset ([`6c07477`](https://github.com/jovalle/watchtower/commit/6c07477f975dd60094215871654bcb3c993f6028))
+
+<details>
+<summary><strong>🔧 Maintenance</strong> (2)</summary>
+
+- **deps:** Update dependency eslint-plugin-react-hooks to v6 ([`faa267c`](https://github.com/jovalle/watchtower/commit/faa267c8fd7adb9e0b2e351f96ab83f942250d31)) by @renovate[bot]
+- **deps:** Update kotlin to v2.5.0 ([`a46f76f`](https://github.com/jovalle/watchtower/commit/a46f76f8a28c7c3211cd5242104a967efd917844)) by @renovate[bot]
+
+</details>
+
+### 🐳 Upgrade
+
+```sh
+docker pull ghcr.io/jovalle/watchtower:2.3.2
+```
+
+**Full Changelog**: [`v2.3.1...v2.3.2`](https://github.com/jovalle/watchtower/compare/v2.3.1...v2.3.2)
+
+<sub>4 commits</sub>
+
 ## [2.3.1](https://github.com/jovalle/watchtower/compare/v2.3.0...v2.3.1) (2026-12-04)
 
 ### 🐛 Bug Fixes
