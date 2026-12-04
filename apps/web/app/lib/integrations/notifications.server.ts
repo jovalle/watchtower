@@ -6,6 +6,9 @@ import { getIntegrations } from "./storage.server";
 import { seerrForUser, SeerrRequestError, type SeerrRequest } from "./seerr.server";
 import { requestState } from "./request-state";
 import { seerrPosterUrl } from "./artwork";
+import { getServerConfig } from "~/lib/config/server-config.server";
+import { nativeRequestsEnabled } from "~/lib/requests/service.server";
+import { requestNotifications } from "~/lib/requests/store.server";
 
 export interface RequestNotification {
   id: string;
@@ -34,9 +37,14 @@ const artworkJobs = new Map<string, Promise<Inbox>>();
 export async function requestInbox(
   plexId: number,
   markRead?: string,
-  { backfillArtwork = false } = {},
-): Promise<Inbox> {
+  { backfillArtwork = false, serverMachineId }: { backfillArtwork?: boolean; serverMachineId?: string } = {},
+): Promise<Pick<Inbox, "notifications" | "error" | "limited">> {
   if (!Number.isSafeInteger(plexId) || plexId < 1) throw new Error("Invalid user.");
+  if (nativeRequestsEnabled()) {
+    const server = serverMachineId ?? getServerConfig()?.machineIdentifier;
+    if (!server) return { notifications: [], error: "The request server is unavailable.", limited: false };
+    return requestNotifications({ serverMachineId: server, userId: String(plexId), isOwner: false }, markRead);
+  }
   const config = await getIntegrations();
   const scope = createHash("sha256").update(config.seerr?.url ?? "unconfigured").digest("hex").slice(0, 16);
   const directory = join(env.DATA_PATH, "notifications");

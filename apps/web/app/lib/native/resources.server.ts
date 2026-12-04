@@ -1,3 +1,4 @@
+import { nativeRequestsEnabled } from "~/lib/requests/service.server";
 import packageJson from "../../../package.json";
 import type { MeResponse, ServerInfoSummary } from "./contract";
 import type { NativePrincipal } from "./principal.server";
@@ -156,7 +157,7 @@ export async function meResponse(
     profile,
     features: {
       profiles: process.env.WATCHTOWER_PLEX_HOME_PROFILES === "1",
-      requests: Boolean(integrations.seerr),
+      requests: nativeRequestsEnabled() || Boolean(integrations.seerr),
       discovery: !preferences.discoveryDisabled,
       rooms: isWatchTogetherEnabled(),
     },

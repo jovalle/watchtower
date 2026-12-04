@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ExternalLink, Loader2, X } from "lucide-react";
 import { Button, buttonStyles } from "~/components/ui";
+import { inputClass } from "~/components/seerr/SeerrPage";
 import { usePageScrollLock } from "~/hooks/usePageScrollLock";
 
 export interface RequestableItem {
@@ -38,6 +39,10 @@ export function RequestModal({ item, onClose }: RequestModalProps) {
   usePageScrollLock(true);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const mediaType = item.type === "show" ? "tv" : "movie";
+  const [native, setNative] = useState(false);
+  const [is4k, setIs4k] = useState(false);
+  const [allSeasons, setAllSeasons] = useState(true);
+  const [selected, setSelected] = useState<number[]>([]);
   const [status, setStatus] = useState<Status | null>(null);
   const [status4k, setStatus4k] = useState<Status | null>(null);
   const [seasons, setSeasons] = useState<Array<{ number: number; status: Status; status4k: Status }>>([]);
@@ -51,10 +56,10 @@ export function RequestModal({ item, onClose }: RequestModalProps) {
       .then(async (res) => {
         const data = await res.json();
         if (cancelled) return;
-        if (res.ok) { setStatus(data.status); setStatus4k(data.status4k); setSeasons(data.seasons ?? []); setRequests(data.requests ?? []); }
-        else setError(data.error || "Couldn't reach Seerr");
+        if (res.ok) { setNative(data.native === true); setStatus(data.status); setStatus4k(data.status4k); setSeasons(data.seasons ?? []); setRequests(data.requests ?? []); }
+        else setError(data.error || "Couldn't check availability.");
       })
-      .catch(() => !cancelled && setError("Couldn't reach Seerr"));
+      .catch(() => !cancelled && setError("Couldn't check availability."));
     return () => {
       cancelled = true;
     };
@@ -70,6 +75,13 @@ export function RequestModal({ item, onClose }: RequestModalProps) {
     };
   }, []);
 
+  const requestable = (value: Status | null) => value === "unknown" || (item.type === "show" && value === "partially_available");
+  const availableSeasons = seasons.filter((season) => requestable(is4k ? season.status4k : season.status));
+  const checkedSeasons = selected.filter((season) => availableSeasons.some(({ number }) => number === season));
+  const canRequest = native && item.type === "show"
+    ? allSeasons ? availableSeasons.some(({ number }) => number > 0) : checkedSeasons.length > 0
+    : requestable(is4k ? status4k : status);
+
   const request = async () => {
     setIsRequesting(true);
     setError("");
@@ -77,7 +89,10 @@ export function RequestModal({ item, onClose }: RequestModalProps) {
       const res = await fetch("/api/seerr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: mediaType, tmdbId: item.tmdbId }),
+        body: JSON.stringify({
+          type: mediaType, tmdbId: item.tmdbId,
+          ...(native ? { is4k, seasons: item.type === "show" ? allSeasons ? "all" : checkedSeasons : undefined } : {}),
+        }),
       });
       const data = await res.json();
       if (res.ok) { setStatus(data.status); setStatus4k(data.status4k); setSeasons(data.seasons ?? []); setRequests(data.requests ?? []); setError(data.statusError || ""); }
@@ -126,23 +141,48 @@ export function RequestModal({ item, onClose }: RequestModalProps) {
             <p className="text-sm text-foreground-muted">{item.year}</p>
           )}
           <p className="mt-3 text-sm text-foreground-secondary">
-            {status ? STATUS_LABEL[status] : error ? "" : "Checking Seerr…"}
+            {status ? STATUS_LABEL[status] : error ? "" : "Checking Availability…"}
           </p>
           {requests.map((request) => <p className="mt-2 text-sm" key={request.id}>Your {request.is4k ? "4K " : ""}request: {request.state}</p>)}
           {status4k && <p className="text-sm text-foreground-secondary">4K: {STATUS_LABEL[status4k]}</p>}
           {seasons.length > 0 && <ul className="mt-3 max-h-40 overflow-y-auto text-sm">{seasons.map((season) => <li key={season.number}>Season {season.number}: {STATUS_LABEL[season.status]}{season.status4k !== "unknown" ? ` (4K: ${STATUS_LABEL[season.status4k]})` : ""}</li>)}</ul>}
-          {status === "partially_available" && item.type === "show" && <p className="mt-3 text-sm">Some episodes are available. Seerr checks which remaining seasons can be requested.</p>}
+          {!native && status === "partially_available" && item.type === "show" && <p className="mt-3 text-sm">Some episodes are available. Seerr checks which remaining seasons can be requested.</p>}
+          {native && (
+            <fieldset disabled={isRequesting} className="mt-4 grid gap-2 text-sm">
+              <label className="grid gap-1">
+                Requested Quality
+                <select value={is4k ? "4k" : "standard"} onChange={(event) => setIs4k(event.target.value === "4k")} className={inputClass}>
+                  <option value="standard">Standard</option>
+                  <option value="4k">4K</option>
+                </select>
+              </label>
+              {item.type === "show" && (
+                <>
+                  <label className="flex min-h-11 items-center gap-2">
+                    <input type="checkbox" checked={allSeasons} onChange={(event) => setAllSeasons(event.target.checked)} /> Full Series
+                  </label>
+                  {!allSeasons && availableSeasons.map(({ number }) => (
+                    <label key={number} className="flex min-h-11 items-center gap-2">
+                      <input type="checkbox" checked={selected.includes(number)} onChange={(event) => {
+                        setSelected((previous) => event.target.checked ? [...previous, number] : previous.filter((season) => season !== number));
+                      }} /> Season {number}
+                    </label>
+                  ))}
+                </>
+              )}
+            </fieldset>
+          )}
           {error && <p role="alert" className="mt-1 text-sm text-red-400">{error}</p>}
           <div role="group" aria-label="Request Actions" className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             <a href="/app/requests" className={buttonStyles({ variant: "secondary" })}>Your Requests</a>
-            {(status === "unknown" || (item.type === "show" && status === "partially_available")) && (
+            {canRequest && (
               <Button
                 onClick={request}
                 disabled={isRequesting}
                 className="gap-2"
               >
                 {isRequesting && <Loader2 className="h-4 w-4 animate-spin" />}
-                {status === "partially_available" ? "Request Missing Seasons" : "Request"}
+                {native && item.type === "show" && !allSeasons ? "Request Selected Seasons" : status === "partially_available" ? "Request Missing Seasons" : "Request"}
               </Button>
             )}
             <a

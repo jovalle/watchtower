@@ -78,6 +78,11 @@ class ContractFixturesTest {
         fixture<Items<CollectionSummary>>("collections.json")
         fixture<Preferences>("preferences.json")
         fixture<RequestAvailability>("request-availability.json")
+        val nativeRequest = fixture<RequestAvailability>("request-availability-native.json")
+        assertEquals("show-42", nativeRequest.ratingKey)
+        assertEquals(true, nativeRequest.canRequest)
+        assertEquals("pending", nativeRequest.requests.single().status)
+        assertEquals(listOf("available", "partially_available", "pending"), nativeRequest.seasons.map { it.status })
         assertEquals(5, fixture<MediaRatingsResponse>("media-ratings.json").ratings.size)
         assertEquals("An Actor", fixture<PersonProfile>("person-profile.json").name)
     }

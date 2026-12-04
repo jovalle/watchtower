@@ -187,6 +187,20 @@ export class TMDBClient {
     };
   }
 
+  async getRequestTitle(type: "movie" | "tv", id: number) {
+    return this.request<{
+      id: number;
+      title?: string;
+      name?: string;
+      overview?: string;
+      backdrop_path?: string | null;
+      release_date?: string;
+      first_air_date?: string;
+      poster_path?: string | null;
+      seasons?: Array<{ season_number: number; episode_count: number }>;
+    }>(`/${type}/${id}`);
+  }
+
   async getTitleCast(
     type: "movie" | "show",
     id: number,
