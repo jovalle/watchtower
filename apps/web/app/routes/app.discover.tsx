@@ -8,6 +8,7 @@ import { redirect } from "@remix-run/node";
 import { requireUser } from "~/lib/auth/user.server";
 import { seerrForUser, type SeerrTitle } from "~/lib/integrations/seerr.server";
 import { buildProxiedExternalImageUrl } from "~/lib/plex/images";
+import { boxOfficeEnabled } from "~/lib/boxoffice/chart.server";
 
 export const meta = () => [{ title: "Discover | Watchtower" }];
 const feeds = [
@@ -28,6 +29,7 @@ const statuses: Record<number, string> = {
 export async function loader({ request }: LoaderFunctionArgs) {
   const user = await requireUser(request);
   if ((await getUserSettings(user.id))?.preferences.discoveryDisabled) throw redirect("/app/watch");
+  const showBoxOffice = boxOfficeEnabled();
   try {
     const { client, userId } = await seerrForUser(user.id);
     const rows = await Promise.all(
@@ -50,21 +52,26 @@ export async function loader({ request }: LoaderFunctionArgs) {
         }
       })
     );
-    return json({ rows, error: null as string | null });
+    return json({ rows, showBoxOffice, error: null as string | null });
   } catch (error) {
     return json({
       rows: [],
+      showBoxOffice,
       error: error instanceof Error ? error.message : "Couldn't load Discover.",
     });
   }
 }
 
 export default function DiscoverPage() {
-  const { rows, error } = useLoaderData<typeof loader>();
+  const { rows, showBoxOffice, error } = useLoaderData<typeof loader>();
   return (
     <Container size="wide" className="pb-16 pt-8">
       <PageHeader title="Discover" description="Find your next watch. Request something new."
-        actions={<><Link to="/app/discover/releases" className="inline-flex min-h-11 items-center text-accent-primary">Releases</Link><Link to="/app/search" className="inline-flex min-h-11 items-center text-accent-primary">Search Movies and Series</Link></>} />
+        actions={<>
+          <Link to="/app/discover/releases" className="inline-flex min-h-11 items-center text-accent-primary">Releases</Link>
+          {showBoxOffice && <Link to="/app/discover/boxoffice" className="inline-flex min-h-11 items-center text-accent-primary">Weekend Box Office</Link>}
+          <Link to="/app/search" className="inline-flex min-h-11 items-center text-accent-primary">Search Movies and Series</Link>
+        </>} />
       <div className="space-y-10">
       {error && <SeerrError error={error} />}
       {rows.map((row) => (
