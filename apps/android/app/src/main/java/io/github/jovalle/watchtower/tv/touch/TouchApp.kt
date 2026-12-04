@@ -2,6 +2,7 @@ package io.github.jovalle.watchtower.tv.touch
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.net.nsd.NsdManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -117,6 +118,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.jovalle.watchtower.tv.AppGraph
+import io.github.jovalle.watchtower.tv.BuildConfig
 import io.github.jovalle.watchtower.tv.R
 import io.github.jovalle.watchtower.tv.api.DiscoverItem
 import io.github.jovalle.watchtower.tv.api.DiscoverResponse
@@ -130,6 +132,8 @@ import io.github.jovalle.watchtower.tv.auth.SessionManager
 import io.github.jovalle.watchtower.tv.luma.components.LumaBrandWordmark
 import io.github.jovalle.watchtower.tv.luma.components.LumaQrCode
 import io.github.jovalle.watchtower.tv.navigation.PlayerRoute
+import io.github.jovalle.watchtower.tv.pairing.DiscoveredServer
+import io.github.jovalle.watchtower.tv.pairing.discoverServers
 import io.github.jovalle.watchtower.tv.platform.DeepLinkAction
 import io.github.jovalle.watchtower.tv.platform.DeepLinkResolver
 import io.github.jovalle.watchtower.tv.platform.DeepLinkResult
@@ -377,17 +381,36 @@ internal fun TouchApp(graph: AppGraph, auth: AuthState) {
 @Composable
 private fun TouchServer(graph: AppGraph, auth: AuthState.NeedsServer) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var address by remember { mutableStateOf(auth.lastAddress.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember(auth.message) { mutableStateOf(auth.message) }
-    fun connect() {
-        if (busy || address.isBlank()) return
+    var discovered by remember { mutableStateOf(emptyList<DiscoveredServer>()) }
+    var scan by remember { mutableIntStateOf(0) }
+    var scanning by remember { mutableStateOf(true) }
+    fun connect(target: String = address) {
+        if (busy || target.isBlank()) return
         busy = true
         scope.launch {
-            error = graph.session.chooseServer(address)
+            error = graph.session.chooseServer(target)
             busy = false
         }
     }
+    LaunchedEffect(graph.session, scan) {
+        scanning = true
+        discovered = emptyList()
+        try {
+            discoverServers(
+                manager = context.getSystemService(NsdManager::class.java),
+                allowCleartext = BuildConfig.ALLOW_CLEARTEXT,
+                canPair = graph.session::canPair,
+                knownAddresses = listOfNotNull(BuildConfig.DISCOVERY_URL.takeIf { it.isNotBlank() }),
+            ) { found -> discovered = discovered + found }
+        } finally {
+            scanning = false
+        }
+    }
+
     Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 520.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -403,6 +426,27 @@ private fun TouchServer(graph: AppGraph, auth: AuthState.NeedsServer) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (discovered.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Discovered on Local Network", style = MaterialTheme.typography.titleSmall)
+                    discovered.forEach { server ->
+                        val target = server.origin.toString().removeSuffix("/")
+                        OutlinedButton(
+                            onClick = { address = target; connect(target) },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                        ) {
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(server.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(target, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+            TextButton(onClick = { scan++ }, enabled = !busy && !scanning) {
+                Text(if (scanning) "Scanning Local Network…" else "Scan Local Network")
+            }
             OutlinedTextField(
                 value = address,
                 onValueChange = { address = it; error = null },
@@ -415,7 +459,7 @@ private fun TouchServer(graph: AppGraph, auth: AuthState.NeedsServer) {
                 keyboardActions = KeyboardActions(onGo = { connect() }),
             )
             Button(
-                onClick = ::connect,
+                onClick = { connect() },
                 enabled = !busy && address.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
             ) {

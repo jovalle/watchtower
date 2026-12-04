@@ -11,7 +11,7 @@ services:
       # Optional: generated and saved to ./data/config/session-secret when unset
       SESSION_SECRET: ${SESSION_SECRET:-}
       PLEX_CLIENT_ID: ${PLEX_CLIENT_ID:-watchtower-001}
-      PORT: ${WATCHTOWER_PORT:-9001}
+      PORT: 9001
       NODE_ENV: production
       # Cookie security: false for LAN/HTTP, true for HTTPS (see .env.example)
       SECURE_COOKIES: ${SECURE_COOKIES:-false}

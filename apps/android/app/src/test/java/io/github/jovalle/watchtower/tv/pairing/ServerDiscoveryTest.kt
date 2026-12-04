@@ -35,6 +35,15 @@ class ServerDiscoveryTest {
         assertNull(discoveredOrigin(null, "192.168.1.20", 9001, false))
     }
 
+    @Test fun barePublishedLanOriginRespectsCleartextPolicy() {
+        assertEquals("http://watchtower.local/", discoveredOrigin("http://watchtower.local", "192.168.1.20", 80, true)?.toString())
+        assertNull(discoveredOrigin("http://watchtower.local", "192.168.1.20", 80, false))
+        assertEquals(
+            "https://watchtower.example:8443/",
+            discoveredOrigin("https://watchtower.example:8443", "192.168.1.20", 8443, false)?.toString(),
+        )
+    }
+
     @Test fun invalidAdvertisementDoesNotFallBackToHttp() {
         assertNull(discoveredOrigin("https://watchtower.example/link", "192.168.1.20", 9001, true))
         assertNull(discoveredOrigin(null, "192.168.1.20", 0, true))

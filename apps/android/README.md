@@ -114,7 +114,7 @@ To connect to your local server, choose **Use Another Watchtower**, enter the se
 
 To have a build check your server automatically on first launch, set `WATCHTOWER_TV_SERVER_URL` or the Gradle property `watchtower.tv.serverUrl` to its Watchtower origin at build time. `just deploy shield debug` defaults to `https://watchtower.zip`. Set `WATCHTOWER_TV_SERVER_URL` to a different origin or an empty value to override that default.
 
-The DNS-SD discovery helper is available for development and testing. The setup screens currently use a build-time URL or manual entry. To test discovery, publish a DNS-SD service of type `_watchtower._tcp` on the TV's local network. Set the `url` TXT record to the Watchtower HTTPS origin reachable from both the TV and the phone. Publish from the LAN host when Watchtower runs in a bridged container. For example, on macOS with Bonjour or Linux with Avahi:
+TV and phone setup probe compatible DNS-SD advertisements on the local network. A configured build-time URL and manual entry are also available. Release apps discover HTTPS endpoints trusted by Android. Debug apps can also discover HTTP endpoints such as `http://watchtower.local`. To test discovery, publish a DNS-SD service of type `_watchtower._tcp` on the TV's local network. Set the `url` TXT record to the Watchtower HTTPS origin reachable from both the TV and the phone. Publish from the LAN host when Watchtower runs in a bridged container. For example, on macOS with Bonjour or Linux with Avahi:
 
 ```sh
 dns-sd -R "Living Room Watchtower" _watchtower._tcp local 443 url=https://watchtower.example.com
