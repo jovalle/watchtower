@@ -7,6 +7,7 @@ import { requireUser } from "~/lib/auth/user.server";
 import { getServerConfig } from "~/lib/config/server-config.server";
 import { env } from "~/lib/env.server";
 import { PlexClient } from "~/lib/plex/client.server";
+import { readProfileWatchTime } from "~/lib/operations/runtime.server";
 import { getViewingStats, type ViewingKind } from "~/lib/stats/viewing.server";
 
 const privateHeaders = { "Cache-Control": "private, no-store" };
@@ -26,7 +27,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const client = new PlexClient({ serverUrl: config.serverUrl, token, clientId: env.PLEX_CLIENT_ID });
   const refresh = new URL(request.url).searchParams.get("refresh") === "1";
   const stats = await getViewingStats(client, { machineId: config.machineIdentifier, userId: viewer.id, token }, refresh);
-  return json(stats, { headers: privateHeaders });
+  const watchTimeMs = readProfileWatchTime({
+    serverMachineId: config.machineIdentifier, accountUserId: viewer.id, profileUserId: viewer.id,
+  });
+  return json({ ...stats, watchTimeMs }, { headers: privateHeaders });
 }
 
 const labels: Record<ViewingKind, string> = { movies: "Movies", series: "Series", episodes: "Episodes" };
@@ -36,6 +40,15 @@ const panel = "min-w-0 overflow-hidden rounded-xl border border-border-emphasis 
 
 function countLabel(count: number | null): string {
   return count === null ? "Unavailable" : numbers.format(count);
+}
+
+function watchTimeLabel(ms: number): string {
+  if (ms === 0) return "0 Seconds";
+  const seconds = Math.floor(ms / 1000);
+  if (seconds < 1) return "Under a Second";
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  return hours > 0 ? `${hours}h ${minutes}m` : minutes > 0 ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
 }
 
 export default function ViewingStats() {
@@ -97,12 +110,15 @@ export default function ViewingStats() {
             </ul>
           )}
         </section>
-        {watchTimeMs === null && (
-          <section className={`${panel} px-4 py-4 sm:px-5`} aria-labelledby="viewing-time">
-            <h2 className="text-lg font-semibold" id="viewing-time">Watch Time</h2>
-            <p className="mt-1 text-sm text-foreground-muted">Watch time is unavailable for your profile.</p>
-          </section>
-        )}
+        <section className={`${panel} px-4 py-4 sm:px-5`} aria-labelledby="viewing-time">
+          <h2 className="text-lg font-semibold" id="viewing-time">Watch Time</h2>
+          {watchTimeMs === null
+            ? <p className="mt-1 text-sm text-foreground-muted">Watch time is unavailable for your profile.</p>
+            : <>
+                <p className="mt-2 text-xl font-semibold tabular-nums">{watchTimeLabel(watchTimeMs)}</p>
+                <p className="mt-1 text-sm text-foreground-muted">Observed on Watchtower in the last seven days.</p>
+              </>}
+        </section>
       </div>
     </Container>
   );

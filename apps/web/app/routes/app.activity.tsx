@@ -44,7 +44,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     const activity = loadActivity(config.machineIdentifier, range, now);
     data.coverage = activity.coverage;
     if (view === "overview") data.overview = overviewOf(activity, now);
-    else data.sessions = sessionsOf(activity.history, query.page);
+    else data.sessions = sessionsOf(activity.history, query);
     return json(data, { headers: privateHeaders });
   } catch {
     return json({ ...data, error: "Server activity is temporarily unavailable." }, { status: 503, headers: privateHeaders });
@@ -265,17 +265,41 @@ function Overview({ data, coverage }: { data: NonNullable<ActivityData["overview
   );
 }
 
-function Sessions({ data, range }: { data: NonNullable<ActivityData["sessions"]>; range: ActivityRange }) {
+function Sessions({ data, query, busy }: { data: NonNullable<ActivityData["sessions"]>; query: ActivityData["query"]; busy: boolean }) {
+  const { range, viewer, device } = query;
+  const download = new URLSearchParams({ range });
+  if (viewer !== null) download.set("viewer", String(viewer));
+  if (device !== null) download.set("device", device);
   return (
     <section className={panelClass} aria-labelledby="session-history-title">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-5">
         <h2 className="text-lg font-semibold" id="session-history-title">Playback History</h2>
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm tabular-nums text-foreground-muted">{data.total} observed {data.total === 1 ? "play" : "plays"}</p>
-          <a className={linkClass} href={`/api/operations/export?range=${range}`} download>Export CSV</a>
+          <a className={linkClass} href={`/api/operations/export?${download}`} download>Export CSV</a>
+          <a className={linkClass} href={`/api/operations/export?format=evidence&range=${range}`} download>Export Rehearsal Evidence</a>
         </div>
       </div>
-      {data.rows.length === 0 ? <p className="px-4 pb-5 text-sm text-foreground-muted sm:px-5">No playback was observed in this range.</p> : (
+      <Form key={`${viewer}:${device}`} method="get" className="flex flex-wrap items-end gap-3 px-4 pb-4 sm:px-5">
+        <input type="hidden" name="view" value="sessions" />
+        <input type="hidden" name="range" value={range} />
+        <label className="flex min-w-0 max-w-full flex-col gap-1 text-sm">
+          Viewer<select className={controls} name="viewer" defaultValue={viewer ?? ""} disabled={busy}>
+            <option value="">All Viewers</option>
+            {data.viewers.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+            {viewer !== null && !data.viewers.some(({ id }) => id === viewer) && <option value={viewer}>Viewer Unavailable</option>}
+          </select>
+        </label>
+        <label className="flex min-w-0 max-w-full flex-col gap-1 text-sm">
+          Device<select className={controls} name="device" defaultValue={device ?? ""} disabled={busy}>
+            <option value="">All Devices</option>
+            {data.devices.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+            {device && !data.devices.some(({ id }) => id === device) && <option value={device}>Device Unavailable</option>}
+          </select>
+        </label>
+        <Button type="submit" variant="secondary" size="sm" disabled={busy}>Apply Filters</Button>
+      </Form>
+      {data.rows.length === 0 ? <p className="px-4 pb-5 text-sm text-foreground-muted sm:px-5">No playback matches this view.</p> : (
         <ul className="divide-y divide-border-emphasis border-t border-border-emphasis">
           {data.rows.map((row) => (
             <li key={row.id} className="grid min-w-0 gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center sm:px-5">
@@ -302,8 +326,8 @@ function Sessions({ data, range }: { data: NonNullable<ActivityData["sessions"]>
         <nav aria-label="Playback History Pages" className="flex flex-wrap items-center justify-between gap-3 border-t border-border-emphasis p-4">
           <p className="text-sm text-foreground-muted">Page {data.page} of {data.pages}</p>
           <div className="flex flex-wrap gap-2">
-            {data.page > 1 && <Link className={linkClass} to={href("sessions", { range, page: data.page - 1 })}>Newer Plays</Link>}
-            {data.page < data.pages && <Link className={linkClass} to={href("sessions", { range, page: data.page + 1 })}>Older Plays</Link>}
+            {data.page > 1 && <Link className={linkClass} to={href("sessions", { range, viewer, device, page: data.page - 1 })}>Newer Plays</Link>}
+            {data.page < data.pages && <Link className={linkClass} to={href("sessions", { range, viewer, device, page: data.page + 1 })}>Older Plays</Link>}
           </div>
         </nav>
       )}
@@ -509,7 +533,7 @@ export default function ServerActivityPage() {
         {error && <p role="alert" className="rounded-xl border border-border-emphasis p-4">{error} Use Refresh to try again.</p>}
         {coverage && <Coverage data={coverage} />}
         {overview && coverage && <Overview data={overview} coverage={coverage} />}
-        {sessions && <Sessions data={sessions} range={range} />}
+        {sessions && <Sessions data={sessions} query={query} busy={busy} />}
         {logs && <Logs data={logs} query={query} busy={busy} />}
         {alerts && <Alerts data={alerts} busy={busy} />}
       </div>

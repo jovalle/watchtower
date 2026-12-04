@@ -14,6 +14,10 @@ const CHART_BUCKETS = 12;
 const rangeHours = { hour: 1, day: 24, week: 168 };
 
 export type ActivityRange = keyof typeof rangeHours;
+
+export function activityRangeStart(range: ActivityRange, now: number): number {
+  return now - rangeHours[range] * 3_600_000;
+}
 export type ActivityView = "overview" | "sessions" | "logs" | "alerts";
 
 export function readActivityQuery(url: URL) {
@@ -22,10 +26,13 @@ export function readActivityQuery(url: URL) {
   const range = input.get("range");
   const level = input.get("level");
   const id = input.get("correlation");
+  const device = input.get("device");
   return {
     view: (view === "logs" || view === "sessions" || view === "alerts" ? view : "overview") as ActivityView,
     range: (range === "hour" || range === "week" ? range : "day") as ActivityRange,
     page: positiveInteger(input.get("page")) ?? 1,
+    viewer: positiveInteger(input.get("viewer")) ?? null,
+    device: device && /^[a-f0-9]{64}$/.test(device) ? device : null,
     beforeId: positiveInteger(input.get("before")) ?? null,
     search: input.get("q")?.trim().slice(0, 120) ?? "",
     level: (level === "debug" || level === "info" || level === "warn" || level === "error" ? level : null) as OperationsLog["level"] | null,
@@ -112,7 +119,7 @@ function peakBandwidth(polls: PollSnapshot[]): number | null {
 }
 
 export function loadActivity(serverMachineId: string, range: ActivityRange, now: number) {
-  const fromMs = now - rangeHours[range] * 3_600_000;
+  const fromMs = activityRangeStart(range, now);
   const history = readOperationsActivity(serverMachineId, fromMs, now);
   const coverage = coverageOf(history, fromMs, now);
   return {
@@ -140,12 +147,28 @@ export function overviewOf(data: ReturnType<typeof loadActivity>, now: number) {
   };
 }
 
-export function sessionsOf(history: ActivityHistory, requestedPage: number) {
-  const recent = [...history.sessions].sort((first, second) => second.lastObservedAtMs - first.lastObservedAtMs);
+type PlaybackFilters = Pick<ReturnType<typeof readActivityQuery>, "viewer" | "device">;
+
+export function filterPlayback(sessions: PlaybackActivity[], { viewer, device }: PlaybackFilters): PlaybackActivity[] {
+  return sessions.filter(({ sample }) => (viewer === null || sample.plexUserId === viewer) &&
+    (device === null || sample.deviceId === device));
+}
+
+export function sessionsOf(history: ActivityHistory, query: ReturnType<typeof readActivityQuery>) {
+  const viewerNames = new Map<number, string>();
+  const deviceNames = new Map<string, string>();
+  for (const { sample } of history.sessions) {
+    if (sample.plexUserId !== null) viewerNames.set(sample.plexUserId, sample.userName ?? `Plex user ${sample.plexUserId}`);
+    if (sample.deviceId) deviceNames.set(sample.deviceId, sample.client ?? sample.platform ?? "Plex Client");
+  }
+  const recent = filterPlayback(history.sessions, query).sort((first, second) => second.lastObservedAtMs - first.lastObservedAtMs);
   const pages = Math.max(1, Math.ceil(recent.length / PAGE_SIZE));
-  const page = Math.min(requestedPage, pages);
+  const page = Math.min(query.page, pages);
+  const viewers = [...viewerNames].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label));
+  const devices = [...deviceNames].map(([id, label]) => ({ id, label: `${label} (${id.slice(0, 6)})` }))
+    .sort((a, b) => a.label.localeCompare(b.label));
   return {
-    page, pages, total: recent.length,
+    page, pages, total: recent.length, viewers, devices,
     rows: recent.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(historySession),
   };
 }

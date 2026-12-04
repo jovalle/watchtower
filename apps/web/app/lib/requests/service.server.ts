@@ -73,7 +73,7 @@ async function checkCatalog(plex: Catalog, target: RequestTarget) {
   const details = { title, overview, posterPath, backdropPath, year: (release_date || first_air_date || "").slice(0, 4) };
   const posterUrl = seerrPosterUrl(posterPath);
   if (target.type === "movie") {
-    return { details, posterUrl, ratingKey, seasons: [] as AvailableSeason[], status: matches.length ? "available" as const : "unknown" as const, status4k: matches.some(is4k) ? "available" as const : "unknown" as const };
+    return { details, posterUrl, ratingKey, seasons: [] as AvailableSeason[], knownSeasons: [] as number[], status: matches.length ? "available" as const : "unknown" as const, status4k: matches.some(is4k) ? "available" as const : "unknown" as const };
   }
 
   const allEpisodes = (await Promise.all(matches.map(async (show) => plexResult(await plex.getAllLeaves(show.ratingKey))))).flat();
@@ -99,6 +99,8 @@ async function checkCatalog(plex: Catalog, target: RequestTarget) {
   const regularSeasons = seasons.filter((season) => season.number > 0);
   return {
     details, posterUrl, ratingKey, seasons,
+    knownSeasons: (result.data.seasons ?? []).flatMap(({ season_number, episode_count }) =>
+      Number.isSafeInteger(episode_count) && episode_count > 0 ? [season_number] : []),
     status: seriesStatus(regularSeasons.map((season) => season.status)),
     status4k: seriesStatus(regularSeasons.map((season) => season.status4k)),
   };
@@ -166,7 +168,8 @@ export async function createNativeRequest(
     throw new NativeError(409, "conflict", "This title is already available in the requested quality.");
   }
   await recheck();
-  submitRequest(actor, { type, tmdbId, is4k, allSeasons, seasons, title: checked.details.title, posterUrl: checked.posterUrl });
+  submitRequest(actor, { type, tmdbId, is4k, allSeasons, seasons, knownSeasons: checked.knownSeasons,
+    title: checked.details.title, posterUrl: checked.posterUrl });
   const requests = titleRequests(actor, { type, tmdbId });
   return { ...availability(checked, requests), decisions: webDecisions(requests) };
 }

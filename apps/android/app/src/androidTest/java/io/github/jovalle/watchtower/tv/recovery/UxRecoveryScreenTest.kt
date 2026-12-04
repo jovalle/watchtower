@@ -243,7 +243,7 @@ class UxRecoveryScreenTest {
         }
         showApp(fixture)
         goTo("Playlists")
-        waitForText("1 Items")
+        waitForText("1 Item")
         goTo("Home")
         waitForText("Continue Watching")
         goTo("Playlists")

@@ -35,7 +35,8 @@ WORKDIR /app
 
 # Create non-root user for security
 RUN addgroup --system --gid 1001 nodejs && \
-    adduser --system --uid 1001 remix
+    adduser --system --uid 1001 remix && \
+    mkdir -p /data && chown remix:nodejs /data
 
 # Set production environment
 ARG WATCHTOWER_RELEASE_CHANNEL=iterative

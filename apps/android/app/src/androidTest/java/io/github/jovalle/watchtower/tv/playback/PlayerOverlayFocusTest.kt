@@ -3,8 +3,12 @@ package io.github.jovalle.watchtower.tv.playback
 import android.view.KeyEvent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
@@ -17,6 +21,8 @@ import org.junit.Test
 
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlayerOverlayFocusTest : PlayerScreenTest() {
+    private val playNow = hasText("Play Now", substring = true) and hasClickAction()
+
     @Test fun dpadReopensControlsAfterTheyTimeOutDuringPlayback() {
         launchPlayer(pause = false)
         val pause = controlMatcher("Pause")
@@ -55,13 +61,13 @@ class PlayerOverlayFocusTest : PlayerScreenTest() {
 
     @Test fun upNextTakesFocusAndBackDismissesItWithoutLeavingPlayback() {
         launchPlayer(pause = false) { descriptor -> descriptor.withNextEpisode(autoPlay = true) }
-        awaitFocus(rowMatcher("Play Now"))
+        awaitFocus(playNow)
         compose.onNodeWithText("Next Episode").assertIsDisplayed()
-        row("Play Now").performKeyInput { pressKey(Key.DirectionRight) }
+        compose.onNode(playNow).performKeyInput { pressKey(Key.DirectionRight) }
         awaitFocus(rowMatcher("Watch Credits"))
 
         hardwareBack()
-        row("Play Now").assertDoesNotExist()
+        compose.onNode(playNow).assertDoesNotExist()
         awaitFocus(controlMatcher("Pause"))
         assertFalse(exited.get())
         assertTrue(openedItems.isEmpty())
@@ -69,8 +75,8 @@ class PlayerOverlayFocusTest : PlayerScreenTest() {
 
     @Test fun playNowOpensTheEpisodeFromTheDescriptor() {
         launchPlayer(pause = false) { descriptor -> descriptor.withNextEpisode(autoPlay = true) }
-        awaitFocus(rowMatcher("Play Now"))
-        row("Play Now").performKeyInput { pressKey(Key.DirectionCenter) }
+        awaitFocus(playNow)
+        compose.onNode(playNow).performKeyInput { pressKey(Key.DirectionCenter) }
         compose.waitUntil(5_000) { openedItems.isNotEmpty() }
 
         assertEquals(listOf("102"), openedItems.map { it.ratingKey })
@@ -112,6 +118,10 @@ class PlayerOverlayFocusTest : PlayerScreenTest() {
 
     private fun assertTimelinePosition(positionMs: Long) {
         val seconds = positionMs / 1_000
-        compose.onNodeWithText("%d:%02d".format(seconds / 60, seconds % 60)).assertIsDisplayed()
+        val readouts = compose.onAllNodesWithText("%d:%02d".format(seconds / 60, seconds % 60))
+        // Both the elapsed position and the focused scrub preview display this time.
+        readouts.assertCountEquals(2)
+        readouts[0].assertIsDisplayed()
+        readouts[1].assertIsDisplayed()
     }
 }

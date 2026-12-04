@@ -19,10 +19,11 @@ async function start() {
   // The generated build may be absent or older than the sources during typecheck.
   const build = await import(new URL("./build/server/index.js", import.meta.url).href);
 
-  const { startOperations, recordOperationsHttp, recordOperationsStartup, startFulfillment } = build.entry.module as Pick<
+  const { startOperations, recordOperationsHttp, recordOperationsStartup, startFulfillment, startBoxOfficeRules } = build.entry.module as Pick<
     typeof import("./app/lib/operations/runtime.server"),
     "startOperations" | "recordOperationsHttp" | "recordOperationsStartup"
-  > & Pick<typeof import("./app/lib/requests/fulfillment.server"), "startFulfillment">;
+  > & Pick<typeof import("./app/lib/requests/fulfillment.server"), "startFulfillment">
+    & Pick<typeof import("./app/lib/boxoffice/rules.server"), "startBoxOfficeRules">;
 
   // Trust proxy for correct IP detection behind reverse proxy
   app.set("trust proxy", true);
@@ -82,6 +83,7 @@ async function start() {
   const server = app.listen(PORT, () => {
     server.once("close", startOperations());
     server.once("close", startFulfillment());
+    server.once("close", startBoxOfficeRules());
     recordOperationsStartup();
   });
   server.on("error", reportStartupFailure);

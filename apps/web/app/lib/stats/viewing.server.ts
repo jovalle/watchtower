@@ -26,7 +26,6 @@ interface ViewingStats {
   catalogCoverage: Coverage;
   recent: RecentItem[];
   recentCoverage: Coverage;
-  watchTimeMs: null;
 }
 
 const plexTypes: Record<ViewingKind, number> = { movies: 1, series: 2, episodes: 4 };
@@ -101,7 +100,7 @@ export async function getViewingStats(
     const unavailable = { count: null, watched: null, unwatched: null };
     return {
       counts: { movies: unavailable, series: unavailable, episodes: unavailable },
-      catalogCoverage: "unavailable", recentCoverage: "unavailable", recent: [], watchTimeMs: null,
+      catalogCoverage: "unavailable", recentCoverage: "unavailable", recent: [],
     };
   }
 
@@ -127,7 +126,7 @@ export async function getViewingStats(
   const recent = projectHistory(history.flatMap((section) => section.recent));
   const knownHistory = history.filter(({ covered }) => covered).length;
   const recentCoverage = knownHistory === 0 && recent.length > 0 ? "partial" : coverage(knownHistory, history.length);
-  const stats = { counts, catalogCoverage, recent, recentCoverage, watchTimeMs: null };
+  const stats = { counts, catalogCoverage, recent, recentCoverage };
   if (catalogCoverage === "complete" && recentCoverage === "complete" &&
       totalsKinds.every((kind) => counts[kind].watched !== null)) {
     cached.set(key, stats);

@@ -211,3 +211,19 @@ export function chartWeek(charts: BoxOfficeChart[], market: string | null, week:
 export function isChartLate(chart: Pick<BoxOfficeChart, "end">, now = Date.now()): boolean {
   return now - Date.parse(chart.end) > 9 * DAY_MS;
 }
+
+export async function currentBoxOfficeChart(market: string, currency: string, now = Date.now()): Promise<BoxOfficeChart | null> {
+  const path = process.env.WATCHTOWER_BOX_OFFICE_FILE;
+  if (!path || !isAbsolute(path)) return null;
+  try {
+    const charts = await readFeed(path);
+    const current = charts.filter((chart) => chart.market === market).sort((a, b) => b.start.localeCompare(a.start))[0];
+    if (!current || current.currency !== currency || isChartLate(current, now) || Date.parse(current.publishedAt) > now) return null;
+    const history = await chartHistory(now);
+    const newer = history.charts.some((chart) => chart.market === market && Date.parse(chart.publishedAt) <= now &&
+      (chart.start > current.start || (chart.start === current.start && chart.publishedAt > current.publishedAt)));
+    return newer ? null : current;
+  } catch {
+    return null;
+  }
+}

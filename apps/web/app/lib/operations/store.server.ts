@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { telemetryId, type PollSnapshot, type TimelineEvent } from "./session.server";
 import type { OperationsLog } from "./log.server";
 import { createAlertStore } from "./alerts.server";
+import { createProfileTimeStore } from "./profile.server";
 
 const MAX_LOGS = 20_000;
 
@@ -21,6 +22,7 @@ export function createOperationsStore(dataPath: string) {
   const file = join(directory, "activity.sqlite");
   const db = new DatabaseSync(file);
   let alerts: ReturnType<typeof createAlertStore>;
+  let profileTime: ReturnType<typeof createProfileTimeStore>;
   try {
     chmodSync(file, 0o600);
     db.exec(`
@@ -54,6 +56,7 @@ export function createOperationsStore(dataPath: string) {
       END;
     `);
     alerts = createAlertStore(db);
+    profileTime = createProfileTimeStore(db);
   } catch (error) {
     db.close();
     throw error;
@@ -70,6 +73,7 @@ export function createOperationsStore(dataPath: string) {
 
   return {
     alerts,
+    profileTime,
     close() { db.close(); },
     recordPoll(snapshot: PollSnapshot) {
       return addPoll.run(snapshot.serverId, snapshot.observedAtMs, JSON.stringify(snapshot)).changes !== 0;
@@ -117,6 +121,7 @@ export function createOperationsStore(dataPath: string) {
       expireTimeline.run(beforeMs);
       expireLogs.run(beforeMs);
       alerts.prune(beforeMs);
+      profileTime.prune(beforeMs);
     },
   };
 }

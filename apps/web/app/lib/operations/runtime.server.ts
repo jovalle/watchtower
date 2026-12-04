@@ -6,6 +6,7 @@ import { httpLog, operationCorrelationId, writeOperationsLog, type OperationsLog
 import { deriveActivity, normalizeTimeline } from "./session.server";
 import { createOperationsStore, type OperationsStore } from "./store.server";
 import type { AlertPreferences, AlertRuleId, JobOutcome } from "./alerts";
+import { PROFILE_WATCH_DAYS, type ViewingProfile } from "./profile.server";
 
 let store: OperationsStore | undefined;
 let stopCollector: (() => void) | undefined;
@@ -86,6 +87,7 @@ export function recordOperationsStartup(): void {
 export function recordOperationsTimeline(
   context: AppLoadContext,
   input: Omit<Parameters<typeof normalizeTimeline>[0], "observedAtMs" | "correlationId" | "serverId">,
+  viewing?: { profile: ViewingProfile; observedAtMs: number },
 ): void {
   if (!stopCollector) return;
   const config = getServerConfig();
@@ -96,14 +98,25 @@ export function recordOperationsTimeline(
   );
   const event = normalizeTimeline({ ...input, serverId: config.machineIdentifier, observedAtMs: timestampMs, correlationId });
   try {
-    if (getStore().recordTimeline(event)) {
+    const storage = getStore();
+    if (storage.recordTimeline(event)) {
       log({
         timestampMs, level: "debug", subsystem: "playback",
         event: "timeline.accepted", source: event.source, state: event.state, correlationId,
       });
+      if (viewing) storage.profileTime.observe(viewing.profile, { ...event, observedAtMs: viewing.observedAtMs });
     }
   } catch {
     reportStorageError();
+  }
+}
+
+export function readProfileWatchTime(profile: ViewingProfile, throughMs = Date.now()): number | null {
+  try {
+    return getStore().profileTime.read(profile, throughMs - PROFILE_WATCH_DAYS * 86_400_000, throughMs);
+  } catch {
+    reportStorageError();
+    return null;
   }
 }
 
@@ -122,6 +135,10 @@ export function readOperationsLogs(query: Parameters<OperationsStore["readLogs"]
 
 export function readOperationsAlerts(serverMachineId: string) {
   return getStore().alerts.read(serverMachineId);
+}
+
+export function readOperationsAlertWindow(serverMachineId: string, fromMs: number, throughMs: number) {
+  return getStore().alerts.readWindow(serverMachineId, fromMs, throughMs);
 }
 
 export function configureOperationsAlert(serverMachineId: string, ruleId: AlertRuleId, settings: AlertPreferences, actorId: number) {

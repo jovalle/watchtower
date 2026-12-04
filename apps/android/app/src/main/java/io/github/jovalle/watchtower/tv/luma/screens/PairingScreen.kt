@@ -310,7 +310,7 @@ internal fun LumaPairingPanel(
             horizontalAlignment = alignment,
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            LumaBrandWordmark(height = 40.dp)
+            LumaBrandWordmark(height = 48.dp)
 
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),

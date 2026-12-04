@@ -67,6 +67,25 @@ export async function fingerprint(source: string) {
   }
 }
 
+export async function diskFingerprint(path: string) {
+  let handle;
+  try { handle = await openRegular(path); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  try { return await checksum(handle); }
+  finally { await handle.close(); }
+}
+
+export async function syncDirectory(path: string) {
+  const handle = await open(path, constants.O_RDONLY);
+  try { await handle.sync(); }
+  catch (error) {
+    if (!["EINVAL", "EPERM", "ENOTSUP", "EOPNOTSUPP"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+  } finally { await handle.close(); }
+}
+
 export async function matchingFile(path: string, expected: { size: number; digest: string }): Promise<boolean> {
   let handle;
   try {
@@ -139,11 +158,7 @@ export async function publishFile(
       }
     }
     // Sync the directory entry so a successful publication can be recovered after restart.
-    const parentHandle = await open(dirname(target), constants.O_RDONLY);
-    try { await parentHandle.sync(); }
-    catch (error) {
-      if (!["EINVAL", "EPERM", "ENOTSUP", "EOPNOTSUPP"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
-    } finally { await parentHandle.close(); }
+    await syncDirectory(dirname(target));
   } finally {
     await handle.close();
   }

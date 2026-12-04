@@ -134,6 +134,23 @@ it("hands off transport to the native fullscreen surface and restores it on retu
   await act(async () => {});
 });
 
+it("offers Play when mobile Safari loads metadata and waits for a gesture before buffering", async () => {
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  render(<VideoPlayer src="/api/plex/stream/42" title="Example" ratingKey="42" />);
+  const video = screen.getByLabelText("Video player: Example") as HTMLVideoElement;
+  vi.spyOn(video, "readyState", "get").mockReturnValue(HTMLMediaElement.HAVE_METADATA);
+  Object.defineProperty(video, "webkitEnterFullscreen", { value: vi.fn() });
+
+  fireEvent.loadedMetadata(video);
+
+  expect(screen.queryByRole("status", { name: "Loading Video" })).not.toBeInTheDocument();
+  const button = screen.getByRole("button", { name: "Play" });
+  expect(button.closest("[inert]")).toBeNull();
+  fireEvent.click(button);
+  expect(play).toHaveBeenCalledOnce();
+  await act(async () => {});
+});
+
 it("routes a centered seek through Watch Together and leaves episode changes to the room", async () => {
   const { roomId, commands } = mockRoom();
   render(<VideoPlayer src="/api/plex/stream/42" title="Example" ratingKey="42" durationMs={100_000} roomId={roomId}

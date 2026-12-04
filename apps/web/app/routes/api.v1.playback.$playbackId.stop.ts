@@ -10,6 +10,7 @@ export { nativeMethodNotAllowed as loader } from "~/lib/native/http.server";
 
 export async function action({ request, params, context }: ActionFunctionArgs) {
   return withNativeErrors(request, async (requestId) => {
+    const observedAtMs = Date.now();
     requireMethod(request, "POST");
     const principal = await requireNativePrincipal(request);
     const session = requireOwnedPlayback(params.playbackId, principal);
@@ -27,6 +28,9 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
           recordOperationsTimeline(context, {
             playerId: session.clientId, ratingKey: session.ratingKey, source: "watchtower_native",
             state: "stopped", positionMs: Number(body.positionMs), durationMs: Number(body.durationMs), sequence: Number(body.sequence),
+          }, {
+            profile: { serverMachineId: principal.serverMachineId, accountUserId: principal.accountUserId, profileUserId: principal.userId },
+            observedAtMs,
           });
         });
       }

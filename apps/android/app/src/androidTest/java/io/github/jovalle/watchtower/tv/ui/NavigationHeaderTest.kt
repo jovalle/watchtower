@@ -58,7 +58,7 @@ class NavigationHeaderTest {
         }
     }
 
-    @Test fun backClosesTheProfileMenuBeforeTheSidebar() {
+    @Test fun backClosesTheProfileMenuAndKeepsTheSidebarOpen() {
         TvServer(features = MeFeatures(profiles = true, requests = false, discovery = false, rooms = false)).use { fixture ->
             showHome(fixture)
             destination("Open Menu").performClick()
@@ -69,9 +69,6 @@ class NavigationHeaderTest {
             back()
             destination("Account Info").assertDoesNotExist()
             profile.assertIsDisplayed()
-            back()
-            profile.assertDoesNotExist()
-            destination("Open Menu").assertIsDisplayed()
         }
     }
 

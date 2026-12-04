@@ -8,6 +8,7 @@ import { resolveRequestPrincipal } from "./native/principal.server";
 import { getRequestAvailability, nativeRequestsEnabled } from "./requests/service.server";
 import type { RequestStatus } from "./native/contract";
 import { createTMDBClient } from "./tmdb/client.server";
+import { getVerifiedPopcornmeter } from "./ratings/popcorn.server";
 
 const statusCode: Record<RequestStatus, number> = {
   unknown: 1, pending: 2, processing: 3, partially_available: 4, available: 5, blocklisted: 6,
@@ -60,7 +61,8 @@ export async function externalTitle(request: Request, client: PlexClient, type: 
   }
   if (!title) title = await createTMDBClient()?.getTitle(type, id) ?? null;
   if (!title) throw new Response("Title details are unavailable. Try again later.", { status: 503 });
-  return json({ external: { ...title, type, id, status, status4k, requests, requestEnabled, error } });
+  const popcornmeter = await getVerifiedPopcornmeter({ type, tmdbId: id });
+  return json({ external: { ...title, type, id, status, status4k, requests, requestEnabled, error, popcornmeter } });
 }
 
 /** IMDb-only watchlist entries use the same destination, with exact IDs at each hop. */

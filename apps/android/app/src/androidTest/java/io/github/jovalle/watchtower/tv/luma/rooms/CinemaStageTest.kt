@@ -1,6 +1,7 @@
 package io.github.jovalle.watchtower.tv.luma.rooms
 
 import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,11 +19,16 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isOff
+import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
 import io.github.jovalle.watchtower.tv.api.HttpClients
 import io.github.jovalle.watchtower.tv.api.SessionSnapshot
 import io.github.jovalle.watchtower.tv.api.WatchtowerApi
@@ -120,10 +126,13 @@ class CinemaStageTest {
 
     @Test fun roomTogglesKeepTheirStateWhenReturningFromThePlayer() = withLobby {
         compose.onNodeWithText("Room Options").performClick()
-        compose.onNodeWithText("Host-Only Controls").assertIsOff().performClick().assertIsOn()
-        compose.onNodeWithText("Autoplay Next Episode").assertIsOff().performClick().assertIsOn()
-        compose.onNodeWithText("Open to Everyone on Watchtower").assertIsOn().performClick().assertIsOff()
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Host-Only Controls").assertIsOff().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Host-Only Controls") and isOn()).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("Autoplay Next Episode").assertIsOff().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Autoplay Next Episode") and isOn()).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("Open to Everyone on Watchtower").assertIsOn().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Open to Everyone on Watchtower") and isOff()).fetchSemanticsNodes().size == 1 }
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
 
         compose.onNodeWithText("Start Watching Now").assertIsDisplayed().performClick()
         compose.onNodeWithText("Room Options").assertDoesNotExist()
@@ -131,7 +140,7 @@ class CinemaStageTest {
         compose.onNodeWithText("Return to Player").assertIsDisplayed()
         compose.onNodeWithText("Room Options").performClick()
 
-        compose.onNodeWithText("Host-Only Controls").assertIsOn()
+        compose.onNode(hasText("Host-Only Controls") and hasClickAction()).assertIsOn()
         compose.onNodeWithText("Autoplay Next Episode").assertIsOn()
         compose.onNodeWithText("Open to Everyone on Watchtower").assertIsOff()
     }

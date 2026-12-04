@@ -1,5 +1,6 @@
 package io.github.jovalle.watchtower.tv.catalog
 
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -15,7 +16,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class CatalogSearchTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(config = ComposeUiTestConfig(inputMode = InputMode.Keyboard))
 
     @Test fun dpadAndKeyboardActionsEditTheLumaQuery() {
         CatalogServer { null }.use { fixture ->
