@@ -23,6 +23,7 @@ import {
   ListVideo,
   X,
   ChevronRight,
+  SkipForward,
   PictureInPicture2,
   Cast,
   MessageSquare,
@@ -76,7 +77,6 @@ const PROGRESS_REPORT_INTERVAL = 10000; // 10 seconds
 const SCROBBLE_THRESHOLD = 0.9; // Mark as watched at 90%
 const CONTROLS_HIDE_DELAY = 3000;
 const SKIP_DURATION = 10;
-const BUTTON_SKIP_DURATION = 10;
 const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 
 // Webkit fullscreen types for iOS
@@ -200,7 +200,7 @@ export function VideoPlayer({
   const [wantsToPlay, setWantsToPlay] = useState(true); // User's intent - starts true for autoplay
   const [playbackRate, setPlaybackRate] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fullscreenSurface, setFullscreenSurface] = useState<"page" | "player" | "video">("page");
   const [showControls, setShowControls] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(durationMs ? durationMs / 1000 : 0);
@@ -1437,16 +1437,13 @@ export function VideoPlayer({
     const video = videoRef.current;
 
     const onFullscreenChange = () => {
-      const isFs = !!(
-        document.fullscreenElement ||
-        (document as WebkitDocument).webkitFullscreenElement
-      );
-      setIsFullscreen(isFs);
+      const fullscreen = document.fullscreenElement || (document as WebkitDocument).webkitFullscreenElement;
+      setFullscreenSurface(fullscreen ? fullscreen === video ? "video" : "player" : "page");
     };
 
     // iOS video fullscreen events
-    const onWebkitBeginFullscreen = () => setIsFullscreen(true);
-    const onWebkitEndFullscreen = () => setIsFullscreen(false);
+    const onWebkitBeginFullscreen = () => setFullscreenSurface("video");
+    const onWebkitEndFullscreen = () => setFullscreenSurface("page");
 
     document.addEventListener("fullscreenchange", onFullscreenChange);
     document.addEventListener("webkitfullscreenchange", onFullscreenChange);
@@ -1708,12 +1705,12 @@ export function VideoPlayer({
 
   const skipForward = () => {
     const video = videoRef.current;
-    if (video) seekToPosition(video.currentTime + BUTTON_SKIP_DURATION);
+    if (video) seekToPosition(video.currentTime + SKIP_DURATION);
   };
 
   const skipBack = () => {
     const video = videoRef.current;
-    if (video) seekToPosition(video.currentTime - BUTTON_SKIP_DURATION);
+    if (video) seekToPosition(video.currentTime - SKIP_DURATION);
   };
 
   /**
@@ -1895,6 +1892,9 @@ export function VideoPlayer({
 
   const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
   const bufferedPercent = duration > 0 ? (buffered / duration) * 100 : 0;
+  const inPageControls = !background && fullscreenSurface !== "video";
+  const transportPlaying = activeRoomId ? wantsToPlay : isPlaying;
+  const seekControlStyle = "grid h-11 w-11 place-items-center rounded-full bg-black/70 text-white ring-1 ring-white/25 hover:bg-white hover:text-black";
 
   const getMethodLabel = () => {
     switch (playbackMethod) {
@@ -2058,8 +2058,9 @@ export function VideoPlayer({
 
       {/* Controls overlay */}
       <div
+        hidden={!inPageControls}
         ref={(controls) => { controls?.toggleAttribute("inert", Boolean(isLoading || error || showEpisodePanel)); }}
-        className={`absolute inset-0 z-30 flex flex-col justify-between overflow-y-auto transition-opacity duration-300 ${
+        className={`absolute inset-0 z-30 flex flex-col justify-between overflow-y-auto transition-opacity duration-300 motion-reduce:transition-none [&[hidden]]:hidden ${
           (showControls || isSeeking) && !isLoading && !error
             ? "opacity-100"
             : "pointer-events-none opacity-0"
@@ -2079,22 +2080,39 @@ export function VideoPlayer({
         </div>
 
         {/* Click area to toggle play/pause (or close settings / reveal controls on touch) */}
-        <div
-          className="min-h-0 flex-1 cursor-pointer"
-          onPointerDown={(e) => {
-            lastPointerTypeRef.current = e.pointerType;
-          }}
-          onClick={handleSurfaceClick}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              togglePlay();
-            }
-          }}
-          role="button"
-          tabIndex={0}
-          aria-label={wantsToPlay ? "Pause Video" : "Play Video"}
-        />
+        <div className="min-h-20 flex-1 [@media(max-height:480px)]:relative">
+          <div
+            className="h-full cursor-pointer"
+            role="presentation"
+            onPointerDown={(e) => { lastPointerTypeRef.current = e.pointerType; }}
+            onClick={handleSurfaceClick}
+          />
+          {inPageControls && !isPip && (
+            <div role="group" aria-label="Playback Transport"
+              className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-3 sm:gap-5">
+              <button type="button" onClick={skipBack} className={`relative ${seekControlStyle}`}
+                aria-label={`Rewind ${SKIP_DURATION} Seconds`}>
+                <RotateCcw aria-hidden="true" className="h-6 w-6" />
+                <span aria-hidden="true" className="absolute text-[8px] font-bold leading-none">{SKIP_DURATION}</span>
+              </button>
+              <button type="button" onClick={togglePlay} aria-label={transportPlaying ? "Pause" : "Play"}
+                className="grid h-16 w-16 place-items-center rounded-full bg-white text-black shadow-lg hover:bg-mango [@media(max-height:480px)]:h-14 [@media(max-height:480px)]:w-14">
+                {transportPlaying ? <Pause aria-hidden="true" className="h-7 w-7 fill-current" /> : <Play aria-hidden="true" className="h-7 w-7 fill-current" />}
+              </button>
+              <button type="button" onClick={skipForward} className={`relative ${seekControlStyle}`}
+                aria-label={`Forward ${SKIP_DURATION} Seconds`}>
+                <RotateCw aria-hidden="true" className="h-6 w-6" />
+                <span aria-hidden="true" className="absolute text-[8px] font-bold leading-none">{SKIP_DURATION}</span>
+              </button>
+              {nextEpisode && !activeRoomId && !showNextUp && (
+                <button type="button" onClick={playNextEpisode} aria-label="Next Episode" title="Next Episode"
+                  className={`absolute left-full ml-2 sm:ml-4 ${seekControlStyle}`}>
+                  <SkipForward aria-hidden="true" className="h-5 w-5 fill-current" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Bottom controls */}
         <div className="shrink-0 bg-gradient-to-t from-black/70 via-black/30 to-transparent p-4 pt-12 pb-safe pl-safe pr-safe [@media(max-height:480px)]:p-2 [@media(max-height:480px)]:pt-4">
@@ -2210,44 +2228,6 @@ export function VideoPlayer({
             <div className="flex items-center gap-2">
               {(castAvailable || isCasting) && <button onClick={chooseCastTarget} aria-label={isCasting ? "Manage Casting" : "Cast"} className={`flex h-11 w-11 items-center justify-center rounded ${isCasting ? "text-accent-primary" : "text-white"}`}><Cast className="h-5 w-5" /></button>}
               {castError && <span role="alert" className="max-w-60 text-sm text-white">{castError}</span>}
-              <button
-                onClick={togglePlay}
-                className="rounded p-2 text-white transition-colors hover:bg-white/10"
-                aria-label={wantsToPlay ? "Pause" : "Play"}
-              >
-                {wantsToPlay ? (
-                  <Pause className="h-5 w-5" />
-                ) : (
-                  <Play className="h-5 w-5" />
-                )}
-              </button>
-
-              <button
-                onClick={skipBack}
-                className="rounded p-2 text-white transition-colors hover:bg-white/10"
-                aria-label={`Rewind ${BUTTON_SKIP_DURATION} Seconds`}
-              >
-                <span className="relative flex h-6 w-6 items-center justify-center">
-                  <RotateCcw className="h-6 w-6" />
-                  <span className="absolute text-[8px] font-bold leading-none">
-                    {BUTTON_SKIP_DURATION}
-                  </span>
-                </span>
-              </button>
-
-              <button
-                onClick={skipForward}
-                className="rounded p-2 text-white transition-colors hover:bg-white/10"
-                aria-label={`Forward ${BUTTON_SKIP_DURATION} Seconds`}
-              >
-                <span className="relative flex h-6 w-6 items-center justify-center">
-                  <RotateCw className="h-6 w-6" />
-                  <span className="absolute text-[8px] font-bold leading-none">
-                    {BUTTON_SKIP_DURATION}
-                  </span>
-                </span>
-              </button>
-
               <div className="flex items-center gap-1">
                 <button
                   onClick={toggleMute}
@@ -2476,9 +2456,9 @@ export function VideoPlayer({
                 type="button"
                 onClick={toggleFullscreen}
                 className="rounded p-2 text-white transition-colors hover:bg-white/10"
-                aria-label={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+                aria-label={fullscreenSurface !== "page" ? "Exit Fullscreen" : "Fullscreen"}
               >
-                {isFullscreen ? (
+                {fullscreenSurface !== "page" ? (
                   <Minimize className="h-5 w-5" />
                 ) : (
                   <Maximize className="h-5 w-5" />
