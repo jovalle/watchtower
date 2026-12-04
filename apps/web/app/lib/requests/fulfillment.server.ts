@@ -5,15 +5,17 @@ import { getServerConfig } from "~/lib/config/server-config.server";
 import { NativeError } from "~/lib/native/http.server";
 import { recordOperationsFulfillmentUnavailable, recordOperationsJobOutcome } from "~/lib/operations/runtime.server";
 import { PlexClient } from "~/lib/plex/client.server";
-import { evaluateQuality, object, readQualityProfile } from "~/lib/quality/profile";
+import { effectiveQualityProfile, evaluateQuality, object, readQualityProfile, type QualityCandidate } from "~/lib/quality/profile";
 import { directory, fingerprint, matchingFile, publishFile, sourceSegments, within } from "./files.server";
-import { inspectFulfillmentScope, resumeImport, startImport, type ImportPlex } from "./import.server";
+import { inspectFulfillmentScope, resumeImport, startImport, validateUpgradeScope, verifyUpgradeVersion, type ImportPlex } from "./import.server";
 import { monitorNextSeries } from "./monitor.server";
 import { createHttpsAcquirer } from "./network.server";
+import { installUpgrade, installedVersion, restoreUpgrade } from "./upgrade.server";
 import { nativeRequestsEnabled } from "./service.server";
 import {
-  assertFulfillment, bindFulfillmentInput, bindFulfillmentPolicy, claimFulfillment, confirmVerifiedJob, finishFulfillment, fulfillmentInputs, importJobs, markFulfillmentReported, pendingFulfillmentOutcomes, renewFulfillment,
-  type FulfillmentBinding, type FulfillmentClaim, type FulfillmentPolicy, type FulfillmentScope, type ImportJob, type RequestActor,
+  advanceFulfillmentUpgrade, assertFulfillment, bindFulfillmentInput, bindFulfillmentPolicy, claimFulfillment, confirmVerifiedJob, finishFulfillment, fulfillmentInputs, importJobs, markFulfillmentReported, pendingFulfillmentOutcomes, renewFulfillment,
+  fulfillmentUpgrades, planFulfillmentUpgrade,
+  type FulfillmentBinding, type FulfillmentClaim, type FulfillmentPolicy, type FulfillmentScope, type FulfillmentUpgrade, type ImportJob, type RequestActor,
 } from "./store.server";
 
 export interface ReleaseTarget extends FulfillmentScope {
@@ -48,8 +50,8 @@ function jobTarget(job: ImportJob, episode: number): ReleaseTarget {
   return { type: job.type, tmdbId: job.tmdbId, season: job.season, is4k: job.is4k, episode };
 }
 
-function candidateBinding(job: ImportJob, scope: FulfillmentPolicy, episode: number, candidates: FulfillmentCandidate[]): FulfillmentBinding | null {
-  const selection = evaluateQuality(scope.profile, candidates);
+function candidateBinding(job: ImportJob, scope: FulfillmentPolicy, episode: number, candidates: FulfillmentCandidate[], current?: QualityCandidate): FulfillmentBinding | null {
+  const selection = evaluateQuality(scope.profile, candidates, current);
   const candidate = candidates.find(({ id }) => id === selection.selectedId);
   if (!candidate) return null;
   const name = createHash("sha256").update(JSON.stringify([job.id, episode, candidate.id])).digest("hex");
@@ -60,6 +62,79 @@ function candidateBinding(job: ImportJob, scope: FulfillmentPolicy, episode: num
     profile: selection.profile,
     decision: selection.decisions.find(({ id }) => id === candidate.id),
   };
+}
+
+const UPGRADE_CHECK_MS = 6 * 60 * 60_000;
+const UPGRADE_VERIFY_MS = 30 * 60_000;
+type UpgradeResult = "idle" | "waiting" | "succeeded" | "failed";
+
+async function reconcileUpgrade(
+  run: FulfillmentRun, claim: FulfillmentClaim, job: ImportJob, upgrade: FulfillmentUpgrade,
+  enabled: boolean, now: () => number, assertLease: () => void,
+): Promise<UpgradeResult> {
+  const { actor, plex } = run;
+  const original = upgrade.previous;
+  await validateUpgradeScope(job, original, plex);
+  const paths = {
+    id: upgrade.id, root: original.localRoot,
+    source: join(original.stagingRoot, ...sourceSegments(upgrade.binding.stagedSource)),
+    target: join(original.localRoot, ...sourceSegments(original.relativePath)),
+    previous: original, replacement: upgrade.replacement,
+  };
+  const timedOut = now() - upgrade.startedAt >= UPGRADE_VERIFY_MS;
+  if (!enabled || timedOut) {
+    await restoreUpgrade(paths, assertLease);
+    advanceFulfillmentUpgrade(actor, claim, now(), upgrade.id, "reverted");
+    return timedOut && enabled ? "failed" : "idle";
+  }
+
+  if (upgrade.state === "published" && await installedVersion(paths) === "previous") {
+    advanceFulfillmentUpgrade(actor, claim, now(), upgrade.id, "reverted");
+    return "idle";
+  }
+  await installUpgrade(paths, assertLease);
+  advanceFulfillmentUpgrade(actor, claim, now(), upgrade.id, "published");
+  if (!await verifyUpgradeVersion(job, original, upgrade.replacement.size, plex)) return "waiting";
+  assertLease();
+  if (await installedVersion(paths) !== "replacement") return "waiting";
+  return advanceFulfillmentUpgrade(actor, claim, now(), upgrade.id, "verified") ? "succeeded" : "waiting";
+}
+
+async function checkForUpgrades(
+  run: FulfillmentRun, claim: FulfillmentClaim, policy: FulfillmentPolicy, enabled: boolean,
+  now: () => number, assertLease: () => void,
+): Promise<UpgradeResult> {
+  if (claim.recoveredCompletion) return "succeeded";
+  const { actor, plex, adapters } = run;
+  const job = importJobs(actor, claim.requestId).find(({ id }) => id === claim.jobId);
+  if (!job) return "idle";
+  const upgrades = fulfillmentUpgrades(actor, claim, now());
+  const active = upgrades.find(({ state }) => state === "planned" || state === "published");
+  if (active) return reconcileUpgrade(run, claim, job, active, enabled, now, assertLease);
+  if (!enabled || !effectiveQualityProfile(policy.profile).upgrade.allowed) return "idle";
+
+  const inputs = fulfillmentInputs(actor, claim, now());
+  for (const existing of job.files) {
+    if (existing.state !== "verified") continue;
+    const incumbent = inputs.find(({ episode, stagedSource }) => episode === existing.episode && stagedSource === existing.source);
+    if (!incumbent) continue;
+    await validateUpgradeScope(job, existing, plex);
+    if (!await verifyUpgradeVersion(job, existing, existing.size, plex)) continue;
+    const extension = extname(existing.relativePath).toLowerCase();
+    const attempted = new Set(upgrades.filter(({ binding }) => binding.episode === existing.episode).map(({ binding }) => binding.candidate.id));
+    const candidates = (await adapters.candidates(jobTarget(job, existing.episode))).filter((candidate) =>
+      candidate.id !== incumbent.candidate.id && !attempted.has(candidate.id) && extname(candidate.path).toLowerCase() === extension);
+    const binding = candidateBinding(job, policy, existing.episode, candidates, incumbent.candidate);
+    if (!binding) continue;
+    assertLease();
+    await adapters.acquire(binding, assertLease);
+    assertLease();
+    const replacement = await fingerprint(join(existing.stagingRoot, ...sourceSegments(binding.stagedSource)));
+    const upgrade = planFulfillmentUpgrade(actor, claim, now(), { previous: existing, binding, replacement });
+    if (upgrade.state === "skipped") continue;
+    return reconcileUpgrade(run, claim, job, upgrade, enabled, now, assertLease);
+  }
+  return "idle";
 }
 
 async function reconcile(
@@ -141,12 +216,18 @@ export async function fulfillNext(run: FulfillmentRun): Promise<boolean> {
   heartbeat.unref?.();
   try {
     const policy = bindFulfillmentPolicy(actor, claim, now(), scope);
-    const available = await reconcile(run, claim, policy, now, assertLease);
-    if (run.stopped?.()) return true;
-    finishFulfillment(actor, claim, available ? "succeeded" : "waiting", now(), now() + RESCAN_MS);
+    if (claim.available) {
+      const result = await checkForUpgrades(run, claim, policy, scope.upgrades === true, now, assertLease);
+      if (run.stopped?.()) return true;
+      finishFulfillment(actor, claim, result === "idle" ? "waiting" : result, now(), now() + (result === "waiting" ? RESCAN_MS : UPGRADE_CHECK_MS));
+    } else {
+      const available = await reconcile(run, claim, policy, now, assertLease);
+      if (run.stopped?.()) return true;
+      finishFulfillment(actor, claim, available ? "succeeded" : "waiting", now(), now() + (available && scope.upgrades ? UPGRADE_CHECK_MS : RESCAN_MS));
+    }
   } catch {
     if (run.stopped?.()) return true;
-    const exhausted = claim.failures + 1 >= MAX_FAILURES;
+    const exhausted = !claim.available && claim.failures + 1 >= MAX_FAILURES;
     const delay = RESCAN_MS * 2 ** Math.min(claim.failures, MAX_FAILURES - 1);
     finishFulfillment(actor, claim, exhausted ? "failed" : "retry", now(), now() + delay);
   } finally {
@@ -236,8 +317,12 @@ export async function loadWorker(path: string, staging: string) {
     const data = object(value);
     if (!data || (data.type !== "movie" && data.type !== "tv") || typeof data.is4k !== "boolean" || typeof data.rootId !== "string"
       || !/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(data.rootId)
-      || (data.monitor !== undefined && (data.type !== "tv" || typeof data.monitor !== "boolean"))) throw new Error("Invalid fulfillment scope.");
-    return { type: data.type, is4k: data.is4k, rootId: data.rootId, profile: readQualityProfile(data.profile), monitor: data.monitor as boolean | undefined };
+      || (data.monitor !== undefined && (data.type !== "tv" || typeof data.monitor !== "boolean"))
+      || (data.upgrades !== undefined && typeof data.upgrades !== "boolean")) throw new Error("Invalid fulfillment scope.");
+    return {
+      type: data.type, is4k: data.is4k, rootId: data.rootId, profile: readQualityProfile(data.profile),
+      monitor: data.monitor === true, upgrades: data.upgrades === true,
+    };
   });
   if (new Set(scopes.map(({ type, is4k }) => `${type}:${is4k}`)).size !== scopes.length) {
     throw new Error("Configure at most one fulfillment scope per type and quality variant.");

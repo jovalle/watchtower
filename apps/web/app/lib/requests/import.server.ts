@@ -118,7 +118,7 @@ function targetPath(job: ImportJob, source: string, episode: number): string {
   return `${folder}/Season ${season}/${title} - S${season}E${number}${suffix}${extension}`;
 }
 
-function matchingVersion(item: PlexMetadata, is4k: boolean, matchPart: (path: string) => boolean): boolean {
+function matchingVersion(item: PlexMetadata, is4k: boolean, matchPart: (path: string, size: number) => boolean): boolean {
   return item.Media?.some((version) => {
     const resolution = version.videoResolution?.trim().toLowerCase();
     const width = Number(version.width) || 0;
@@ -127,7 +127,7 @@ function matchingVersion(item: PlexMetadata, is4k: boolean, matchPart: (path: st
       || (!["8k", "4320", "4320p"].includes(resolution ?? "") && ((width >= 3800 && width < 5000) || (height >= 2000 && height <= 2300)));
     const standard = !ultraHd && !["8k", "4320", "4320p"].includes(resolution ?? "")
       && ((width > 0 && width < 3800) || (height > 0 && height < 2000) || /^(?:sd|(?:480|576|720|1080)p?)$/.test(resolution ?? ""));
-    return (is4k ? ultraHd : standard) && version.Part?.some((part) => Boolean(part.file && matchPart(part.file)));
+    return (is4k ? ultraHd : standard) && version.Part?.some((part) => Boolean(part.file && matchPart(part.file, Number(part.size))));
   }) ?? false;
 }
 
@@ -178,6 +178,19 @@ export async function inspectFulfillmentScope(job: ImportJob, rootId: string, pl
   const visible = new Set(versions.filter(({ metadata }) =>
     matchingVersion(metadata, job.is4k, (path) => withinPlex(scope.plexRoot, path))).map(({ episode }) => episode));
   return { expected, released, visible };
+}
+
+export async function validateUpgradeScope(job: ImportJob, file: ImportFile, plex: ImportPlex) {
+  const scope = await importScope(job, file.rootId, plex);
+  if (scope.localRoot !== file.localRoot || scope.stagingRoot !== file.stagingRoot || scope.plexRoot !== file.plexRoot
+    || scope.sectionKey !== file.sectionKey) throw new NativeError(409, "conflict", "Restore the original approved library and staging configuration before continuing the upgrade.");
+}
+
+export async function verifyUpgradeVersion(job: ImportJob, file: ImportFile, size: number, plex: ImportPlex) {
+  const versions = await libraryVersions(job, file.sectionKey, [file.episode], plex);
+  const expectedPath = plexPathApi(file.plexRoot).join(file.plexRoot, ...file.relativePath.split("/"));
+  return versions.some(({ episode, metadata }) =>
+    episode === file.episode && matchingVersion(metadata, job.is4k, (path, bytes) => bytes === size && isSamePlexPath(path, expectedPath)));
 }
 
 async function processImport(actor: RequestActor, requestId: number, job: ImportJob, file: ImportFile, episodes: number[], plex: ImportPlex, claim?: FulfillmentClaim) {

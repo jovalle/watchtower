@@ -88,6 +88,7 @@ export interface ImportJob extends Omit<ImportJobRow, "is4k"> {
 export interface FulfillmentScope {
   type: RequestTarget["type"];
   is4k: boolean;
+  upgrades?: boolean;
 }
 
 export interface FulfillmentPolicy extends FulfillmentScope {
@@ -101,6 +102,8 @@ export interface FulfillmentClaim extends FulfillmentScope {
   jobId: number;
   attemptId: number;
   failures: number;
+  available: boolean;
+  recoveredCompletion: boolean;
 }
 
 export interface FulfillmentBinding {
@@ -110,6 +113,18 @@ export interface FulfillmentBinding {
   candidate: QualityCandidate & { path: string; transfer?: { size: number; digest: string } };
   profile: { id: string; revision: number; localRevision: number | null };
   decision: unknown;
+}
+
+export interface FulfillmentUpgradePlan {
+  previous: ImportFile;
+  binding: FulfillmentBinding;
+  replacement: { size: number; digest: string };
+}
+
+export interface FulfillmentUpgrade extends FulfillmentUpgradePlan {
+  id: number;
+  state: "planned" | "published" | "verified" | "reverted" | "skipped";
+  startedAt: number;
 }
 
 const schema = `
@@ -193,6 +208,21 @@ const schema = `
     stagedSource TEXT NOT NULL,
     binding TEXT NOT NULL,
     PRIMARY KEY (jobId, episode)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS fulfillment_upgrades (
+    id INTEGER PRIMARY KEY,
+    jobId INTEGER NOT NULL REFERENCES jobs(id),
+    episode INTEGER NOT NULL,
+    candidate TEXT NOT NULL,
+    state TEXT NOT NULL,
+    startedAt INTEGER NOT NULL,
+    finishedAttempt INTEGER,
+    plan TEXT NOT NULL,
+    UNIQUE (jobId, episode, candidate)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS fulfillment_upgrade_events (
+    id INTEGER PRIMARY KEY, upgradeId INTEGER NOT NULL REFERENCES fulfillment_upgrades(id),
+    state TEXT NOT NULL, createdAt INTEGER NOT NULL
   ) STRICT;
   CREATE TABLE IF NOT EXISTS fulfillment_attempts (
     id INTEGER PRIMARY KEY,
@@ -527,14 +557,26 @@ export function claimFulfillment(actor: RequestActor, scopes: FulfillmentScope[]
   if (!scopes.length) return null;
   return transaction((db) => {
     const configured = scopes.map(() => "(j.type = ? AND j.is4k = ?)").join(" OR ");
+    const upgradeScopes = scopes.filter(({ upgrades }) => upgrades);
+    const upgrading = upgradeScopes.map(() => "(j.type = ? AND j.is4k = ?)").join(" OR ") || "0";
     const row = db.prepare(`
       SELECT j.id AS jobId, j.type, j.is4k, j.attempt AS jobRevision, w.attemptId AS previous,
+        j.state = 'available' AS available,
+        (j.state = 'available' AND w.attemptId IS NOT NULL AND (
+          NOT EXISTS (SELECT 1 FROM fulfillment_attempts a WHERE a.jobId = j.id AND a.state = 'succeeded')
+          OR EXISTS (SELECT 1 FROM fulfillment_upgrades u WHERE u.jobId = j.id AND u.state = 'verified' AND u.finishedAttempt = w.attemptId)
+        )) AS recoveredCompletion,
         CASE WHEN w.jobRevision = j.attempt THEN w.failures ELSE 0 END AS failures,
         (SELECT MIN(r.id) FROM request_jobs x JOIN requests r ON r.id = x.requestId
          WHERE x.jobId = j.id AND r.state IN ('approved', 'available')) AS requestId
       FROM jobs j LEFT JOIN fulfillment_work w ON w.jobId = j.id
       WHERE j.server = ? AND (${configured})
-        AND (j.state = 'queued' OR (j.state = 'available' AND w.attemptId IS NOT NULL))
+        AND (j.state = 'queued' OR (j.state = 'available' AND (
+          w.attemptId IS NOT NULL
+          OR EXISTS (SELECT 1 FROM fulfillment_upgrades u WHERE u.jobId = j.id AND u.state IN ('planned', 'published'))
+          OR ((${upgrading}) AND EXISTS (SELECT 1 FROM fulfillment_inputs b JOIN import_files f USING (jobId, episode)
+            WHERE b.jobId = j.id AND f.state = 'verified' AND f.source = b.stagedSource))
+        )))
         AND (w.leaseUntil IS NULL OR w.leaseUntil <= ?)
         AND (w.nextAt IS NULL OR w.nextAt <= ? OR w.jobRevision != j.attempt)
         AND EXISTS (
@@ -547,8 +589,9 @@ export function claimFulfillment(actor: RequestActor, scopes: FulfillmentScope[]
           WHERE f.jobId = j.id AND b.jobId IS NULL
         )
       ORDER BY COALESCE(w.nextAt, 0), j.id LIMIT 1
-    `).get(actor.serverMachineId, ...scopes.flatMap((scope) => [scope.type, Number(scope.is4k)]), now, now) as
-      { jobId: number; type: RequestTarget["type"]; is4k: number; jobRevision: number; previous: number | null; requestId: number; failures: number } | undefined;
+    `).get(actor.serverMachineId, ...scopes.flatMap((scope) => [scope.type, Number(scope.is4k)]),
+      ...upgradeScopes.flatMap((scope) => [scope.type, Number(scope.is4k)]), now, now) as
+      { jobId: number; type: RequestTarget["type"]; is4k: number; jobRevision: number; previous: number | null; requestId: number; failures: number; available: number; recoveredCompletion: number } | undefined;
     if (!row) return null;
     if (row.previous !== null) db.prepare("UPDATE fulfillment_attempts SET state = 'expired', finishedAt = ? WHERE id = ? AND state = 'leased'").run(now, row.previous);
     const attemptId = Number(db.prepare("INSERT INTO fulfillment_attempts (jobId, state, createdAt) VALUES (?, 'leased', ?)").run(row.jobId, now).lastInsertRowid);
@@ -558,7 +601,8 @@ export function claimFulfillment(actor: RequestActor, scopes: FulfillmentScope[]
       ON CONFLICT (jobId) DO UPDATE SET jobRevision = excluded.jobRevision, attemptId = excluded.attemptId,
         leaseUntil = excluded.leaseUntil, nextAt = excluded.nextAt, failures = excluded.failures
     `).run(row.jobId, row.jobRevision, attemptId, now + duration, now, row.failures);
-    return { jobId: row.jobId, type: row.type, is4k: row.is4k === 1, requestId: row.requestId, attemptId, failures: row.failures };
+    return { jobId: row.jobId, type: row.type, is4k: row.is4k === 1, requestId: row.requestId, attemptId,
+      failures: row.failures, available: row.available === 1, recoveredCompletion: row.recoveredCompletion === 1 };
   });
 }
 
@@ -624,8 +668,9 @@ export function finishFulfillment(
     db.prepare("UPDATE fulfillment_attempts SET state = ?, finishedAt = ? WHERE id = ?").run(outcome, now, claim.attemptId);
     db.prepare("UPDATE fulfillment_work SET attemptId = NULL, leaseUntil = 0, nextAt = ?, failures = ? WHERE jobId = ?")
       .run(nextAt, failures, claim.jobId);
-    if (outcome === "failed") {
-      db.prepare("UPDATE jobs SET state = 'failed' WHERE id = ? AND state = 'queued'").run(claim.jobId);
+    if (outcome === "failed" && !claim.available) {
+      const jobUpdate = db.prepare("UPDATE jobs SET state = 'failed' WHERE id = ? AND state = 'queued'").run(claim.jobId);
+      if (!jobUpdate.changes) return true;
       const rows = db.prepare(`
         SELECT r.id FROM requests r JOIN request_jobs x ON x.requestId = r.id
         WHERE x.jobId = ? AND r.state = 'approved'
@@ -726,6 +771,75 @@ export function finishSeriesMonitoring(actor: RequestActor, claim: SeriesMonitor
     }
     db.prepare("UPDATE series_checks SET seen = ?, claimedAt = NULL, nextAt = ? WHERE requestId = ?")
       .run(JSON.stringify([...new Set([...known, ...releasedSeasons])].sort((a, b) => a - b)), claim.claimedAt + SERIES_RECHECK_MS, row.id);
+    return true;
+  });
+}
+
+
+interface UpgradeRow {
+  id: number;
+  state: FulfillmentUpgrade["state"];
+  startedAt: number;
+  plan: string;
+}
+
+function upgradeRecord(row: UpgradeRow): FulfillmentUpgrade {
+  return { ...JSON.parse(row.plan) as FulfillmentUpgradePlan, id: row.id, state: row.state, startedAt: row.startedAt };
+}
+
+export function fulfillmentUpgrades(actor: RequestActor, claim: FulfillmentClaim, now: number): FulfillmentUpgrade[] {
+  return withQueue((db) => {
+    if (!activeFulfillment(db, actor, claim, now)) throw new NativeError(409, "conflict", "This fulfillment lease is no longer active.");
+    return (db.prepare("SELECT id, state, startedAt, plan FROM fulfillment_upgrades WHERE jobId = ? ORDER BY id DESC")
+      .all(claim.jobId) as unknown as UpgradeRow[]).map(upgradeRecord);
+  });
+}
+
+export function planFulfillmentUpgrade(actor: RequestActor, claim: FulfillmentClaim, now: number, plan: FulfillmentUpgradePlan): FulfillmentUpgrade {
+  return transaction((db) => {
+    if (!claim.available || !activeFulfillment(db, actor, claim, now)) throw new NativeError(409, "conflict", "This upgrade lease is no longer active.");
+    const input = db.prepare(`
+      SELECT f.id, f.digest FROM import_files f JOIN fulfillment_inputs b USING (jobId, episode)
+      WHERE f.id = ? AND f.jobId = ? AND f.episode = ? AND f.state = 'verified' AND f.source = b.stagedSource
+    `).get(plan.previous.id, claim.jobId, plan.binding.episode);
+    if (!input || input.digest !== plan.previous.digest) throw new NativeError(409, "conflict", "The verified import changed before the upgrade was planned.");
+    const state = plan.previous.size === plan.replacement.size ? "skipped" : "planned";
+    const id = Number(db.prepare(`
+      INSERT INTO fulfillment_upgrades (jobId, episode, candidate, state, startedAt, plan)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(claim.jobId, plan.binding.episode, plan.binding.candidate.id, state, now, JSON.stringify(plan)).lastInsertRowid);
+    db.prepare("INSERT INTO fulfillment_upgrade_events (upgradeId, state, createdAt) VALUES (?, ?, ?)").run(id, state, now);
+    return { ...plan, id, state, startedAt: now };
+  });
+}
+
+export function advanceFulfillmentUpgrade(
+  actor: RequestActor, claim: FulfillmentClaim, now: number, id: number,
+  next: "published" | "verified" | "reverted",
+): boolean {
+  return transaction((db) => {
+    if (!claim.available || !activeFulfillment(db, actor, claim, now)) {
+      throw new NativeError(409, "conflict", "This upgrade lease is no longer active.");
+    }
+    const row = db.prepare("SELECT id, state, startedAt, plan FROM fulfillment_upgrades WHERE id = ? AND jobId = ?")
+      .get(id, claim.jobId) as unknown as UpgradeRow | undefined;
+    if (!row) throw new NativeError(404, "not_found", "The recorded upgrade is unavailable.");
+    if (row.state === next) return true;
+    if ((row.state !== "planned" && row.state !== "published") || (next === "verified" && row.state !== "published")) return false;
+    const upgrade = upgradeRecord(row);
+    if (next === "verified") {
+      const file = db.prepare(`
+        UPDATE import_files SET source = ?, size = ?, digest = ?
+        WHERE id = ? AND jobId = ? AND digest = ? AND state = 'verified'
+      `).run(upgrade.binding.stagedSource, upgrade.replacement.size, upgrade.replacement.digest,
+        upgrade.previous.id, claim.jobId, upgrade.previous.digest);
+      if (!file.changes) throw new NativeError(409, "conflict", "The original import record changed during the upgrade.");
+      db.prepare("UPDATE fulfillment_inputs SET stagedSource = ?, binding = ? WHERE jobId = ? AND episode = ?")
+        .run(upgrade.binding.stagedSource, JSON.stringify(upgrade.binding), claim.jobId, upgrade.binding.episode);
+    }
+    db.prepare("UPDATE fulfillment_upgrades SET state = ?, finishedAttempt = ? WHERE id = ?")
+      .run(next, next === "published" ? null : claim.attemptId, id);
+    db.prepare("INSERT INTO fulfillment_upgrade_events (upgradeId, state, createdAt) VALUES (?, ?, ?)").run(id, next, now);
     return true;
   });
 }
