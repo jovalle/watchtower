@@ -1,3 +1,4 @@
+import type { QualityCandidate, QualityProfile } from "~/lib/quality/profile";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -83,6 +84,32 @@ export interface ImportJob extends Omit<ImportJobRow, "is4k"> {
   files: ImportFile[];
 }
 
+export interface FulfillmentScope {
+  type: RequestTarget["type"];
+  is4k: boolean;
+}
+
+export interface FulfillmentPolicy extends FulfillmentScope {
+  rootId: string;
+  profile: QualityProfile;
+}
+
+export interface FulfillmentClaim extends FulfillmentScope {
+  requestId: number;
+  jobId: number;
+  attemptId: number;
+  failures: number;
+}
+
+export interface FulfillmentBinding {
+  rootId: string;
+  episode: number;
+  stagedSource: string;
+  candidate: QualityCandidate & { path: string };
+  profile: { id: string; revision: number; localRevision: number | null };
+  decision: unknown;
+}
+
 const schema = `
   CREATE TABLE IF NOT EXISTS requests (
     id INTEGER PRIMARY KEY,
@@ -147,6 +174,34 @@ const schema = `
     actor TEXT NOT NULL,
     state TEXT NOT NULL,
     createdAt INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS fulfillment_policies (
+    jobId INTEGER PRIMARY KEY REFERENCES jobs(id),
+    policy TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS fulfillment_inputs (
+    jobId INTEGER NOT NULL REFERENCES jobs(id),
+    episode INTEGER NOT NULL,
+    stagedSource TEXT NOT NULL,
+    binding TEXT NOT NULL,
+    PRIMARY KEY (jobId, episode)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS fulfillment_attempts (
+    id INTEGER PRIMARY KEY,
+    jobId INTEGER NOT NULL REFERENCES jobs(id),
+    state TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    finishedAt INTEGER,
+    reportedAt INTEGER
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS fulfillment_outcomes ON fulfillment_attempts(state, reportedAt, id);
+  CREATE TABLE IF NOT EXISTS fulfillment_work (
+    jobId INTEGER PRIMARY KEY REFERENCES jobs(id),
+    jobRevision INTEGER NOT NULL,
+    attemptId INTEGER REFERENCES fulfillment_attempts(id),
+    leaseUntil INTEGER NOT NULL,
+    nextAt INTEGER NOT NULL,
+    failures INTEGER NOT NULL
   ) STRICT;
   CREATE TABLE IF NOT EXISTS notification_reads (
     eventId INTEGER PRIMARY KEY REFERENCES transitions(id)
@@ -368,8 +423,9 @@ function importEvent(db: DatabaseSync, actor: RequestActor, fileId: number, stat
     .run(fileId, actor.userId, state, Date.now());
 }
 
-export function planImport(actor: RequestActor, requestId: number, jobId: number, plan: ImportFilePlan): ImportFile {
+export function planImport(actor: RequestActor, requestId: number, jobId: number, plan: ImportFilePlan, attemptId?: number): ImportFile {
   return transaction((db) => {
+    assertImportLease(db, jobId, attemptId);
     const job = importJob(db, actor, requestId, jobId);
     if (job.files.some((file) => file.rootId !== plan.rootId || file.localRoot !== plan.localRoot
       || file.plexRoot !== plan.plexRoot || file.sectionKey !== plan.sectionKey)) {
@@ -391,8 +447,9 @@ export function planImport(actor: RequestActor, requestId: number, jobId: number
   });
 }
 
-export function markImportPublished(actor: RequestActor, requestId: number, jobId: number, fileId: number): ImportFile {
+export function markImportPublished(actor: RequestActor, requestId: number, jobId: number, fileId: number, attemptId?: number): ImportFile {
   return transaction((db) => {
+    assertImportLease(db, jobId, attemptId);
     const file = importJob(db, actor, requestId, jobId).files.find(({ id }) => id === fileId);
     if (!file) throw new NativeError(404, "not_found", "Import file not found in this job.");
     if (file.state !== "planned") return file;
@@ -402,8 +459,9 @@ export function markImportPublished(actor: RequestActor, requestId: number, jobI
   });
 }
 
-export function confirmImportedFile(actor: RequestActor, requestId: number, jobId: number, fileId: number, scopeComplete: boolean) {
+export function confirmImportedFile(actor: RequestActor, requestId: number, jobId: number, fileId: number, scopeComplete: boolean, attemptId?: number) {
   return transaction((db) => {
+    assertImportLease(db, jobId, attemptId);
     const job = importJob(db, actor, requestId, jobId);
     const file = job.files.find(({ id }) => id === fileId);
     if (!file || file.state === "planned") throw new NativeError(409, "conflict", "Publish the import before verifying it in Plex.");
@@ -412,22 +470,179 @@ export function confirmImportedFile(actor: RequestActor, requestId: number, jobI
       importEvent(db, actor, fileId, "verified");
     }
     const canComplete = scopeComplete && job.files.every((other) => other.id === fileId || other.state === "verified");
-    if (canComplete) {
-      db.prepare("UPDATE jobs SET state = 'available' WHERE id = ?").run(jobId);
-      const linked = db.prepare(`
-        SELECT requests.id FROM requests JOIN request_jobs link ON link.requestId = requests.id
-        WHERE link.jobId = ? AND requests.server = ? AND requests.state = 'approved'
-        AND NOT EXISTS (
-          SELECT 1 FROM request_jobs required JOIN jobs j ON required.jobId = j.id
-          WHERE required.requestId = requests.id AND j.state != 'available'
+    if (canComplete) updateVerifiedJob(db, actor, jobId);
+    return { fileId, state: "verified" as const, jobAvailable: canComplete || job.state === "available" };
+  });
+}
+
+
+function updateVerifiedJob(db: DatabaseSync, actor: RequestActor, jobId: number) {
+  db.prepare("UPDATE jobs SET state = 'available' WHERE id = ?").run(jobId);
+  const linked = db.prepare(`
+    SELECT requests.id FROM requests JOIN request_jobs link ON link.requestId = requests.id
+    WHERE link.jobId = ? AND requests.server = ? AND requests.state = 'approved'
+    AND NOT EXISTS (
+      SELECT 1 FROM request_jobs required JOIN jobs j ON required.jobId = j.id
+      WHERE required.requestId = requests.id AND j.state != 'available'
+    )
+  `).all(jobId, actor.serverMachineId) as Array<{ id: number }>;
+  const update = db.prepare("UPDATE requests SET state = 'available' WHERE id = ?");
+  for (const { id } of linked) {
+    update.run(id);
+    appendTransition(db, id, actor, "available", Date.now());
+  }
+}
+
+export function confirmVerifiedJob(actor: RequestActor, claim: FulfillmentClaim) {
+  return transaction((db) => {
+    assertImportLease(db, claim.jobId, claim.attemptId);
+    const job = importJob(db, actor, claim.requestId, claim.jobId);
+    if (job.files.some((file) => file.state !== "verified")) return false;
+    updateVerifiedJob(db, actor, job.id);
+    return true;
+  });
+}
+
+function assertImportLease(db: DatabaseSync, jobId: number, attemptId?: number) {
+  const work = db.prepare("SELECT attemptId FROM fulfillment_work WHERE jobId = ? AND leaseUntil > ?").get(jobId, Date.now());
+  if ((work?.attemptId ?? undefined) !== attemptId) {
+    throw new NativeError(409, "conflict", "The import is reserved for another fulfillment attempt.");
+  }
+}
+
+export function claimFulfillment(actor: RequestActor, scopes: FulfillmentScope[], now: number, duration: number): FulfillmentClaim | null {
+  requireImportOwner(actor);
+  if (!scopes.length) return null;
+  return transaction((db) => {
+    const configured = scopes.map(() => "(j.type = ? AND j.is4k = ?)").join(" OR ");
+    const row = db.prepare(`
+      SELECT j.id AS jobId, j.type, j.is4k, j.attempt AS jobRevision, w.attemptId AS previous,
+        CASE WHEN w.jobRevision = j.attempt THEN w.failures ELSE 0 END AS failures,
+        (SELECT MIN(r.id) FROM request_jobs x JOIN requests r ON r.id = x.requestId
+         WHERE x.jobId = j.id AND r.state IN ('approved', 'available')) AS requestId
+      FROM jobs j LEFT JOIN fulfillment_work w ON w.jobId = j.id
+      WHERE j.server = ? AND (${configured})
+        AND (j.state = 'queued' OR (j.state = 'available' AND w.attemptId IS NOT NULL))
+        AND (w.leaseUntil IS NULL OR w.leaseUntil <= ?)
+        AND (w.nextAt IS NULL OR w.nextAt <= ? OR w.jobRevision != j.attempt)
+        AND EXISTS (
+          SELECT 1 FROM request_jobs x JOIN requests r ON r.id = x.requestId
+          WHERE x.jobId = j.id AND r.state IN ('approved', 'available')
         )
-      `).all(jobId, actor.serverMachineId) as Array<{ id: number }>;
-      const update = db.prepare("UPDATE requests SET state = 'available' WHERE id = ?");
-      for (const { id } of linked) {
+        AND NOT EXISTS (
+          SELECT 1 FROM import_files f LEFT JOIN fulfillment_inputs b
+            ON b.jobId = f.jobId AND b.episode = f.episode AND b.stagedSource = f.source
+          WHERE f.jobId = j.id AND b.jobId IS NULL
+        )
+      ORDER BY COALESCE(w.nextAt, 0), j.id LIMIT 1
+    `).get(actor.serverMachineId, ...scopes.flatMap((scope) => [scope.type, Number(scope.is4k)]), now, now) as
+      { jobId: number; type: RequestTarget["type"]; is4k: number; jobRevision: number; previous: number | null; requestId: number; failures: number } | undefined;
+    if (!row) return null;
+    if (row.previous !== null) db.prepare("UPDATE fulfillment_attempts SET state = 'expired', finishedAt = ? WHERE id = ? AND state = 'leased'").run(now, row.previous);
+    const attemptId = Number(db.prepare("INSERT INTO fulfillment_attempts (jobId, state, createdAt) VALUES (?, 'leased', ?)").run(row.jobId, now).lastInsertRowid);
+    db.prepare(`
+      INSERT INTO fulfillment_work (jobId, jobRevision, attemptId, leaseUntil, nextAt, failures)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (jobId) DO UPDATE SET jobRevision = excluded.jobRevision, attemptId = excluded.attemptId,
+        leaseUntil = excluded.leaseUntil, nextAt = excluded.nextAt, failures = excluded.failures
+    `).run(row.jobId, row.jobRevision, attemptId, now + duration, now, row.failures);
+    return { jobId: row.jobId, type: row.type, is4k: row.is4k === 1, requestId: row.requestId, attemptId, failures: row.failures };
+  });
+}
+
+function activeFulfillment(db: DatabaseSync, actor: RequestActor, claim: FulfillmentClaim, now: number): boolean {
+  requireImportOwner(actor);
+  return Boolean(db.prepare(`
+    SELECT 1 FROM fulfillment_work w JOIN jobs j ON j.id = w.jobId
+    JOIN request_jobs x ON x.jobId = j.id JOIN requests r ON r.id = x.requestId
+    WHERE w.jobId = ? AND w.attemptId = ? AND w.leaseUntil > ? AND j.server = ?
+      AND x.requestId = ? AND j.state IN ('queued', 'available') AND r.state IN ('approved', 'available')
+  `).get(claim.jobId, claim.attemptId, now, actor.serverMachineId, claim.requestId));
+}
+
+export function assertFulfillment(actor: RequestActor, claim: FulfillmentClaim, now: number): void {
+  if (!withQueue((db) => activeFulfillment(db, actor, claim, now))) {
+    throw new NativeError(409, "conflict", "This fulfillment lease is no longer active.");
+  }
+}
+
+export function renewFulfillment(actor: RequestActor, claim: FulfillmentClaim, now: number, duration: number): void {
+  transaction((db) => {
+    if (activeFulfillment(db, actor, claim, now)) {
+      db.prepare("UPDATE fulfillment_work SET leaseUntil = ? WHERE jobId = ? AND attemptId = ?").run(now + duration, claim.jobId, claim.attemptId);
+    }
+  });
+}
+
+export function bindFulfillmentPolicy(actor: RequestActor, claim: FulfillmentClaim, now: number, policy: FulfillmentPolicy): FulfillmentPolicy {
+  return transaction((db) => {
+    if (!activeFulfillment(db, actor, claim, now)) throw new NativeError(409, "conflict", "This fulfillment lease is no longer active.");
+    const old = db.prepare("SELECT policy FROM fulfillment_policies WHERE jobId = ?").get(claim.jobId);
+    if (old) return JSON.parse(String(old.policy)) as FulfillmentPolicy;
+    db.prepare("INSERT INTO fulfillment_policies (jobId, policy) VALUES (?, ?)").run(claim.jobId, JSON.stringify(policy));
+    return policy;
+  });
+}
+
+export function fulfillmentInputs(actor: RequestActor, claim: FulfillmentClaim, now: number): FulfillmentBinding[] {
+  return withQueue((db) => {
+    if (!activeFulfillment(db, actor, claim, now)) throw new NativeError(409, "conflict", "This fulfillment lease is no longer active.");
+    const rows = db.prepare("SELECT binding FROM fulfillment_inputs WHERE jobId = ?").all(claim.jobId);
+    return rows.map((row) => JSON.parse(String(row.binding)) as FulfillmentBinding);
+  });
+}
+
+export function bindFulfillmentInput(actor: RequestActor, claim: FulfillmentClaim, now: number, binding: FulfillmentBinding): FulfillmentBinding {
+  return transaction((db) => {
+    if (!activeFulfillment(db, actor, claim, now)) throw new NativeError(409, "conflict", "This fulfillment lease is no longer active.");
+    const old = db.prepare("SELECT binding FROM fulfillment_inputs WHERE jobId = ? AND episode = ?").get(claim.jobId, binding.episode);
+    if (old) return JSON.parse(String(old.binding)) as FulfillmentBinding;
+    db.prepare("INSERT INTO fulfillment_inputs (jobId, episode, stagedSource, binding) VALUES (?, ?, ?, ?)")
+      .run(claim.jobId, binding.episode, binding.stagedSource, JSON.stringify(binding));
+    return binding;
+  });
+}
+
+export function finishFulfillment(
+  actor: RequestActor, claim: FulfillmentClaim, outcome: "waiting" | "retry" | "succeeded" | "failed", now: number, nextAt: number,
+): boolean {
+  return transaction((db) => {
+    if (!activeFulfillment(db, actor, claim, now)) return false;
+    const failures = outcome === "retry" || outcome === "failed" ? claim.failures + 1 : 0;
+    db.prepare("UPDATE fulfillment_attempts SET state = ?, finishedAt = ? WHERE id = ?").run(outcome, now, claim.attemptId);
+    db.prepare("UPDATE fulfillment_work SET attemptId = NULL, leaseUntil = 0, nextAt = ?, failures = ? WHERE jobId = ?")
+      .run(nextAt, failures, claim.jobId);
+    if (outcome === "failed") {
+      db.prepare("UPDATE jobs SET state = 'failed' WHERE id = ? AND state = 'queued'").run(claim.jobId);
+      const rows = db.prepare(`
+        SELECT r.id FROM requests r JOIN request_jobs x ON x.requestId = r.id
+        WHERE x.jobId = ? AND r.state = 'approved'
+      `).all(claim.jobId) as Array<{ id: number }>;
+      const update = db.prepare("UPDATE requests SET state = 'failed' WHERE id = ?");
+      for (const { id } of rows) {
         update.run(id);
-        appendTransition(db, id, actor, "available", Date.now());
+        appendTransition(db, id, actor, "failed", now);
       }
     }
-    return { fileId, state: "verified" as const, jobAvailable: canComplete || job.state === "available" };
+    return true;
+  });
+}
+
+
+export function pendingFulfillmentOutcomes(actor: RequestActor): Array<{ id: number; result: "succeeded" | "failed" }> {
+  requireImportOwner(actor);
+  return withQueue((db) => db.prepare(`
+    SELECT a.id, a.state AS result FROM fulfillment_attempts a JOIN jobs j ON a.jobId = j.id
+    WHERE j.server = ? AND a.state IN ('succeeded', 'failed') AND a.reportedAt IS NULL ORDER BY a.id LIMIT 50
+  `).all(actor.serverMachineId) as Array<{ id: number; result: "succeeded" | "failed" }>);
+}
+
+export function markFulfillmentReported(actor: RequestActor, id: number, now: number): void {
+  requireImportOwner(actor);
+  transaction((db) => {
+    db.prepare(`
+      UPDATE fulfillment_attempts SET reportedAt = ? WHERE id = ? AND reportedAt IS NULL
+        AND state IN ('succeeded', 'failed') AND jobId IN (SELECT id FROM jobs WHERE server = ?)
+    `).run(now, id, actor.serverMachineId);
   });
 }

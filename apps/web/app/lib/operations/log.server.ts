@@ -19,6 +19,7 @@ type LogEvent =
   | ({ subsystem: "http"; event: "request.completed" } & RequestFields)
   | { subsystem: "plex"; event: "collector.unavailable" | "collector.recovered" | "collector.incomplete" }
   | { subsystem: "storage"; event: "operations.unavailable" }
+  | { subsystem: "requests"; event: "fulfillment.unavailable" }
   | { subsystem: "server"; event: "server.started" | "server.failed" }
   | { subsystem: "playback"; event: "timeline.accepted"; source: typeof sources[number]; state: PlaybackState };
 
@@ -104,6 +105,7 @@ function allowlisted(entry: OperationsLog): OperationsLog {
   if (entry.event === "server.started" || entry.event === "server.failed") {
     return { ...base, subsystem: "server", event: entry.event };
   }
+  if (entry.event === "fulfillment.unavailable") return { ...base, subsystem: "requests", event: entry.event };
   return { ...base, subsystem: "storage", event: "operations.unavailable" };
 }
 

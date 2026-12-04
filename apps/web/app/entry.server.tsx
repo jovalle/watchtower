@@ -6,6 +6,7 @@ import { isbot } from "isbot";
 import { renderToPipeableStream } from "react-dom/server";
 import { scheduleArtworkWarm } from "~/lib/cache/warmer.server";
 
+export { startFulfillment } from "~/lib/requests/fulfillment.server";
 export { startOperations, recordOperationsHttp, recordOperationsStartup } from "~/lib/operations/runtime.server";
 
 if (process.env.NODE_ENV === "production") {

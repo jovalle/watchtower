@@ -22,10 +22,10 @@ async function start() {
   // eslint-disable-next-line import/no-unresolved
   const build = await import("./build/server/index.js");
 
-  const { startOperations, recordOperationsHttp, recordOperationsStartup } = build.entry.module as Pick<
+  const { startOperations, recordOperationsHttp, recordOperationsStartup, startFulfillment } = build.entry.module as Pick<
     typeof import("./app/lib/operations/runtime.server"),
     "startOperations" | "recordOperationsHttp" | "recordOperationsStartup"
-  >;
+  > & Pick<typeof import("./app/lib/requests/fulfillment.server"), "startFulfillment">;
 
   // Trust proxy for correct IP detection behind reverse proxy
   app.set("trust proxy", true);
@@ -84,6 +84,7 @@ async function start() {
 
   const server = app.listen(PORT, () => {
     server.once("close", startOperations());
+    server.once("close", startFulfillment());
     recordOperationsStartup();
   });
   server.on("error", reportStartupFailure);

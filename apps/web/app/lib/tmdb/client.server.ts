@@ -224,7 +224,7 @@ export class TMDBClient {
   }
 
   async getRequestSeason(id: number, season: number) {
-    return this.request<{ season_number: number; episodes: Array<{ episode_number: number }> }>(`/tv/${id}/season/${season}`);
+    return this.request<{ season_number: number; episodes: Array<{ episode_number: number; air_date?: string | null }> }>(`/tv/${id}/season/${season}`);
   }
 
   async getTitleCast(

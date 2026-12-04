@@ -128,14 +128,21 @@ export function configureOperationsAlert(serverMachineId: string, ruleId: AlertR
   getStore().alerts.configure(serverMachineId, ruleId, settings, actorId, Date.now());
 }
 
+export function recordOperationsFulfillmentUnavailable(): void {
+  log({ timestampMs: Date.now(), level: "error", subsystem: "requests",
+    event: "fulfillment.unavailable", correlationId: operationCorrelationId() });
+}
+
 export function recordOperationsJobOutcome({ serverMachineId, attemptId, result }: {
   serverMachineId: string;
   attemptId: string;
   result: JobOutcome;
-}): void {
+}): boolean {
   try {
     getStore().alerts.recordJobOutcome(serverMachineId, attemptId, result, Date.now());
+    return true;
   } catch {
     reportStorageError();
+    return false;
   }
 }

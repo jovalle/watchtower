@@ -5,8 +5,8 @@ import { NativeError } from "~/lib/native/http.server";
 import { createTMDBClient } from "~/lib/tmdb/client.server";
 import { directory, fingerprint, matchingFile, publishFile, sourceSegments, within } from "./files.server";
 import {
-  confirmImportedFile, importJobs, markImportPublished, planImport,
-  type ImportFile, type ImportJob, type RequestActor,
+  assertFulfillment, confirmImportedFile, importJobs, markImportPublished, planImport,
+  type FulfillmentClaim, type ImportFile, type ImportJob, type RequestActor,
 } from "./store.server";
 
 export type ImportPlex = Pick<PlexClient, "getLibraries" | "getLibraryItems" | "getMetadata" | "getAllLeaves">;
@@ -56,6 +56,7 @@ function plexData<T>(result: PlexResult<T>): T {
 
 function withinPlex(root: string, path: string) {
   const api = plexPathApi(root);
+  if (!api.isAbsolute(path)) return false;
   const rel = api.relative(root, path);
   return !api.isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${api.sep}`);
 }
@@ -90,16 +91,19 @@ function getJob(actor: RequestActor, requestId: number, jobId: number) {
   return job;
 }
 
-async function expectedEpisodes(job: ImportJob): Promise<number[]> {
+async function seasonEpisodes(job: ImportJob): Promise<Array<{ number: number; date: string | null }>> {
   if (job.type === "movie") return [];
   const season = await createTMDBClient()?.getRequestSeason(job.tmdbId, job.season);
   if (season?.success && season.data.season_number === job.season && Array.isArray(season.data.episodes)) {
-    const episodes = season.data.episodes.map(({ episode_number }) => episode_number);
-    if (episodes.length && episodes.every((number) => Number.isSafeInteger(number) && number >= 0)) {
-      return [...new Set(episodes)];
-    }
+    const episodes = season.data.episodes.map(({ episode_number, air_date }) => ({ number: episode_number, date: air_date ?? null }));
+    if (episodes.length && episodes.every(({ number }) => Number.isSafeInteger(number) && number >= 0)
+      && new Set(episodes.map(({ number }) => number)).size === episodes.length) return episodes;
   }
   throw new NativeError(503, "upstream_unavailable", "TMDB could not verify the episode scope. Try again later.", true, 15);
+}
+
+async function expectedEpisodes(job: ImportJob) {
+  return (await seasonEpisodes(job)).map(({ number }) => number);
 }
 
 function targetPath(job: ImportJob, source: string, episode: number): string {
@@ -114,7 +118,7 @@ function targetPath(job: ImportJob, source: string, episode: number): string {
   return `${folder}/Season ${season}/${title} - S${season}E${number}${suffix}${extension}`;
 }
 
-function matchingVersion(item: PlexMetadata, is4k: boolean, expectedPath?: string): boolean {
+function matchingVersion(item: PlexMetadata, is4k: boolean, matchPart: (path: string) => boolean): boolean {
   return item.Media?.some((version) => {
     const resolution = version.videoResolution?.trim().toLowerCase();
     const width = Number(version.width) || 0;
@@ -123,64 +127,79 @@ function matchingVersion(item: PlexMetadata, is4k: boolean, expectedPath?: strin
       || (!["8k", "4320", "4320p"].includes(resolution ?? "") && ((width >= 3800 && width < 5000) || (height >= 2000 && height <= 2300)));
     const standard = !ultraHd && !["8k", "4320", "4320p"].includes(resolution ?? "")
       && ((width > 0 && width < 3800) || (height > 0 && height < 2000) || /^(?:sd|(?:480|576|720|1080)p?)$/.test(resolution ?? ""));
-    return (is4k ? ultraHd : standard) && version.Part?.some((part) => Boolean(part.file && (!expectedPath || isSamePlexPath(part.file, expectedPath))));
+    return (is4k ? ultraHd : standard) && version.Part?.some((part) => Boolean(part.file && matchPart(part.file)));
   }) ?? false;
 }
 
-async function verifyPlex(job: ImportJob, file: ImportFile, episodes: number[], plex: ImportPlex) {
+async function libraryVersions(job: ImportJob, sectionKey: string, episodes: number[], plex: ImportPlex) {
   const kind = job.type === "movie" ? "movie" : "show";
   const guid = `tmdb://${job.tmdbId}`;
-  const candidates = plexData(await plex.getLibraryItems(file.sectionKey, { all: true, includeGuids: true }))
+  const candidates = plexData(await plex.getLibraryItems(sectionKey, { all: true, includeGuids: true }))
     .filter((item) => item.type === kind && (item.guid === guid || item.Guid?.some(({ id }) => id === guid)));
-  const expectedPath = plexPathApi(file.plexRoot).join(file.plexRoot, ...file.relativePath.split("/"));
-  let matchedFile = false;
-  let scopeComplete = false;
+  const versions: Array<{ episode: number; metadata: PlexMetadata }> = [];
   for (const candidate of candidates) {
     if (kind === "movie") {
       const metadata = plexData(await plex.getMetadata(candidate.ratingKey));
-      if (metadata.ratingKey === candidate.ratingKey && metadata.type === "movie" && matchingVersion(metadata, job.is4k, expectedPath)) {
-        return { matchedFile: true, scopeComplete: true };
-      }
+      if (metadata.ratingKey === candidate.ratingKey && metadata.type === "movie") versions.push({ episode: -1, metadata });
       continue;
     }
     const leaves = plexData(await plex.getAllLeaves(candidate.ratingKey)).filter((item) =>
       item.type === "episode" && item.parentIndex === job.season && item.index !== undefined && episodes.includes(item.index));
-    const visible = new Set<number>();
-    let found = false;
     for (let i = 0; i < leaves.length; i += 8) {
       const batch = await Promise.all(leaves.slice(i, i + 8).map(async (leaf) => {
         const metadata = leaf as PlexMetadata;
-        return metadata.Media?.length && leaf.index !== file.episode ? metadata : plexData(await plex.getMetadata(leaf.ratingKey));
+        return metadata.Media?.length ? metadata : plexData(await plex.getMetadata(leaf.ratingKey));
       }));
       for (const metadata of batch) {
         if (metadata.type !== "episode" || metadata.parentIndex !== job.season || metadata.grandparentRatingKey !== candidate.ratingKey
           || metadata.index === undefined || !episodes.includes(metadata.index)) continue;
-        if (matchingVersion(metadata, job.is4k)) visible.add(metadata.index);
-        if (metadata.index === file.episode && matchingVersion(metadata, job.is4k, expectedPath)) found = true;
+        versions.push({ episode: metadata.index, metadata });
       }
     }
-    matchedFile ||= found;
-    scopeComplete ||= found && episodes.every((episode) => visible.has(episode));
   }
+  return versions;
+}
+
+async function verifyPlex(job: ImportJob, file: ImportFile, episodes: number[], plex: ImportPlex) {
+  const versions = await libraryVersions(job, file.sectionKey, episodes, plex);
+  const expectedPath = plexPathApi(file.plexRoot).join(file.plexRoot, ...file.relativePath.split("/"));
+  const matchedFile = versions.some(({ episode, metadata }) =>
+    episode === file.episode && matchingVersion(metadata, job.is4k, (path) => isSamePlexPath(path, expectedPath)));
+  const scopeComplete = matchedFile && episodes.every((expected) => versions.some(({ episode, metadata }) =>
+    episode === expected && matchingVersion(metadata, job.is4k, (path) => withinPlex(file.plexRoot, path))));
   return { matchedFile, scopeComplete };
 }
 
-async function processImport(actor: RequestActor, requestId: number, job: ImportJob, file: ImportFile, episodes: number[], plex: ImportPlex) {
+export async function inspectFulfillmentScope(job: ImportJob, rootId: string, plex: ImportPlex, today: string) {
+  const [scope, season] = await Promise.all([importScope(job, rootId, plex), seasonEpisodes(job)]);
+  const expected = job.type === "movie" ? [-1] : season.map(({ number }) => number);
+  const released = job.type === "movie" ? expected : season.filter(({ date }) => date && /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= today).map(({ number }) => number);
+  const versions = await libraryVersions(job, scope.sectionKey, expected, plex);
+  const visible = new Set(versions.filter(({ metadata }) =>
+    matchingVersion(metadata, job.is4k, (path) => withinPlex(scope.plexRoot, path))).map(({ episode }) => episode));
+  return { expected, released, visible };
+}
+
+async function processImport(actor: RequestActor, requestId: number, job: ImportJob, file: ImportFile, episodes: number[], plex: ImportPlex, claim?: FulfillmentClaim) {
   const target = join(file.localRoot, ...file.relativePath.split("/"));
-  const recheck = () => getJob(actor, requestId, job.id);
+  const recheck = () => {
+    if (claim) assertFulfillment(actor, claim, Date.now());
+    getJob(actor, requestId, job.id);
+  };
+  recheck();
   if (file.state === "planned") {
     const source = join(file.stagingRoot, ...sourceSegments(file.source));
     if (!await matchingFile(target, file)) await publishFile(source, target, file.localRoot, file, recheck);
-    file = markImportPublished(actor, requestId, job.id, file.id);
+    file = markImportPublished(actor, requestId, job.id, file.id, claim?.attemptId);
   } else if (!await matchingFile(target, file)) {
     throw new NativeError(409, "conflict", "The published file is missing. Restore it to the approved path before verifying.");
   }
   const verification = await verifyPlex(job, file, episodes, plex);
   if (!verification.matchedFile) return { fileId: file.id, state: file.state, jobAvailable: false };
-  return confirmImportedFile(actor, requestId, job.id, file.id, verification.scopeComplete);
+  return confirmImportedFile(actor, requestId, job.id, file.id, verification.scopeComplete, claim?.attemptId);
 }
 
-export async function startImport(actor: RequestActor, requestId: number, jobId: number, selection: ImportSelection, plex: ImportPlex) {
+export async function startImport(actor: RequestActor, requestId: number, jobId: number, selection: ImportSelection, plex: ImportPlex, claim?: FulfillmentClaim) {
   const job = getJob(actor, requestId, jobId);
   const segments = sourceSegments(selection.source);
   const [scope, episodes] = await Promise.all([importScope(job, selection.rootId, plex), expectedEpisodes(job)]);
@@ -193,11 +212,11 @@ export async function startImport(actor: RequestActor, requestId: number, jobId:
     if (error.code !== "ENOENT") throw error;
     throw new NativeError(400, "invalid_request", "The staged media file was not found.");
   });
-  const file = planImport(actor, requestId, jobId, { ...scope, ...stamp, episode, source: selection.source, relativePath: targetPath(job, selection.source, episode) });
-  return processImport(actor, requestId, job, file, episodes, plex);
+  const file = planImport(actor, requestId, jobId, { ...scope, ...stamp, episode, source: selection.source, relativePath: targetPath(job, selection.source, episode) }, claim?.attemptId);
+  return processImport(actor, requestId, job, file, episodes, plex, claim);
 }
 
-export async function resumeImport(actor: RequestActor, requestId: number, jobId: number, fileId: number, plex: ImportPlex) {
+export async function resumeImport(actor: RequestActor, requestId: number, jobId: number, fileId: number, plex: ImportPlex, claim?: FulfillmentClaim) {
   const job = getJob(actor, requestId, jobId);
   const file = job.files.find(({ id }) => id === fileId);
   if (!file) throw new NativeError(404, "not_found", "Import file not found in this job.");
@@ -208,5 +227,5 @@ export async function resumeImport(actor: RequestActor, requestId: number, jobId
   if (job.type === "tv" && !episodes.includes(file.episode)) {
     throw new NativeError(409, "conflict", "TMDB no longer lists this episode in the requested season.");
   }
-  return processImport(actor, requestId, job, file, episodes, plex);
+  return processImport(actor, requestId, job, file, episodes, plex, claim);
 }

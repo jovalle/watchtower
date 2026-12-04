@@ -317,6 +317,7 @@ const eventLabels = {
   "collector.incomplete": "Plex Poll Incomplete",
   "collector.recovered": "Plex Poll Recovered",
   "operations.unavailable": "Storage Unavailable",
+  "fulfillment.unavailable": "Fulfillment Worker Unavailable",
   "server.started": "Server Started",
   "server.failed": "Server Failed",
   "timeline.accepted": "Playback Update Accepted",
