@@ -104,6 +104,8 @@ export function UserMenu({ user }: UserMenuProps) {
         {/* Menu items */}
         <div className="py-1">
           {[
+            ["Watch", "/app/watch"],
+            ["My Stuff", "/app/stuff"],
             ["Requests", "/app/requests"],
             ["Issues", "/app/issues"],
             ["Watch Together History", "/app/rooms/history"],

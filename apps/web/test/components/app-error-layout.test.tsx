@@ -29,6 +29,7 @@ it("removes covered browse controls from fullscreen playback", async () => {
   expect(await screen.findByRole("button",{name:"Player Back"})).toBeVisible();
   expect(screen.queryByRole("link",{name:/Watchtower\*? Home/})).toBeNull();
   expect(screen.queryByRole("button",{name:"Open Menu"})).toBeNull();
+  expect(screen.queryByRole("navigation", { name: "Mobile Navigation" })).toBeNull();
 });
 
 it.each(["video", "document return", "document close", "inactive"])("handles the same stream across browse navigation (%s PiP)", async (pip) => {

@@ -3,6 +3,7 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useRef } from "react";
 import { Header } from "~/components/layout/Header";
+import { MobileBottomNavigation } from "~/components/layout/MobileBottomNavigation";
 import { useRouteFocus } from "~/hooks/useRouteFocus";
 import type { PlexUser } from "~/lib/auth/plex.server";
 vi.mock("@remix-run/react", async () => await import("react-router-dom"));
@@ -16,11 +17,11 @@ beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
-function mount(discoveryDisabled = false) {
+function mount(discoveryDisabled = false, path = "/app/watch/movies") {
   const router = createMemoryRouter([
-    { path: "/app/*", element: <Header user={user} discoveryDisabled={discoveryDisabled} /> },
+    { path: "/app/*", element: <><Header user={user} discoveryDisabled={discoveryDisabled} /><MobileBottomNavigation discoveryDisabled={discoveryDisabled} /></> },
     { path: "/api/notifications", loader: () => ({ unread: 0 }) },
-  ], { initialEntries: ["/app/watch/movies"] });
+  ], { initialEntries: [path] });
   render(<RouterProvider router={router} />);
   return router;
 }
@@ -168,4 +169,34 @@ it.each(["metaKey", "ctrlKey"])("retains the Search shortcut using %s", async (m
   mountShortcut();
   expect(fireEvent.keyDown(screen.getByRole("button", { name: "Browse" }), { key: "k", [modifier]: true })).toBe(false);
   expect(await screen.findByRole("searchbox")).toHaveFocus();
+});
+
+it.each([
+  ["/app", "Home"],
+  ["/app/watch/series", "Series"],
+  ["/app/media/show/42", "Series"],
+  ["/app/watch/movies", "Movies"],
+  ["/app/media/movie/42", "Movies"],
+  ["/app/stuff/watchlist", "Watchlist"],
+  ["/app/discover/releases", "Discover"],
+  ["/app/media/movie/tmdb-42", "Discover"],
+])("marks %s as %s across primary navigation", (path, label) => {
+  mount(false, path);
+  for (const navigation of ["Primary Navigation", "Mobile Navigation"]) {
+    const nav = within(screen.getByRole("navigation", { name: navigation }));
+    expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual(["Home", "Series", "Movies", "Watchlist", "Discover"]);
+    expect(nav.getByRole("link", { name: label, current: "page" })).toBeInTheDocument();
+  }
+  expect(within(screen.getByRole("banner")).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/app/settings");
+});
+
+it("keeps My Stuff available from desktop and mobile menus", () => {
+  mount();
+  fireEvent.click(screen.getByRole("button", { name: "Account Menu" }));
+  expect(screen.getByRole("link", { name: "My Stuff" })).toHaveAttribute("href", "/app/stuff");
+  fireEvent.keyDown(document, { key: "Escape" });
+  fireEvent.click(screen.getByRole("button", { name: "Open Menu" }));
+  const menu = within(screen.getByRole("dialog", { name: "Navigation Menu" }));
+  expect(menu.getByRole("link", { name: "My Stuff" })).toHaveAttribute("href", "/app/stuff");
+  expect(menu.getByRole("link", { name: "Watch" })).toHaveAttribute("href", "/app/watch");
 });

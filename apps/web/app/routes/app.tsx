@@ -14,6 +14,7 @@ import { json, redirect } from "@remix-run/node";
 import { Outlet, useLoaderData, useLocation, useMatches, useRouteLoaderData, useRouteError, isRouteErrorResponse, Link } from "@remix-run/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Header, Container, PageHeader } from "~/components/layout";
+import { MobileBottomNavigation } from "~/components/layout/MobileBottomNavigation";
 import { VideoPlayer } from "~/components/player";
 import { buttonStyles, Toaster } from "~/components/ui";
 import type { loader as watchLoader } from "./app.watch.$ratingKey";
@@ -34,6 +35,8 @@ import { applyUserProfile } from "~/lib/auth/user.server";
 import { useRouteFocus } from "~/hooks/useRouteFocus";
 import { useRemoteNavigation } from "~/hooks/useRemoteNavigation";
 import { saveClientPlaybackCaps } from "~/lib/playback-caps";
+
+const browseFrame = "pt-[var(--app-header-offset)] pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] lg:pb-0";
 
 export async function loader({ request }: LoaderFunctionArgs) {
   // Require authentication - redirects to Plex login if no token
@@ -137,7 +140,7 @@ export default function AppLayout() {
       {!isPlayer && <Header user={user} discoveryDisabled={discoveryDisabled} />}
 
       {/* Main content - add top padding to account for fixed header */}
-      <main ref={main} tabIndex={-1} className={isPlayer ? "" : "pt-[var(--app-header-offset)]"}>
+      <main ref={main} tabIndex={-1} className={isPlayer ? "" : browseFrame}>
         <div hidden={restoredPlayer}>
           <Outlet context={{ user, playbackBackTo: playbackBackTo.current }} />
         </div>
@@ -162,6 +165,7 @@ export default function AppLayout() {
           </div>
         )}
       </main>
+      {!isPlayer && <MobileBottomNavigation discoveryDisabled={discoveryDisabled} />}
       <Toaster />
     </div>
   );
@@ -182,13 +186,14 @@ export function ErrorBoundary() {
   return (
     <div className="min-h-screen">
       {data?.user && <Header user={data.user} discoveryDisabled={data.discoveryDisabled} />}
-      <main className={data?.user ? "pt-[var(--app-header-offset)]" : ""}>
+      <main className={data?.user ? browseFrame : ""}>
         <Container size="wide" className="py-8">
           <PageHeader title={title} />
           <p className="text-foreground-secondary">This page could not be loaded. Try again or return home.</p>
           <Link to="/app" className={buttonStyles({ variant: "secondary", className: "mt-6" })}>Return Home</Link>
         </Container>
       </main>
+      {data?.user && <MobileBottomNavigation discoveryDisabled={data.discoveryDisabled} />}
     </div>
   );
 }
