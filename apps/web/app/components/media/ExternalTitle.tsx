@@ -5,6 +5,8 @@ import { Button, buttonStyles } from "~/components/ui";
 import { buildProxiedExternalImageUrl } from "~/lib/plex/images";
 import { RequestModal } from "./RequestModal";
 import { WhereToWatch } from "./offers";
+import { SourceRatings } from "./ratings";
+import type { PopcornmeterScore } from "~/lib/ratings/popcorn.server";
 
 export interface ExternalTitleData {
   title: string;
@@ -19,6 +21,7 @@ export interface ExternalTitleData {
   status4k: number | null;
   requestEnabled: boolean;
   error: string | null;
+  popcornmeter?: PopcornmeterScore | null;
 }
 const statuses: Record<number, string> = { 1: "Not requested", 2: "Awaiting approval", 3: "Processing", 4: "Partially available", 5: "Available in Seerr", 6: "Blocked", 7: "Deleted" };
 
@@ -33,7 +36,7 @@ export function ExternalTitle({ data }: { data: ExternalTitleData }) {
       <div className="flex flex-col gap-8 sm:flex-row">
         {posterUrl && <img src={posterUrl} alt="" className="aspect-[2/3] w-40 self-start rounded-lg object-cover sm:w-64" />}
         <div className="min-w-0 max-w-2xl space-y-5 break-words">
-          <p className="flex items-center gap-3 text-foreground-secondary"><span>{data.year}</span><span>{data.type === "show" ? "Series" : "Movie"}</span></p>
+          <p className="flex flex-wrap items-center gap-3 text-foreground-secondary"><span>{data.year}</span><span>{data.type === "show" ? "Series" : "Movie"}</span><SourceRatings ratings={null} popcornmeter={data.popcornmeter} /></p>
           <h1 className="text-3xl font-bold sm:text-5xl">{data.title}</h1>
           {data.overview && <p className="text-lg text-foreground-secondary">{data.overview}</p>}
           <p>{data.status === null ? "Request status unavailable" : statuses[data.status] || "Unknown status"}{data.status4k !== null && data.status4k > 1 ? ` (4K: ${statuses[data.status4k] || "Unknown"})` : ""}</p>

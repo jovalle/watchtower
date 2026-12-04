@@ -16,3 +16,11 @@ it("omits unavailable or invalid sources without hiding usable scores", () => {
   expect(screen.getByText("45%")).toBeInTheDocument();
   expect(screen.queryByText("Popcornmeter")).toBeNull();
 });
+
+it("shows a verified zero audience score independently and links to the official title", () => {
+  const url = "https://www.rottentomatoes.com/tv/a_show/s02";
+  render(<SourceRatings ratings={{ rottenTomatoes: { rating: "79%" } }} popcornmeter={{ score: 0, url }} />);
+  expect(screen.getByRole("link", { name: "Popcornmeter 0% on Rotten Tomatoes" })).toHaveAttribute("href", url);
+  expect(screen.getByLabelText("Tomatometer 79%")).toBeInTheDocument();
+  expect(screen.queryByLabelText(/IMDb/)).toBeNull();
+});

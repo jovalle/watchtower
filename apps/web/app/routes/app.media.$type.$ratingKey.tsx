@@ -57,6 +57,7 @@ import { RequestModal } from "~/components/media/RequestModal";
 import { ExternalTitle } from "~/components/media/ExternalTitle";
 import { WhereToWatch } from "~/components/media/offers";
 import { SourceRatings, sourceScores } from "~/components/media/ratings";
+import { getVerifiedPopcornmeter, plexRatingIdentity, type PopcornmeterScore } from "~/lib/ratings/popcorn.server";
 
 interface SeasonView {
   ratingKey: string;
@@ -112,6 +113,7 @@ interface LoaderData {
     rottenTomatoes?: { rating: string };
     metacritic?: { rating: string };
   } | null;
+  popcornmeter: PopcornmeterScore | null;
   plexAudienceRating: string | null; // Original Plex audience rating for tooltip display
   genres: string[];
   directors: (PlexRole & { href?: string })[];
@@ -687,6 +689,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   let seasonTitle: string | undefined;
   let seasonRatingKey: string | undefined;
   let seasonIndex: number | undefined;
+  let seasonShow: PlexMetadata | undefined;
   let episodeIndex: number | undefined;
   let originallyAired: string | undefined;
 
@@ -695,6 +698,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     // Season: fetch show info
     const showResult = await client.getMetadata(metadata.parentRatingKey);
     if (showResult.success) {
+      if (showResult.data.type === "show") seasonShow = showResult.data;
       showTitle = showResult.data.title;
       showRatingKey = metadata.parentRatingKey;
       showPosterUrl = buildPosterUrl(showResult.data.thumb);
@@ -878,6 +882,11 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   }
 
   // Fetch external ratings from OMDb if IMDb ID is available
+  const popcornIdentity = type === "season" && seasonShow
+    ? plexRatingIdentity("season", seasonShow, seasonIndex)
+    : (type === "movie" || type === "show") && metadata.type === type
+      ? plexRatingIdentity(type, metadata) : null;
+  const popcornmeter = getVerifiedPopcornmeter(popcornIdentity);
   let externalRatings: LoaderData["externalRatings"] = null;
   if (imdbId && (type === "movie" || type === "show")) {
     const omdbClient = createOMDbClient();
@@ -912,6 +921,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     lastRatedAt: metadata.lastRatedAt,
     isAudienceFromPlex,
     externalRatings,
+    popcornmeter: await popcornmeter,
     plexAudienceRating: formatRating(metadata.audienceRating),
     genres: metadata.Genre?.map((g) => g.tag) ?? [],
     directors: metadata.Director?.map((person) => ({
@@ -1145,6 +1155,7 @@ function LibraryDetail({ data }: { data: LoaderData }) {
     lastRatedAt,
     isAudienceFromPlex,
     externalRatings,
+    popcornmeter,
     plexAudienceRating,
     genres,
     directors,
@@ -1528,7 +1539,7 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                         {contentRating}
                       </span>
                     )}
-                    {type === "show" && <SourceRatings ratings={externalRatings} />}
+                    <SourceRatings ratings={externalRatings} popcornmeter={popcornmeter} />
                     {criticRating && scores.critic === null && (
                       <RatingBadge
                         type="critic"
@@ -2012,7 +2023,7 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                           {contentRating}
                         </span>
                       )}
-                      {type === "movie" && <SourceRatings ratings={externalRatings} />}
+                      {type === "movie" && <SourceRatings ratings={externalRatings} popcornmeter={popcornmeter} />}
                       {criticRating && scores.critic === null && (
                         <RatingBadge
                           type="critic"
