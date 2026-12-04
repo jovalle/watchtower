@@ -223,6 +223,10 @@ export class TMDBClient {
     return { success: false, error: { code: -1, message: "Invalid collection details." } };
   }
 
+  async getRequestSeason(id: number, season: number) {
+    return this.request<{ season_number: number; episodes: Array<{ episode_number: number }> }>(`/tv/${id}/season/${season}`);
+  }
+
   async getTitleCast(
     type: "movie" | "show",
     id: number,

@@ -251,6 +251,9 @@ function RequestReview({
           <button key={intent} name="intent" value={intent} disabled={busy} className={controlClass}>{label}</button>
         ))}
       </Form>
+      {(state === "approved" || state === "available") && (
+        <Link to={`/app/requests/import/${id}`} className={controlClass}>{state === "available" ? "View Import" : "Import Media"}</Link>
+      )}
       <details className="text-sm text-foreground-secondary">
         <summary className="cursor-pointer rounded px-1 py-2 focus-visible:outline focus-visible:outline-accent-primary">Status History</summary>
         <ol className="space-y-1 px-2">

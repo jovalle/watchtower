@@ -52,6 +52,37 @@ export interface QueueRequest extends RequestInput {
   history: Transition[];
 }
 
+export interface ImportFilePlan {
+  rootId: string;
+  localRoot: string;
+  plexRoot: string;
+  sectionKey: string;
+  stagingRoot: string;
+  source: string;
+  relativePath: string;
+  episode: number;
+  size: number;
+  digest: string;
+}
+
+export interface ImportFile extends ImportFilePlan {
+  id: number;
+  state: "planned" | "published" | "verified";
+}
+
+interface ImportJobRow extends RequestTarget {
+  id: number;
+  title: string;
+  season: number;
+  state: string;
+  is4k: number;
+}
+
+export interface ImportJob extends Omit<ImportJobRow, "is4k"> {
+  is4k: boolean;
+  files: ImportFile[];
+}
+
 const schema = `
   CREATE TABLE IF NOT EXISTS requests (
     id INTEGER PRIMARY KEY,
@@ -94,6 +125,29 @@ const schema = `
     createdAt INTEGER NOT NULL
   ) STRICT;
   CREATE INDEX IF NOT EXISTS transition_history ON transitions(requestId, id);
+  CREATE TABLE IF NOT EXISTS import_files (
+    id INTEGER PRIMARY KEY,
+    jobId INTEGER NOT NULL REFERENCES jobs(id),
+    rootId TEXT NOT NULL,
+    localRoot TEXT NOT NULL,
+    plexRoot TEXT NOT NULL,
+    sectionKey TEXT NOT NULL,
+    stagingRoot TEXT NOT NULL,
+    source TEXT NOT NULL,
+    relativePath TEXT NOT NULL,
+    episode INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    digest TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'planned',
+    UNIQUE(jobId, episode)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS import_events (
+    id INTEGER PRIMARY KEY,
+    fileId INTEGER NOT NULL REFERENCES import_files(id),
+    actor TEXT NOT NULL,
+    state TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+  ) STRICT;
   CREATE TABLE IF NOT EXISTS notification_reads (
     eventId INTEGER PRIMARY KEY REFERENCES transitions(id)
   ) STRICT;
@@ -276,4 +330,104 @@ export function requestNotifications(actor: RequestActor, markRead?: string) {
     return { notifications, error: null, limited: rows.length > 200 };
   };
   return markRead ? transaction(load) : withQueue(load);
+}
+
+
+function requireImportOwner(actor: RequestActor) {
+  if (!actor.isOwner) throw new NativeError(403, "forbidden", "Only the server owner can import request files.");
+}
+
+function lookupImportJobs(db: DatabaseSync, actor: RequestActor, requestId: number): ImportJob[] {
+  requireImportOwner(actor);
+  const r = db.prepare("SELECT state FROM requests WHERE id = ? AND server = ?").get(requestId, actor.serverMachineId);
+  if (!r) throw new NativeError(404, "not_found", "Request not found.");
+  if (r.state !== "approved" && r.state !== "available") {
+    throw new NativeError(409, "conflict", "Approve this request before importing media.");
+  }
+  const rows = db.prepare(`
+    SELECT j.*, r.title FROM requests r JOIN request_jobs link ON link.requestId = r.id
+    JOIN jobs j ON j.id = link.jobId AND j.server = r.server
+    WHERE r.id = ? AND r.server = ? ORDER BY j.season
+  `).all(requestId, actor.serverMachineId) as unknown as ImportJobRow[];
+  const files = db.prepare("SELECT * FROM import_files WHERE jobId = ? ORDER BY episode");
+  return rows.map((row) => ({ ...row, is4k: row.is4k === 1, files: files.all(row.id) as unknown as ImportFile[] }));
+}
+
+export function importJobs(actor: RequestActor, requestId: number): ImportJob[] {
+  return withQueue((db) => lookupImportJobs(db, actor, requestId));
+}
+
+function importJob(db: DatabaseSync, actor: RequestActor, requestId: number, jobId: number): ImportJob {
+  const job = lookupImportJobs(db, actor, requestId).find(({ id }) => id === jobId);
+  if (!job) throw new NativeError(404, "not_found", "Import job not found for this request.");
+  return job;
+}
+
+function importEvent(db: DatabaseSync, actor: RequestActor, fileId: number, state: ImportFile["state"]) {
+  db.prepare("INSERT INTO import_events (fileId, actor, state, createdAt) VALUES (?, ?, ?, ?)")
+    .run(fileId, actor.userId, state, Date.now());
+}
+
+export function planImport(actor: RequestActor, requestId: number, jobId: number, plan: ImportFilePlan): ImportFile {
+  return transaction((db) => {
+    const job = importJob(db, actor, requestId, jobId);
+    if (job.files.some((file) => file.rootId !== plan.rootId || file.localRoot !== plan.localRoot
+      || file.plexRoot !== plan.plexRoot || file.sectionKey !== plan.sectionKey)) {
+      throw new NativeError(409, "conflict", "This job is already assigned to another library destination.");
+    }
+    const previous = job.files.find((file) => file.episode === plan.episode);
+    if (previous) {
+      if (previous.source === plan.source && previous.stagingRoot === plan.stagingRoot && previous.digest === plan.digest
+        && previous.relativePath === plan.relativePath && previous.size === plan.size) return previous;
+      throw new NativeError(409, "conflict", "This movie or episode already has an import plan. Resume the original import.");
+    }
+    if (job.state === "available") throw new NativeError(409, "conflict", "This fulfillment job is already complete.");
+    const id = Number(db.prepare(`
+      INSERT INTO import_files (jobId, rootId, localRoot, plexRoot, sectionKey, stagingRoot, source, relativePath, episode, size, digest)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(jobId, plan.rootId, plan.localRoot, plan.plexRoot, plan.sectionKey, plan.stagingRoot, plan.source, plan.relativePath, plan.episode, plan.size, plan.digest).lastInsertRowid);
+    importEvent(db, actor, id, "planned");
+    return { ...plan, id, state: "planned" };
+  });
+}
+
+export function markImportPublished(actor: RequestActor, requestId: number, jobId: number, fileId: number): ImportFile {
+  return transaction((db) => {
+    const file = importJob(db, actor, requestId, jobId).files.find(({ id }) => id === fileId);
+    if (!file) throw new NativeError(404, "not_found", "Import file not found in this job.");
+    if (file.state !== "planned") return file;
+    db.prepare("UPDATE import_files SET state = 'published' WHERE id = ?").run(fileId);
+    importEvent(db, actor, fileId, "published");
+    return { ...file, state: "published" };
+  });
+}
+
+export function confirmImportedFile(actor: RequestActor, requestId: number, jobId: number, fileId: number, scopeComplete: boolean) {
+  return transaction((db) => {
+    const job = importJob(db, actor, requestId, jobId);
+    const file = job.files.find(({ id }) => id === fileId);
+    if (!file || file.state === "planned") throw new NativeError(409, "conflict", "Publish the import before verifying it in Plex.");
+    if (file.state !== "verified") {
+      db.prepare("UPDATE import_files SET state = 'verified' WHERE id = ?").run(fileId);
+      importEvent(db, actor, fileId, "verified");
+    }
+    const canComplete = scopeComplete && job.files.every((other) => other.id === fileId || other.state === "verified");
+    if (canComplete) {
+      db.prepare("UPDATE jobs SET state = 'available' WHERE id = ?").run(jobId);
+      const linked = db.prepare(`
+        SELECT requests.id FROM requests JOIN request_jobs link ON link.requestId = requests.id
+        WHERE link.jobId = ? AND requests.server = ? AND requests.state = 'approved'
+        AND NOT EXISTS (
+          SELECT 1 FROM request_jobs required JOIN jobs j ON required.jobId = j.id
+          WHERE required.requestId = requests.id AND j.state != 'available'
+        )
+      `).all(jobId, actor.serverMachineId) as Array<{ id: number }>;
+      const update = db.prepare("UPDATE requests SET state = 'available' WHERE id = ?");
+      for (const { id } of linked) {
+        update.run(id);
+        appendTransition(db, id, actor, "available", Date.now());
+      }
+    }
+    return { fileId, state: "verified" as const, jobAvailable: canComplete || job.state === "available" };
+  });
 }

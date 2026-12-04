@@ -1,4 +1,4 @@
-export type State = "pending" | "approved" | "declined" | "cancelled" | "failed";
+export type State = "pending" | "approved" | "declined" | "cancelled" | "failed" | "available";
 export type ReviewAction = "approve" | "decline" | "cancel" | "retry";
 
 export const requestLabels: Record<State, string> = {
@@ -7,4 +7,5 @@ export const requestLabels: Record<State, string> = {
   declined: "Declined",
   cancelled: "Cancelled",
   failed: "Failed",
+  available: "Available",
 };
