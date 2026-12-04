@@ -23,6 +23,10 @@ test target="web" *args:
     case "$target" in
         web) exec bun run --cwd apps/web test "$@" ;;
         physical) exec python3 apps/android/scripts/physical/suite.py "$@" ;;
+        remote)
+            PYTHONPATH=apps/android/remote python3 -m unittest discover -s apps/android/remote/test -p automation.py
+            exec python3 apps/android/remote/manage.py test "$@"
+            ;;
         *) printf 'Unknown test target: %s\n' "$target" >&2; exit 2 ;;
     esac
 
@@ -43,10 +47,26 @@ deploy target *args:
             shift
             exec bash apps/android/scripts/phone/deploy.sh "$@"
             ;;
+        remote)
+            shift
+            exec python3 apps/android/remote/manage.py deploy "$@"
+            ;;
         *)
             printf 'Unknown deployment target: %s\n' "$1" >&2
             exit 2
             ;;
+    esac
+
+# Provision the remote shortcuts on both TVs from an authorized controller.
+[positional-arguments]
+configure target *args:
+    #!/bin/sh
+    set -eu
+    target=$1
+    shift
+    case "$target" in
+        remote) exec ansible-playbook -i localhost, apps/android/ansible/remote.yaml "$@" ;;
+        *) printf 'Unknown configuration target: %s\n' "$target" >&2; exit 2 ;;
     esac
 
 # Build and launch the debug app on the Google TV emulator.

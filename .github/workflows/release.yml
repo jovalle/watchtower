@@ -36,7 +36,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: Test and build Android
         working-directory: apps/android
-        run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleRelease --console=plain
+        run: >-
+          ./gradlew :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleRelease
+          :bootstrap:testDebugUnitTest :bootstrap:lintRelease :bootstrap:assembleRelease --console=plain
 
   release:
     name: Semantic Release
@@ -131,7 +133,7 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
 
   android-release:
-    name: Publish Signed Android TV APK
+    name: Publish Signed Android TV APKs
     needs: release
     if: needs.release.outputs.new_release_published == 'true'
     runs-on: ubuntu-latest
@@ -159,7 +161,7 @@ jobs:
           env-slug: prod
           secret-path: /
           include-imports: false
-      - name: Build signed APK
+      - name: Build signed APKs
         working-directory: apps/android
         env:
           RELEASE_VERSION: ${{ needs.release.outputs.new_release_version }}
@@ -174,13 +176,21 @@ jobs:
           export WATCHTOWER_TV_KEYSTORE="$RUNNER_TEMP/watchtower-tv.p12"
           trap 'rm -f "$WATCHTOWER_TV_KEYSTORE"' EXIT
           printf '%s' "$WATCHTOWER_TV_KEYSTORE_BASE64" | base64 --decode > "$WATCHTOWER_TV_KEYSTORE"
-          ./gradlew :app:assembleRelease "-Pwatchtower.tv.versionCode=$code" "-Pwatchtower.tv.versionName=$RELEASE_VERSION" --console=plain
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk > "$RUNNER_TEMP/signature.txt"
-          grep -Fqi '23fbc60de55dd8acfe8423a2c163282ef80f7fcd51ebd02a11c52fac75082c4d' "$RUNNER_TEMP/signature.txt"
+          ./gradlew :app:assembleRelease :bootstrap:assembleRelease \
+            "-Pwatchtower.tv.versionCode=$code" "-Pwatchtower.tv.versionName=$RELEASE_VERSION" --console=plain
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/watchtower-tv.apk"
-          sha256sum "$RUNNER_TEMP/watchtower-tv.apk" > "$RUNNER_TEMP/watchtower-tv.apk.sha256"
-      - name: Attach APK to release
+          cp bootstrap/build/outputs/apk/release/bootstrap-release.apk "$RUNNER_TEMP/watchtower-remote-startup.apk"
+          cd "$RUNNER_TEMP"
+          for apk in watchtower-tv.apk watchtower-remote-startup.apk; do
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk" > signature.txt
+            grep -Fqi '23fbc60de55dd8acfe8423a2c163282ef80f7fcd51ebd02a11c52fac75082c4d' signature.txt
+            sha256sum "$apk" > "$apk.sha256"
+          done
+      - name: Attach APKs to release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.release.outputs.new_release_version }}
-        run: gh release upload "v$RELEASE_VERSION" "$RUNNER_TEMP/watchtower-tv.apk" "$RUNNER_TEMP/watchtower-tv.apk.sha256"
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release upload "v$RELEASE_VERSION" watchtower-tv.apk watchtower-tv.apk.sha256 \
+            watchtower-remote-startup.apk watchtower-remote-startup.apk.sha256
