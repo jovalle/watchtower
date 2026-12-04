@@ -19,6 +19,7 @@ import { Billboard, MediaCard, MediaRow } from "~/components/media";
 import { Container } from "~/components/layout";
 import { buttonStyles, ContextMenu, MediaRowSkeleton, type ContextMenuItem } from "~/components/ui";
 import { listActiveRooms, type ActiveRoomSummaryClient } from "~/lib/rooms/client";
+import { moodHref } from "~/lib/mood";
 import {
   requireServerToken,
   requirePlexToken,
@@ -561,19 +562,32 @@ export default function AppIndex() {
   const [billboardIndex, setBillboardIndex] = useState(0);
   const [isBillboardHovered, setIsBillboardHovered] = useState(false);
   const [billboardFocused, setBillboardFocused] = useState(false);
-  const billboard = billboardCandidates[billboardIndex] || null;
+  const slideCount = billboardCandidates.length;
+  const activeIndex = slideCount ? billboardIndex % slideCount : 0;
+  const billboard = billboardCandidates[activeIndex] || null;
+  const nextBackdrop = slideCount > 1 ? billboardCandidates[(activeIndex + 1) % slideCount].backdropUrl : null;
 
-  // Cycle through billboard candidates every 10 seconds (pauses when hovered)
   useEffect(() => {
-    if (billboardCandidates.length <= 1) return;
-    if (isBillboardHovered || billboardFocused) return;
+    if (!nextBackdrop) return;
+    const image = new Image();
+    image.src = nextBackdrop;
+  }, [nextBackdrop]);
 
-    const interval = setInterval(() => {
-      setBillboardIndex((prev) => (prev + 1) % billboardCandidates.length);
-    }, 10000);
-
-    return () => clearInterval(interval);
-  }, [billboardCandidates.length, isBillboardHovered, billboardFocused]);
+  useEffect(() => {
+    if (slideCount <= 1 || isBillboardHovered || billboardFocused) return;
+    const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    let timer: ReturnType<typeof setTimeout>;
+    const update = () => {
+      clearTimeout(timer);
+      if (!motion?.matches) timer = setTimeout(() => setBillboardIndex((activeIndex + 1) % slideCount), 8000);
+    };
+    update();
+    motion?.addEventListener("change", update);
+    return () => {
+      clearTimeout(timer);
+      motion?.removeEventListener("change", update);
+    };
+  }, [slideCount, activeIndex, isBillboardHovered, billboardFocused]);
 
   // Revalidate when page becomes visible (returning from video player)
   // This ensures Continue Watching updates after watching something
@@ -727,24 +741,19 @@ export default function AppIndex() {
             logoUrl={logoUrls[billboard.ratingKey] || billboard.logoUrl}
             onPlay={() => handlePlay(billboard.ratingKey)}
             onMoreInfo={() => handleMoreInfo(billboard.type, billboard.ratingKey)}
+            onSurprise={() => navigate(moodHref({ pick: true }))}
             onFocusChange={setBillboardFocused}
             onMouseEnter={() => setIsBillboardHovered(true)}
             onMouseLeave={() => setIsBillboardHovered(false)}
-            slideCount={billboardCandidates.length}
-            activeIndex={billboardIndex}
+            slideCount={slideCount}
+            activeIndex={activeIndex}
             slideTitles={billboardCandidates.map((candidate) => candidate.title)}
             onSelectSlide={setBillboardIndex}
             onPreviousSlide={() =>
-              setBillboardIndex(
-                (prev) =>
-                  (prev - 1 + billboardCandidates.length) %
-                  billboardCandidates.length
-              )
+              setBillboardIndex((activeIndex - 1 + slideCount) % slideCount)
             }
             onNextSlide={() =>
-              setBillboardIndex(
-                (prev) => (prev + 1) % billboardCandidates.length
-              )
+              setBillboardIndex((activeIndex + 1) % slideCount)
             }
           />
         ) : (
