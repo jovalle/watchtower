@@ -1159,6 +1159,12 @@ export function VideoPlayer({
     const onLoadedMetadata = () => {
       updateDeliveredSize();
       console.log("[VideoPlayer] Metadata loaded, duration:", video.duration);
+      // iOS can defer buffering until the viewer presses Play.
+      if (!activeRoomId && !hasInitializedRef.current && video.readyState === HTMLMediaElement.HAVE_METADATA &&
+          typeof (video as WebkitHTMLVideoElement).webkitEnterFullscreen === "function") {
+        setIsLoading(false);
+        setShowControls(true);
+      }
       if (
         !durationMs &&
         Number.isFinite(video.duration) &&
