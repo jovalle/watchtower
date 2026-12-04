@@ -396,6 +396,15 @@ export class TMDBClient {
       });
       path = `/discover/${type}?${params}`;
     }
+    return this.browseTitles(type, path);
+  }
+
+  getDiscoverTitles(type: "movie" | "tv", filters: Record<string, string>) {
+    const params = new URLSearchParams({ ...filters, include_adult: "false" });
+    return this.browseTitles(type, `/discover/${type}?${params}`);
+  }
+
+  private async browseTitles(type: "movie" | "tv", path: string): Promise<TMDBResult<TMDBRecommendation[]>> {
     if (type === "movie") {
       const result = await this.request<TMDBPaginatedResponse<TMDBMovie>>(path);
       return result.success ? { success: true, data: result.data.results.map((movie) => this.movieToRecommendation(movie)) } : result;

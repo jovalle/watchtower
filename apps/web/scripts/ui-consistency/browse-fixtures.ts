@@ -12,6 +12,21 @@ const home=(full:boolean,failed=false)=>()=>defer({...blankHome,...(full?{billbo
 const lib={libraryKey:"1",currentFilters:{filter:"all",sort:"titleSort",sortDirection:"asc"},availableFilters:{genres:["Drama","Very Long Genre Name"],years:[2024]},page:1,pages:1,total:1,letters:{T:{page:1,ratingKey:"42"}},keys:["42"]};
 const rows=[{title:"Trending",items:[{id:17,mediaType:"movie",title,releaseDate:"2024-01-01",mediaInfo:{status:5}}]}];
 const search={q:"example",library:[item],discover:[{id:18,type:"show",title:"External series",releaseDate:"2024-01-01",posterUrl:poster}]};
+function releases(request: Request) {
+  const params = new URL(request.url).searchParams;
+  const view = params.get("view") ?? "all";
+  const region = params.get("region") ?? "CA";
+  const query = params.get("q") ?? "";
+  return { view, region, query, requestsEnabled: true, unavailable: false, items: [
+    { title: { id: 17, type: "movie", title, posterUrl: poster, tmdbUrl: "https://www.themoviedb.org/movie/17" },
+      kind: query ? "search" : "theatrical", date: "2026-12-22", days: 19,
+      local: { ratingKey: "42", viewOffset: 42000 }, checkedLibrary: true },
+    { title: { id: 18, type: "show", title: "External Series", posterUrl: poster, tmdbUrl: "https://www.themoviedb.org/tv/18" },
+      kind: query ? "search" : "streaming", date: null, days: null, local: null, checkedLibrary: true,
+      availability: { region, link: "https://www.themoviedb.org/tv/18/watch?locale=CA",
+        providers: [{ id: 1, name: "Sample Service", offer: "flatrate", logoUrl: null }] } },
+  ] };
+}
 const playlist={ratingKey:"9",title:"Example Playlist",itemCount:4,thumb:poster,type:"playlist"};
 const collection={...playlist,ratingKey:"10",title:"Example Collection",type:"collection"};
 const wlItem={id:"plex-42",title,type:"movie",thumb:poster,year:2024,sources:["plex"],addedAt:{plex:1700000000},localRatingKey:"42",isLocal:true,rating:8};
@@ -43,6 +58,7 @@ function mood(request: Request) {
 type Case={id:string,path:string,routeId:string,data:unknown};
 const c=(route:string,path:string,id:string,data:unknown):Case=>({id,path,routeId:"routes/"+route,data});
 export const cases:Case[]=[
+  c("app.discover_.releases", "/app/discover/releases?region=CA", "releases", releases),
   ...[["full",true,false],["fallback",false,false],["error",false,true]].map(([n,f,e])=>c("app._index","/app","home-"+n,home(!!f,!!e))),
   ...["movies","series"].flatMap(family=>[
     ["populated",{...lib,items:[family==="movies"?item:show]}],

@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { useFetcher } from "@remix-run/react";
+import { useFetcher, useSearchParams } from "@remix-run/react";
 import { Button } from "~/components/ui";
 import type { loader } from "~/routes/api.tmdb.offers";
 
@@ -15,7 +15,9 @@ const regions = new Intl.DisplayNames(["en"], { type: "region", fallback: "code"
 
 export function WhereToWatch({ type, tmdbId }: { type: "movie" | "show"; tmdbId: number }) {
   const offers = useFetcher<typeof loader>();
+  const [params] = useSearchParams();
   const countries = useId();
+  const countryCode = params.get("region") ?? "US";
   const loading = offers.state !== "idle";
   const availability = offers.data?.availability;
   const country = offers.data && regions.of(offers.data.region);
@@ -29,7 +31,7 @@ export function WhereToWatch({ type, tmdbId }: { type: "movie" | "show"; tmdbId:
           <input type="hidden" name="id" value={tmdbId} />
           <label className="flex flex-col gap-1 text-sm">
             Country Code
-            <input name="region" defaultValue="US" maxLength={2} required pattern="[A-Za-z]{2}" list={countries}
+            <input name="region" defaultValue={/^[A-Z]{2}$/.test(countryCode) ? countryCode : "US"} maxLength={2} required pattern="[A-Za-z]{2}" list={countries}
               className="min-h-11 w-28 rounded-md border border-border-subtle bg-background-primary px-3 text-foreground-primary focus-visible:ring-2 focus-visible:ring-accent-primary" />
           </label>
           <datalist id={countries}>

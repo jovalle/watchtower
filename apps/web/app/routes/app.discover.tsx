@@ -63,7 +63,8 @@ export default function DiscoverPage() {
   const { rows, error } = useLoaderData<typeof loader>();
   return (
     <Container size="wide" className="pb-16 pt-8">
-      <PageHeader title="Discover" description="Find your next watch. Request something new." actions={<Link to="/app/search" className="inline-flex min-h-11 items-center text-accent-primary">Search Movies and Series →</Link>} />
+      <PageHeader title="Discover" description="Find your next watch. Request something new."
+        actions={<><Link to="/app/discover/releases" className="inline-flex min-h-11 items-center text-accent-primary">Releases</Link><Link to="/app/search" className="inline-flex min-h-11 items-center text-accent-primary">Search Movies and Series</Link></>} />
       <div className="space-y-10">
       {error && <SeerrError error={error} />}
       {rows.map((row) => (
