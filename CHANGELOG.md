@@ -2,6 +2,23 @@
 
 All notable changes to Watchtower are documented here. Versions follow [Semantic Versioning](https://semver.org) and notes are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.5.1](https://github.com/jovalle/watchtower/compare/v2.5.0...v2.5.1) (2026-12-04)
+
+### 🐛 Bug Fixes
+
+- **deps:** Update dependency org.bouncycastle:bcpkix-jdk15to18 to v1.87 ([`805a79f`](https://github.com/jovalle/watchtower/commit/805a79f39b22d1f8272a214bc2145408ad09000a)) by @renovate[bot]
+- **deps:** Update dependency org.conscrypt:conscrypt-android to v2.10.0 ([`cf3fc3c`](https://github.com/jovalle/watchtower/commit/cf3fc3cbf1a14794a2a309861072358f639b7417)) by @renovate[bot]
+
+### 🐳 Upgrade
+
+```sh
+docker pull ghcr.io/jovalle/watchtower:2.5.1
+```
+
+**Full Changelog**: [`v2.5.0...v2.5.1`](https://github.com/jovalle/watchtower/compare/v2.5.0...v2.5.1)
+
+<sub>2 commits</sub>
+
 ## [2.5.0](https://github.com/jovalle/watchtower/compare/v2.4.0...v2.5.0) (2026-12-04)
 
 ### 🚀 Features
