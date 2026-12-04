@@ -24,6 +24,7 @@ interface RequestInput extends RequestTarget {
   is4k: boolean;
   allSeasons: boolean;
   seasons: number[];
+  knownSeasons?: number[];
   title: string;
   posterUrl: string | null;
 }
@@ -92,6 +93,7 @@ export interface FulfillmentScope {
 export interface FulfillmentPolicy extends FulfillmentScope {
   rootId: string;
   profile: QualityProfile;
+  monitor?: boolean;
 }
 
 export interface FulfillmentClaim extends FulfillmentScope {
@@ -174,6 +176,12 @@ const schema = `
     actor TEXT NOT NULL,
     state TEXT NOT NULL,
     createdAt INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS series_checks (
+    requestId INTEGER PRIMARY KEY REFERENCES requests(id),
+    seen TEXT,
+    claimedAt INTEGER,
+    nextAt INTEGER NOT NULL DEFAULT 0
   ) STRICT;
   CREATE TABLE IF NOT EXISTS fulfillment_policies (
     jobId INTEGER PRIMARY KEY REFERENCES jobs(id),
@@ -271,6 +279,10 @@ export function submitRequest(actor: RequestActor, input: RequestInput): QueueRe
     `).run(...keys, title, posterUrl, createdAt, requesterTitle);
     const id = Number(lastInsertRowid);
     appendTransition(db, id, actor, "pending", createdAt);
+    if (input.allSeasons && input.knownSeasons) {
+      const known = [...new Set(input.knownSeasons.filter((season) => Number.isSafeInteger(season) && season > 0))].sort((a, b) => a - b);
+      db.prepare("INSERT INTO series_checks (requestId, seen) VALUES (?, ?)").run(id, JSON.stringify(known));
+    }
     return queueRequest({ id, requester: userId, requesterTitle, type, tmdbId, is4k, allSeasons, seasons, title, posterUrl, state: "pending", createdAt }, actor);
   });
 }
@@ -644,5 +656,76 @@ export function markFulfillmentReported(actor: RequestActor, id: number, now: nu
       UPDATE fulfillment_attempts SET reportedAt = ? WHERE id = ? AND reportedAt IS NULL
         AND state IN ('succeeded', 'failed') AND jobId IN (SELECT id FROM jobs WHERE server = ?)
     `).run(now, id, actor.serverMachineId);
+  });
+}
+
+
+interface SeriesMonitoringClaim {
+  requestId: number;
+  tmdbId: number;
+  claimedAt: number;
+}
+
+const SERIES_RECHECK_MS = 6 * 60 * 60_000;
+const SERIES_LEASE_MS = 10 * 60_000;
+
+export function claimSeriesMonitoring(actor: RequestActor, variants: boolean[], now: number): SeriesMonitoringClaim | null {
+  requireImportOwner(actor);
+  if (!variants.length) return null;
+  return transaction((db) => {
+    const row = db.prepare(`
+      SELECT r.id, r.tmdbId FROM requests r LEFT JOIN series_checks c ON c.requestId = r.id
+      WHERE r.server = ? AND r.type = 'tv' AND r.allSeasons = 1
+        AND r.is4k IN (${variants.map(() => "?").join(",")})
+        AND r.state IN ('approved', 'available') AND COALESCE(c.nextAt, 0) <= ?
+      ORDER BY COALESCE(c.nextAt, 0), r.id LIMIT 1
+    `).get(actor.serverMachineId, ...variants.map(Number), now) as { id: number; tmdbId: number } | undefined;
+    if (!row) return null;
+    db.prepare(`
+      INSERT INTO series_checks (requestId, claimedAt, nextAt) VALUES (?, ?, ?)
+      ON CONFLICT (requestId) DO UPDATE SET claimedAt = excluded.claimedAt, nextAt = excluded.nextAt
+    `).run(row.id, now, now + SERIES_LEASE_MS);
+    return { requestId: row.id, tmdbId: row.tmdbId, claimedAt: now };
+  });
+}
+
+export function finishSeriesMonitoring(actor: RequestActor, claim: SeriesMonitoringClaim, releasedSeasons: number[]): boolean {
+  requireImportOwner(actor);
+  return transaction((db) => {
+    const row = db.prepare(`
+      SELECT r.*, c.seen FROM requests r JOIN series_checks c ON c.requestId = r.id
+      WHERE r.id = ? AND r.server = ? AND r.type = 'tv' AND r.tmdbId = ? AND r.allSeasons = 1
+        AND r.state IN ('approved', 'available') AND c.claimedAt = ?
+    `).get(claim.requestId, actor.serverMachineId, claim.tmdbId, claim.claimedAt) as (RequestRow & { seen: string | null }) | undefined;
+    if (!row) return false;
+    const known = new Set(row.seen === null ? releasedSeasons : JSON.parse(row.seen) as number[]);
+    const requested = new Set(JSON.parse(row.seasons) as number[]);
+    const newSeasons = releasedSeasons.filter((season) => !known.has(season) && !requested.has(season));
+    let changed = false;
+    let queued = false;
+    const job = db.prepare(`
+      INSERT INTO jobs (server, type, tmdbId, is4k, season) VALUES (?, 'tv', ?, ?, ?)
+      ON CONFLICT (server, type, tmdbId, is4k, season) DO UPDATE SET
+        state = CASE WHEN jobs.state = 'cancelled' THEN 'queued' ELSE jobs.state END,
+        attempt = jobs.attempt + (jobs.state = 'cancelled')
+      RETURNING id, state
+    `);
+    const link = db.prepare("INSERT INTO request_jobs (requestId, jobId) VALUES (?, ?) ON CONFLICT DO NOTHING");
+    for (const season of newSeasons) {
+      const existing = job.get(actor.serverMachineId, row.tmdbId, row.is4k, season) as { id: number; state: string };
+      link.run(row.id, existing.id);
+      requested.add(season);
+      changed = true;
+      queued ||= existing.state !== "available";
+    }
+    if (changed) {
+      const state = row.state === "available" && queued ? "approved" : row.state;
+      db.prepare("UPDATE requests SET seasons = ?, state = ? WHERE id = ?")
+        .run(JSON.stringify([...requested].sort((a, b) => a - b)), state, row.id);
+      if (state !== row.state) appendTransition(db, row.id, actor, state, claim.claimedAt);
+    }
+    db.prepare("UPDATE series_checks SET seen = ?, claimedAt = NULL, nextAt = ? WHERE requestId = ?")
+      .run(JSON.stringify([...new Set([...known, ...releasedSeasons])].sort((a, b) => a - b)), claim.claimedAt + SERIES_RECHECK_MS, row.id);
+    return true;
   });
 }

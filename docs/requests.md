@@ -84,7 +84,7 @@ Publish completed media into the inbox and update the catalog atomically. Each r
 
 The worker leases each job, retains its first destination and quality profile revision, and records the selected release, staged path, scoring decision, and base and local profile revisions before copying. An expired lease can be picked up after a restart. A selected release retains the same staged path and planned library destination across retries. Titles with no acceptable release stay queued, and episodes become eligible as their TMDB air dates arrive. After the Plex scanner indexes the file, the worker checks it through the manual import verifier. Plex work uses the configured owner access for the selected target library.
 
-The catalog can acquire from a local inbox or an authorized HTTPS endpoint. Indexer clients can implement the same interfaces. The worker fills missing movies and episodes, including future episodes listed by TMDB while a season is open. Monitoring newly announced seasons after a request is complete and publishing in-place upgrades require follow-up work. Before enabling it outside a test environment, verify library and staging mappings with a movie and a multi-episode season, then rehearse writer cutover and rollback for the configured scope.
+The catalog can acquire from a local inbox or an authorized HTTPS endpoint. Indexer clients can implement the same interfaces. The worker fills missing movies and episodes, including future episodes listed by TMDB while a season is open. Completed full-series requests can monitor newly announced seasons when the owner enables their TV scope. Publishing in-place upgrades is a separate workflow. Before enabling it outside a test environment, verify library and staging mappings with a movie and a multi-episode season, then rehearse writer cutover and rollback for the configured scope.
 
 
 ### HTTPS Acquisition
@@ -103,3 +103,10 @@ To download catalog releases from a server you control or are authorized to use,
 The bearer variable is optional. Inject its value through the deployment's Infisical workflow. Keep the credential out of the catalog and configuration JSON. The size and timeout values shown are defaults. Each release must include `size` in bytes and `sha256` for the complete original file. The release `path` is relative to the configured base. The endpoint must serve a complete HTTPS response and preserve the original media bytes. Requests reject redirects and compressed responses.
 
 Watchtower streams into staging and checks the byte count, SHA-256, and container signature before making the completed file available to the importer. Retries reuse a previously staged file with the same fingerprint. Before enabling network acquisition in a test deployment, verify endpoint permissions, credentials, certificate trust, and storage capacity, then run a movie and a season through Plex scanning and confirmation.
+
+
+### Ongoing Series Monitoring
+
+Set `"monitor": true` on a TV fulfillment scope to keep checking its approved full-series requests after they become available. Watchtower checks each enrolled request about every six hours. A regular season with confirmed episode data joins the existing approval and uses the configured TV quality variant. Specials and requests for individually selected seasons keep their original scope.
+
+New full-series requests record which seasons TMDB knew at submission. For requests created before this version, the first successful check establishes the baseline. Later checks add newly confirmed seasons. Set `"monitor": false` or remove the setting to stop discovering additional seasons in that scope. The existing request queue continues to show previously approved work.

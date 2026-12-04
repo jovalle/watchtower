@@ -8,6 +8,7 @@ import { PlexClient } from "~/lib/plex/client.server";
 import { evaluateQuality, object, readQualityProfile } from "~/lib/quality/profile";
 import { directory, fingerprint, matchingFile, publishFile, sourceSegments, within } from "./files.server";
 import { inspectFulfillmentScope, resumeImport, startImport, type ImportPlex } from "./import.server";
+import { monitorNextSeries } from "./monitor.server";
 import { createHttpsAcquirer } from "./network.server";
 import { nativeRequestsEnabled } from "./service.server";
 import {
@@ -234,8 +235,9 @@ export async function loadWorker(path: string, staging: string) {
   const scopes: FulfillmentPolicy[] = config.scopes.map((value) => {
     const data = object(value);
     if (!data || (data.type !== "movie" && data.type !== "tv") || typeof data.is4k !== "boolean" || typeof data.rootId !== "string"
-      || !/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(data.rootId)) throw new Error("Invalid fulfillment scope.");
-    return { type: data.type, is4k: data.is4k, rootId: data.rootId, profile: readQualityProfile(data.profile) };
+      || !/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(data.rootId)
+      || (data.monitor !== undefined && (data.type !== "tv" || typeof data.monitor !== "boolean"))) throw new Error("Invalid fulfillment scope.");
+    return { type: data.type, is4k: data.is4k, rootId: data.rootId, profile: readQualityProfile(data.profile), monitor: data.monitor as boolean | undefined };
   });
   if (new Set(scopes.map(({ type, is4k }) => `${type}:${is4k}`)).size !== scopes.length) {
     throw new Error("Configure at most one fulfillment scope per type and quality variant.");
@@ -272,9 +274,10 @@ export function startFulfillment(): () => void {
         const worker = await loadWorker(configPath!, staging!);
         const actor = { userId: String(config.adminUserId), isOwner: true, serverMachineId: config.machineIdentifier };
         const plex = new PlexClient({ serverUrl: config.serverUrl, token: config.token, clientId: process.env.PLEX_CLIENT_ID ?? "watchtower-001" });
+        const monitored = await monitorNextSeries(actor, worker.scopes);
         const didWork = await fulfillNext({ ...worker, actor, plex, notify: recordOperationsJobOutcome,
           stopped: () => stopped || getServerConfig()?.machineIdentifier !== actor.serverMachineId });
-        if (didWork) delay = 1_000;
+        if (didWork || monitored) delay = 1_000;
       }
     } catch {
       recordOperationsFulfillmentUnavailable();
