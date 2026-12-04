@@ -95,6 +95,17 @@ type Case={id:string,path:string,routeId:string,data:unknown};
 const c=(route:string,path:string,id:string,data:unknown):Case=>({id,path,routeId:"routes/"+route,data});
 export const cases:Case[]=[
   c("app.discover_.releases", "/app/discover/releases?region=CA", "releases", releases),
+  c("app.discover_.boxoffice_.rules", "/app/discover/boxoffice/rules", "boxoffice-preview", {
+    rule: { enabled: false, market: "US", currency: "USD", maxRank: 3, minimumGrossMinor: 100000000, is4k: true,
+      rootId: "movies-uhd", profileId: "uhd", profileRevision: 2 },
+    chart: { market: "US", currency: "USD", source: "Synthetic Weekend Chart", start: "2026-11-27", end: "2026-11-29", publishedAt: "2026-11-30T17:00:00Z" },
+    rows: [
+      { rank: 1, title, grossMinor: 2840000000, status: "eligible" },
+      { rank: 2, title: "Blue Meridian", grossMinor: 1610000000, status: "in_library" },
+      { rank: 3, title: "Quiet Coast", grossMinor: 920000000, status: "already_requested" },
+    ],
+    message: null,
+  }),
   ...[["full",true,false],["fallback",false,false],["error",false,true]].map(([n,f,e])=>c("app._index","/app","home-"+n,home(!!f,!!e))),
   c("app._index", "/app", "home-trending-ranked", rankedHome(10)),
   c("app._index", "/app", "home-trending-short", rankedHome(2)),
@@ -120,6 +131,11 @@ export const cases:Case[]=[
   c("app.actor.$id", "/app/actor/17", "actor-empty", { ...person, biography: null, photoUrl: null, library: [], other: [] }),
   c("app.actor.$id", "/app/actor/17", "actor-error", { ...person, biography: null, library: personWorks, other: [], errors: ["Biography or filmography is temporarily unavailable. Retry to load more information."] }),
   ...(["movie","show","season","episode"] as const).map(t=>c("app.media.$type.$ratingKey","/app/media/"+t+"/42","media-"+t,{...mediaDetailFixture(t),posterUrl:poster,backdropUrl:poster,cast:[{id:17,tag:"Example Actor",role:"Lead",href:"/app/actor/plex%3A17?source=42&audit=actor-full"}],directors:[{id:18,tag:"Example Director",href:"/app/actor/plex%3A18?source=42&credit=director&audit=director-full"}],viewOffset:50000,franchiseKey:t==="movie"?starWars.key:null})),
+  c("app.media.$type.$ratingKey", "/app/media/movie/42", "media-ratings", {
+    ...mediaDetailFixture("movie"), posterUrl: poster, backdropUrl: poster,
+    externalRatings: { imdb: { rating: "8.3", votes: "200" }, rottenTomatoes: { rating: "79%" } },
+    popcornmeter: { score: 0, url: "https://www.rottentomatoes.com/m/example_movie" },
+  }),
   c("app.media.$type.$ratingKey","/app/media/movie/tmdb-17","external-long",{external:{id:17,title:"Extraordinary".repeat(10),type:"movie",year:"2024",overview:"Synthetic unbroken title",status:1,status4k:null,requestEnabled:true,error:null}}),
   ...[1,2,3,4,5,6,7,null].map(status=>c("app.media.$type.$ratingKey","/app/media/movie/tmdb-17","external-"+status,{external:{id:17,title,type:"movie",year:"2024",overview:"Example external title",status,status4k:null,requestEnabled:status!==null,error:status===null?"Could not fetch request status.":null}})),
   c("app.watch.$ratingKey","/app/watch/42","player-loading",{ratingKey:"42",type:"episode",title,streamUrl:"/__audit/no-video.mp4",posterUrl:poster,durationMs:420000,resumePositionSeconds:0,quality:{id:"original",label:"Original"},availableQualities:[{id:"original",label:"Original"}],playbackMethod:"direct_play",mediaInfo:{},audioTracks:[],subtitleTracks:[],markers:[],episodes:[{ratingKey:"42",title,index:1},{ratingKey:"43",title:"Next",index:2}],nextEpisode:{ratingKey:"43",title:"Next",label:"S1:E2"}}),

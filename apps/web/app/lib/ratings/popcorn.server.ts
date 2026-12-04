@@ -1,5 +1,6 @@
 import { open } from "node:fs/promises";
 import { isAbsolute } from "node:path";
+import { plexExternalIds } from "~/lib/plex/identity";
 import type { PlexMetadata } from "~/lib/plex/types";
 
 export interface PopcornmeterScore {
@@ -11,19 +12,11 @@ type RatingType = "movie" | "show" | "season";
 type Identity = { type: RatingType; tmdbId?: number; imdbId?: string; season?: number };
 const maximumBytes = 1024 * 1024;
 const maximumAge = 7 * 86_400_000;
-const imdbIdPattern = /^tt\d{7,}$/;
+const imdbIdPattern = /^tt\d{5,}$/;
 
 export function plexRatingIdentity(type: RatingType, metadata: Pick<PlexMetadata, "Guid" | "guid">, season?: number): Identity | null {
   if (type === "season" && (season === undefined || !Number.isSafeInteger(season) || season < 0)) return null;
-  const guids = [...(metadata.Guid?.map(({ id }) => id) ?? []), metadata.guid];
-  const imdb = new Set<string>();
-  const tmdb = new Set<number>();
-  for (const guid of guids) {
-    const imdbMatch = /^(?:com\.plexapp\.agents\.)?imdb:\/\/(tt\d{7,})(?:\?[^#]*)?$/.exec(guid);
-    const tmdbMatch = /^(?:com\.plexapp\.agents\.)?tmdb:\/\/([1-9]\d*)(?:\?[^#]*)?$/.exec(guid);
-    if (imdbMatch) imdb.add(imdbMatch[1]);
-    if (tmdbMatch && Number.isSafeInteger(Number(tmdbMatch[1]))) tmdb.add(Number(tmdbMatch[1]));
-  }
+  const { imdb, tmdb } = plexExternalIds(metadata);
   if (imdb.size > 1 || tmdb.size > 1 || (!imdb.size && !tmdb.size)) return null;
   return { type, imdbId: [...imdb][0], tmdbId: [...tmdb][0], ...(type === "season" ? { season } : {}) };
 }

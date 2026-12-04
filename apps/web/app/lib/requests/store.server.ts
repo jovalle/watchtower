@@ -244,6 +244,12 @@ const schema = `
   CREATE TABLE IF NOT EXISTS notification_reads (
     eventId INTEGER PRIMARY KEY REFERENCES transitions(id)
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS boxoffice_requests (
+    server TEXT NOT NULL,
+    tmdbId INTEGER NOT NULL,
+    requestId INTEGER NOT NULL UNIQUE REFERENCES requests(id),
+    PRIMARY KEY (server, tmdbId)
+  ) STRICT;
 `;
 
 function withQueue<T>(read: (db: DatabaseSync) => T): T {
@@ -327,6 +333,66 @@ export function titleRequests(actor: RequestActor, target: RequestTarget): Queue
   });
 }
 
+type BoxOfficeBlock = "already_added" | "already_requested";
+
+function boxOfficeBlock(db: DatabaseSync, server: string, tmdbId: number): BoxOfficeBlock | undefined {
+  if (db.prepare("SELECT 1 FROM boxoffice_requests WHERE server = ? AND tmdbId = ?").get(server, tmdbId)) return "already_added";
+  if (db.prepare("SELECT 1 FROM requests WHERE server = ? AND type = 'movie' AND tmdbId = ? AND state != 'cancelled'").get(server, tmdbId)
+    || db.prepare("SELECT 1 FROM jobs WHERE server = ? AND type = 'movie' AND tmdbId = ?").get(server, tmdbId)) return "already_requested";
+}
+
+function requireBoxOfficeOwner(actor: RequestActor) {
+  if (!actor.isOwner) throw new NativeError(403, "forbidden", "Only the server owner can use automatic box office adds.");
+}
+
+export function boxOfficeRequestBlocks(actor: RequestActor, tmdbIds: number[]) {
+  requireBoxOfficeOwner(actor);
+  return withQueue((db) => new Map(tmdbIds.map((id) => [id, boxOfficeBlock(db, actor.serverMachineId, id)])));
+}
+
+function enqueueApprovedJobs(db: DatabaseSync, server: string, request: Pick<RequestRow, "id" | "type" | "tmdbId" | "is4k" | "seasons">): number[] {
+  const upsert = db.prepare(`
+    INSERT INTO jobs (server, type, tmdbId, is4k, season) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (server, type, tmdbId, is4k, season) DO UPDATE SET
+      state = CASE WHEN jobs.state IN ('cancelled', 'failed') THEN 'queued' ELSE jobs.state END,
+      attempt = jobs.attempt + (jobs.state IN ('cancelled', 'failed'))
+    RETURNING id
+  `);
+  const link = db.prepare("INSERT INTO request_jobs (requestId, jobId) VALUES (?, ?) ON CONFLICT DO NOTHING");
+  const seasons = request.type === "movie" ? [-1] : JSON.parse(request.seasons) as number[];
+  return seasons.map((season) => {
+    const job = upsert.get(server, request.type, request.tmdbId, request.is4k, season) as { id: number };
+    link.run(request.id, job.id);
+    return job.id;
+  });
+}
+
+export function submitBoxOfficeMovie(
+  actor: RequestActor,
+  movie: Pick<RequestInput, "tmdbId" | "title" | "posterUrl">,
+  policy: FulfillmentPolicy,
+): number | null {
+  requireBoxOfficeOwner(actor);
+  if (policy.type !== "movie") throw new NativeError(400, "invalid_request", "Choose a movie fulfillment policy.");
+  return transaction((db) => {
+    const server = actor.serverMachineId;
+    if (boxOfficeBlock(db, server, movie.tmdbId)) return null;
+    const now = Date.now();
+    const is4k = Number(policy.is4k);
+    const { lastInsertRowid } = db.prepare(`
+      INSERT INTO requests (server, requester, requesterTitle, type, tmdbId, is4k, allSeasons, seasons, title, posterUrl, state, createdAt)
+      VALUES (?, ?, 'Box Office Rule', 'movie', ?, ?, 0, '[]', ?, ?, 'approved', ?)
+    `).run(server, actor.userId, movie.tmdbId, is4k, movie.title, movie.posterUrl, now);
+    const id = Number(lastInsertRowid);
+    appendTransition(db, id, actor, "pending", now);
+    appendTransition(db, id, actor, "approved", now);
+    const [jobId] = enqueueApprovedJobs(db, server, { id, type: "movie", tmdbId: movie.tmdbId, is4k, seasons: "[]" });
+    db.prepare("INSERT INTO fulfillment_policies (jobId, policy) VALUES (?, ?)").run(jobId, JSON.stringify(policy));
+    db.prepare("INSERT INTO boxoffice_requests (server, tmdbId, requestId) VALUES (?, ?, ?)").run(server, movie.tmdbId, id);
+    return id;
+  });
+}
+
 export function listRequests(actor: RequestActor, page: number, filter: string, admin = false): ServicePage<QueueRequest> {
   if (admin && !actor.isOwner) throw new NativeError(403, "forbidden", "Only the server owner can open the request queue.");
   return withQueue((db) => {
@@ -369,19 +435,7 @@ export function reviewRequest(actor: RequestActor, id: number, action: ReviewAct
     db.prepare("UPDATE requests SET state = ? WHERE id = ?").run(state, id);
     appendTransition(db, id, actor, state, Date.now());
     if (state === "approved") {
-      const upsert = db.prepare(`
-        INSERT INTO jobs (server, type, tmdbId, is4k, season) VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT (server, type, tmdbId, is4k, season) DO UPDATE SET
-          state = CASE WHEN jobs.state IN ('cancelled', 'failed') THEN 'queued' ELSE jobs.state END,
-          attempt = jobs.attempt + (jobs.state IN ('cancelled', 'failed'))
-        RETURNING id
-      `);
-      const link = db.prepare("INSERT INTO request_jobs (requestId, jobId) VALUES (?, ?) ON CONFLICT DO NOTHING");
-      const seasons = row.type === "movie" ? [-1] : JSON.parse(row.seasons) as number[];
-      for (const season of seasons) {
-        const job = upsert.get(actor.serverMachineId, row.type, row.tmdbId, row.is4k, season) as { id: number };
-        link.run(id, job.id);
-      }
+      enqueueApprovedJobs(db, actor.serverMachineId, row);
     }
     if (state === "cancelled") {
       db.prepare(`

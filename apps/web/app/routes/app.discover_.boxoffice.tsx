@@ -7,6 +7,8 @@ import { actionClass, controlClass, inputClass, Pagination } from "~/components/
 import { requireUser } from "~/lib/auth/user.server";
 import { boxOfficeEnabled, chartHistory, chartWeek, isChartLate } from "~/lib/boxoffice/chart.server";
 import { enrichChart, type ResolvedChartMovie } from "~/lib/boxoffice/discovery.server";
+import { boxOfficeRulesConfigured } from "~/lib/boxoffice/rules.server";
+import { formatWeekendGross } from "~/lib/boxoffice/format";
 import { nativePlexClient } from "~/lib/native/catalog.server";
 import { resolveRequestPrincipal } from "~/lib/native/principal.server";
 import { nativeRequestsEnabled } from "~/lib/requests/service.server";
@@ -39,6 +41,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     refreshFailed: history.refreshFailed,
     late: latest ? isChartLate(latest) : false,
     nativeRequests: nativeRequestsEnabled(),
+    canPreviewRule: principal.isOwner && boxOfficeRulesConfigured(),
   }, { headers });
 }
 
@@ -47,12 +50,6 @@ const timestampFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", 
 const marketNames = new Intl.DisplayNames(["en"], { type: "region" });
 const marketName = (code: string) => code === "WW" ? "Worldwide" : marketNames.of(code) ?? code;
 const dateRange = (start: string, end: string) => dateFormat.formatRange(new Date(start), new Date(end));
-
-function gross(minor: number, currency: string) {
-  const exponent = new Intl.NumberFormat("en-US", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
-  return new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: exponent })
-    .format(minor / 10 ** exponent);
-}
 
 function movementLabel(movement: number | "new" | null) {
   if (movement === null) return null;
@@ -63,7 +60,7 @@ function movementLabel(movement: number | "new" | null) {
 }
 
 export default function BoxOfficePage() {
-  const { chart, rows, page, pages, markets, weeks, refreshFailed, late, nativeRequests } = useLoaderData<typeof loader>();
+  const { chart, rows, page, pages, markets, weeks, refreshFailed, late, nativeRequests, canPreviewRule } = useLoaderData<typeof loader>();
   const revalidator = useRevalidator();
   const [selected, setSelected] = useState<{ rank: number; movie: ResolvedChartMovie } | null>(null);
   const [submitted, setSubmitted] = useState<number | null>(null);
@@ -84,7 +81,10 @@ export default function BoxOfficePage() {
     <Container size="wide" className="pb-16 pt-8">
       <PageHeader title="Weekend Box Office" description={chart
         ? `${dateRange(chart.start, chart.end)} · ${marketName(chart.market)} · ${chart.currency}` : undefined}
-        actions={<Link to="/app/discover" className={controlClass}>Discover</Link>}
+        actions={<>
+          {canPreviewRule && <Link to="/app/discover/boxoffice/rules" className={controlClass}>Preview Automatic Adds</Link>}
+          <Link to="/app/discover" className={controlClass}>Discover</Link>
+        </>}
       />
       {!chart && !refreshFailed && <p role="status">No box office chart is available yet.</p>}
       {refreshFailed && <p role="status" className="mb-5 rounded-lg border border-border-emphasis bg-background-elevated p-4">
@@ -130,7 +130,7 @@ export default function BoxOfficePage() {
                   ) : poster}
                   <h2 id={titleId} className="mt-2 break-words text-sm font-semibold sm:text-base">{title}{year ? <span className="font-normal text-foreground-muted"> ({year})</span> : null}</h2>
                   <p className="mb-2 flex flex-wrap items-center gap-x-2 text-sm tabular-nums text-foreground-secondary">
-                    <span>{gross(grossMinor, chart.currency)}</span>{label && <span>{label}</span>}
+                    <span>{formatWeekendGross(grossMinor, chart.currency)}</span>{label && <span>{label}</span>}
                   </p>
                   <div className="mt-auto">
                     {action?.kind === "play" ? (

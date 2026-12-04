@@ -14,7 +14,7 @@ function titleKey(title: string) {
   return title.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
-function matches(movie: MovieIdentity, row: ChartEntry) {
+export function matchesChartTitle(movie: MovieIdentity, row: Pick<ChartEntry, "title" | "year">) {
   const title = titleKey(row.title);
   return Boolean(title) && (movie.title && titleKey(movie.title) === title || movie.original_title && titleKey(movie.original_title) === title)
     && (row.year === undefined || Number(movie.release_date?.slice(0, 4)) === row.year);
@@ -30,13 +30,14 @@ export async function resolveChartMovie(tmdb: MatchCatalog, row: ChartEntry) {
     if (!row.year) return null;
     const result = await tmdb.searchExactMovie(row.title, row.year);
     if (!result.success) return null;
-    const exact = [...new Set(result.data.filter((movie) => matches(movie, row)).map((movie) => movie.id))];
+    const exact = [...new Set(result.data.filter((movie) => matchesChartTitle(movie, row)).map((movie) => movie.id))];
     if (exact.length !== 1) return null;
     [id] = exact;
   }
   if (!Number.isSafeInteger(id) || id < 1) return null;
   const result = await tmdb.getRequestTitle("movie", id);
-  return result.success && result.data.id === id && matches(result.data, row) ? result.data : null;
+  return result.success && result.data.id === id && matchesChartTitle(result.data, row)
+    && (!row.imdbId || !result.data.imdb_id || result.data.imdb_id === row.imdbId) ? result.data : null;
 }
 
 type BoxPlex = Pick<PlexClient, "findByTmdbId" | "findByImdbId" | "getAllLeaves">;

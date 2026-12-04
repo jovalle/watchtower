@@ -66,7 +66,7 @@ function isSamePlexPath(path: string, expected: string) {
   return api.isAbsolute(path) && api.relative(path, expected) === "";
 }
 
-async function importScope(job: ImportJob, rootId: string, plex: ImportPlex) {
+async function importScope(job: Pick<ImportJob, "type">, rootId: string, plex: ImportPlex) {
   const config = importConfiguration();
   const root = config?.roots.find((candidate) => candidate.id === rootId && candidate.type === job.type);
   if (!config || !root) throw new NativeError(400, "invalid_request", "Choose a configured library destination for this media type.");
@@ -83,6 +83,10 @@ async function importScope(job: ImportJob, rootId: string, plex: ImportPlex) {
     throw new NativeError(409, "conflict", "Plex does not list the configured import path under that library.");
   }
   return { rootId, localRoot, plexRoot, stagingRoot, sectionKey: root.sectionKey };
+}
+
+export async function verifyMovieImportDestination(rootId: string, plex: ImportPlex): Promise<void> {
+  await importScope({ type: "movie" }, rootId, plex);
 }
 
 function getJob(actor: RequestActor, requestId: number, jobId: number) {
