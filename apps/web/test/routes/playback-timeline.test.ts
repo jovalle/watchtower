@@ -1,10 +1,19 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { action } from "~/routes/api.plex.timeline";
 import { registerPlaybackSession } from "~/lib/plex/playback-session.server";
-vi.mock("~/lib/auth/session.server", () => ({ requireServerToken: async () => "session-token" }));
-vi.mock("~/lib/auth/user.server", () => ({ getCurrentUser: async () => null }));
+import { getCurrentUser } from "~/lib/auth/user.server";
+import { recordOperationsTimeline } from "~/lib/operations/runtime.server";
+vi.mock("~/lib/auth/session.server", () => ({
+  requireServerToken: async () => "session-token",
+  getSession: async () => ({ get: () => "verified-machine" }),
+}));
+vi.mock("~/lib/auth/user.server", () => ({ getCurrentUser: vi.fn(async () => null) }));
+vi.mock("~/lib/operations/runtime.server", () => ({ recordOperationsTimeline: vi.fn() }));
 vi.mock("~/lib/env.server", () => ({ env: { PLEX_SERVER_URL: "http://plex.test:32400", PLEX_CLIENT_ID: "watchtower-test" } }));
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
 const report = (body: unknown) => action({ request: new Request("http://watchtower.test/api/plex/timeline", { method: "POST", body: JSON.stringify(body) }), params: {}, context: {} });
 
 it("reports to the same isolated Plex client identity that owns the stream", async () => {
@@ -79,4 +88,20 @@ it("keeps same-account devices independent while ordering replacements within a 
   expect(await (await report({ ...body, session: browserReplacement, time: 9000 })).json()).toEqual({ success: true });
   expect(await (await report({ ...body, session: browser, state: "stopped", sequence: 2 })).json()).toEqual({ success: true, ignored: true });
   expect(upstream.mock.calls.map(([url]) => new URL(url).searchParams.get("time"))).toEqual(["5000", "7000", "9000"]);
+});
+
+it("attributes sequenced evidence to the authenticated viewer and ignores caller-supplied identity", async () => {
+  const session = "00000000-0000-4000-8000-000000000031";
+  registerPlaybackSession(session, "42", "http://plex.test:32400", "session-token", "profile-client");
+  vi.mocked(getCurrentUser).mockResolvedValueOnce({ id: 12 } as NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 200 })));
+  const body = { ratingKey: "42", state: "playing", time: 5_000, duration: 20_000, session, sequence: 1,
+    accountUserId: 44, profileUserId: 88, serverMachineId: "forged-machine" };
+  expect((await report(body)).status).toBe(200);
+  expect(recordOperationsTimeline).toHaveBeenCalledWith({}, expect.objectContaining({
+    playerId: "profile-client", ratingKey: "42", source: "watchtower_web", sequence: 1,
+  }), {
+    profile: { serverMachineId: "verified-machine", accountUserId: 12, profileUserId: 12 },
+    observedAtMs: expect.any(Number),
+  });
 });

@@ -8,7 +8,7 @@
 
 import { json, type ActionFunctionArgs } from "@remix-run/node";
 import { PlexClient } from "~/lib/plex/client.server";
-import { requireServerToken } from "~/lib/auth/session.server";
+import { getSession, requireServerToken } from "~/lib/auth/session.server";
 import { env } from "~/lib/env.server";
 import { invalidateLibraryIndex } from "~/lib/library-index.server";
 import { invalidateCache, getUserCacheKey } from "~/lib/plex/cache.server";
@@ -41,6 +41,7 @@ export async function action({
     return json({ error: "Method not allowed" }, { status: 405 });
   }
 
+  const observedAtMs = Date.now();
   const token = await requireServerToken(request);
 
   let body: unknown;
@@ -119,13 +120,7 @@ export async function action({
       const status = result.error.status || 500;
       return json({ error: result.error.message }, { status });
     }
-    if (owner) {
-      if (sequence !== undefined) owner.sequence = sequence;
-      recordOperationsTimeline(context, {
-        playerId: owner.clientId, ratingKey, source: "watchtower_web",
-        state, positionMs: time, durationMs: duration, sequence,
-      });
-    }
+    if (owner && sequence !== undefined) owner.sequence = sequence;
 
     // Invalidate user's home cache when playback stops so Continue Watching updates immediately
     if (state !== "playing") {
@@ -134,6 +129,16 @@ export async function action({
     }
 
     const user = await getCurrentUser(request);
+    if (owner) {
+      const machineId = user && (await getSession(request)).get("serverMachineId");
+      recordOperationsTimeline(context, {
+        playerId: owner.clientId, ratingKey, source: "watchtower_web",
+        state, positionMs: time, durationMs: duration, sequence,
+      }, user && machineId ? {
+        profile: { serverMachineId: machineId, accountUserId: user.id, profileUserId: user.id },
+        observedAtMs,
+      } : undefined);
+    }
     if (user) {
       scrobbleTimeline({
         userId: user.id,

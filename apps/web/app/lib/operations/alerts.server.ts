@@ -66,6 +66,7 @@ export function createAlertStore(db: DatabaseSync) {
   `);
   const addAudit = db.prepare("INSERT INTO alert_audit (server_id, at_ms, payload) VALUES (?, ?, ?)");
   const readAudit = db.prepare("SELECT id, payload FROM alert_audit WHERE server_id = ? ORDER BY id DESC LIMIT 100");
+  const readAuditWindow = db.prepare("SELECT id, payload FROM alert_audit WHERE server_id = ? AND at_ms BETWEEN ? AND ? ORDER BY at_ms, id");
   const writeOutcome = db.prepare(`
     INSERT INTO job_outcomes (server_id, attempt_id, at_ms, failed)
     SELECT ?, ?, ?, ? WHERE NOT EXISTS (
@@ -169,6 +170,10 @@ export function createAlertStore(db: DatabaseSync) {
         rules: alertRuleIds.map((id) => rule(serverId, id)),
         audit: readAudit.all(serverId).map(({ id, payload }) => ({ ...JSON.parse(String(payload)) as AuditEvent, id: Number(id) })),
       };
+    },
+    readWindow(machineId: string, fromMs: number, throughMs: number) {
+      return readAuditWindow.all(telemetryId(machineId), fromMs, throughMs)
+        .map(({ payload }) => JSON.parse(String(payload)) as AuditEvent);
     },
     prune(beforeMs: number) {
       expireAudit.run(beforeMs);

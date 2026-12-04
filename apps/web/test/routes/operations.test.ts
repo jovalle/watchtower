@@ -184,4 +184,45 @@ describe("Server Activity loader", () => {
     expect(content).not.toMatch(/192\.0\.2\.22|secret-server-fixture|test-plex-session|fixture-device/);
   });
 
+
+  it("filters the owner's playback history and CSV by the observed viewer and device", async () => {
+    const sessions = await (await open("?view=sessions", owner)).json();
+    expect(sessions.sessions.viewers).toContainEqual(expect.objectContaining({ id: 42 }));
+    const device = sessions.sessions.devices[0].id;
+    expect((await (await open(`?view=sessions&viewer=42&device=${device}`, owner)).json()).sessions.total).toBe(1);
+    expect((await (await open(`?view=sessions&viewer=99&device=${device}`, owner)).json()).sessions.total).toBe(0);
+    const csv = await open("?viewer=99", owner, exportActivity, undefined, "/api/operations/export");
+    expect(await csv.text()).not.toContain('"playback"');
+  });
+
+  it("exports owner-only rehearsal evidence with exact bounds, gaps, unknowns, and alerts", async () => {
+    await open("?view=alerts", owner, saveAlert, {
+      method: "POST", headers: { Origin: "http://watchtower.test" },
+      body: new URLSearchParams({ ruleId: "concurrency", threshold: "4", enabled: "on", cooldownMinutes: "5" }),
+    });
+    const from = new Date(now - 60_000).toISOString();
+    const through = new Date(now).toISOString();
+    const params = new URLSearchParams({ format: "evidence", from, through });
+    const url = `?${params}`;
+    const path = "/api/operations/export";
+    expect((await open(url, { id: "member", owner: false }, exportActivity, undefined, path)).status).toBe(403);
+    expect((await open("?format=evidence&from=bad", owner, exportActivity, undefined, path)).status).toBe(400);
+    const response = await open(url, owner, exportActivity, undefined, path);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    const evidence = await response.json();
+    expect(evidence).toMatchObject({
+      version: 1, fromMs: now - 60_000, throughMs: now,
+      polls: [
+        { observedAtMs: now - 60_000, coverage: "observed", activeStreams: 1, transcodes: null, bandwidthKbps: null },
+        { observedAtMs: now - 45_000, coverage: "unavailable", activeStreams: null, transcodes: null, bandwidthKbps: null },
+        { observedAtMs: now - 30_000, coverage: "observed", activeStreams: 1 },
+        { observedAtMs: now - 15_000, coverage: "observed", activeStreams: 1 },
+      ],
+      playback: [{ ratingKey: "42", plexUserId: 42, sources: ["plex_poll", "watchtower_native"] }],
+    });
+    expect(evidence.gaps).toContainEqual({ fromMs: now - 60_000, throughMs: now - 30_000 });
+    expect(evidence.alerts).toContainEqual(expect.objectContaining({ ruleId: "concurrency", kind: "configured" }));
+    expect(JSON.stringify(evidence)).not.toMatch(/192\.0\.2\.22|secret-server-fixture|test-plex-session|fixture-device|profileUserId/);
+  });
+
 });

@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nativePlexClient } from "~/lib/native/catalog.server";
 import { registerNativePlaybackSession } from "~/lib/plex/playback-session.server";
+import { recordOperationsTimeline } from "~/lib/operations/runtime.server";
 import { action as timeline } from "~/routes/api.v1.playback.$playbackId.timeline";
 import { action as stop } from "~/routes/api.v1.playback.$playbackId.stop";
 
+vi.mock("~/lib/operations/runtime.server", () => ({ recordOperationsTimeline: vi.fn() }));
 vi.mock("~/lib/native/principal.server", () => ({
   requireNativePrincipal: vi.fn(async () => principal),
   recheckPrincipal: vi.fn(async () => undefined),
@@ -22,17 +24,18 @@ const principal = {
   identityVersion: 1,
   serverMachineId: "machine",
   serverUrl: "http://plex.test",
-  userId: "1",
+  userId: "23",
   accountUserId: "1",
   serverToken: "profile-token",
   plexToken: "account-token",
   isOwner: true,
-  profile: { userId: "1", title: "Owner", restricted: false, owner: true, protected: false },
+  profile: { userId: "23", title: "Managed", restricted: true, owner: false, protected: false },
 };
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  vi.clearAllMocks();
 });
 
 describe("native Plex timeline identity", () => {
@@ -58,13 +61,19 @@ describe("native Plex timeline identity", () => {
       request: new Request(`http://watchtower.test/api/v1/playback/${playbackId}/${name}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ state: "playing", positionMs: 351000, durationMs: 1594240, sequence: 1 }),
+        body: JSON.stringify({ state: "playing", positionMs: 351000, durationMs: 1594240, sequence: 1,
+          accountUserId: "88", profileUserId: "89" }),
       }),
       params: { playbackId },
       context: {},
     });
 
     expect(response.status).toBe(status);
+    expect(recordOperationsTimeline).toHaveBeenCalledWith({}, expect.objectContaining({
+      playerId: "watchtower-isolated-stream", source: "watchtower_native", sequence: 1, state,
+    }), expect.objectContaining({
+      profile: { serverMachineId: "machine", accountUserId: "1", profileUserId: "23" },
+    }));
     const [url, options] = upstream.mock.calls[0];
     expect(new URL(String(url)).pathname).toBe("/:/timeline");
     expect(new URL(String(url)).searchParams.get("state")).toBe(state);
@@ -107,6 +116,7 @@ describe("native Plex timeline identity", () => {
     });
 
     expect(response.status).toBe(503);
+    expect(recordOperationsTimeline).not.toHaveBeenCalled();
     expect(await response.json()).toMatchObject({ error: { code: "upstream_unavailable", retryable: true } });
     expect(upstream.mock.calls.map(([input]) => new URL(String(input)).pathname))
       .toEqual(["/:/timeline", "/video/:/transcode/universal/stop"]);

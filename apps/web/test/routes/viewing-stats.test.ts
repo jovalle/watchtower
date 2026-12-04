@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { saveServerConfig } from "~/lib/config/server-config.server";
+import { createOperationsStore } from "~/lib/operations/store.server";
+import { normalizeTimeline } from "~/lib/operations/session.server";
 
 const machineId = "fixture-pms";
 type FixtureTotal = [total: number, unwatched: number];
@@ -77,6 +79,17 @@ describe("Private Viewing Stats", () => {
       serverUrl: "http://fixtures.test:32400", machineIdentifier: machineId, serverName: "Fixture Plex",
       token: "owner-token", adminUserId: 99, adminUsername: "Fixture Owner",
     });
+    const store = createOperationsStore(directory);
+    const now = Date.now();
+    const scope = { serverMachineId: machineId, accountUserId: 1, profileUserId: 1 };
+    for (const [sequence, elapsed] of [[1, 0], [2, 10_000]]) {
+      store.profileTime.observe(scope, normalizeTimeline({
+        serverId: machineId, playerId: "alpha-session", ratingKey: "42", source: "watchtower_web",
+        observedAtMs: now - 20_000 + elapsed, sequence, positionMs: elapsed, durationMs: 60_000,
+        state: "playing", correlationId: "fixture",
+      }));
+    }
+    store.close();
     sessions = await import("~/lib/auth/session.server");
     ({ loader: load } = await import("~/routes/app.stuff.stats"));
   });
@@ -126,7 +139,7 @@ describe("Private Viewing Stats", () => {
     });
     expect(one.recent.map((item: { title: string }) => item.title)).toEqual(["Alpha Episode", "Alpha Movie"]);
     expect(two.recent.map((item: { title: string }) => item.title)).toEqual(["Beta Movie"]);
-    expect(one.watchTimeMs).toBeNull();
+    expect(one.watchTimeMs).toBe(10_000);
     expect(two.watchTimeMs).toBeNull();
     expect(new Set(plexTokens)).toEqual(new Set(["alpha-profile", "beta-profile"]));
     const before = plexTokens.length;
