@@ -34,6 +34,7 @@ import type { QualityProfile, PlaybackMethod } from "~/lib/plex/types";
 import { setClientPlaybackPref } from "~/lib/playback-prefs";
 import { findActiveMarker, type PlaybackMarker } from "~/lib/plex/markers";
 import { NextEpisodeCard, type NextEpisode } from "./NextEpisodeCard";
+import { TrackPicker } from "./tracks";
 import { documentPictureInPicture, openFloatingPlayer } from "./pip";
 import { FloatingReactions } from "~/components/rooms/FloatingReactions";
 import { PlayerWatchTogetherSidebar, WatchTogetherPlaybackStatus } from "~/components/rooms/PlayerWatchTogether";
@@ -131,8 +132,16 @@ export interface VideoPlayerProps {
   autoSkipIntro?: boolean;
   autoPlayNextEpisode?: boolean;
   background?: boolean;
+  trackReloadState?: TrackReloadState;
+  onBeforeTrackReload?: (ratingKey: string, source: string, state: TrackReloadState) => void;
   onPictureInPictureChange?: (active: boolean, returnToPlayer?: boolean) => void;
   onBack?: () => void;
+}
+
+export interface TrackReloadState {
+  paused: boolean;
+  volume: number;
+  muted: boolean;
 }
 
 function formatTime(seconds: number): string {
@@ -176,6 +185,8 @@ export function VideoPlayer({
   autoSkipIntro = false,
   autoPlayNextEpisode = true,
   background = false,
+  trackReloadState,
+  onBeforeTrackReload,
   onPictureInPictureChange,
   onBack,
 }: VideoPlayerProps) {
@@ -197,15 +208,20 @@ export function VideoPlayer({
 
   // Playback state
   const [isPlaying, setIsPlaying] = useState(false);
-  const [wantsToPlay, setWantsToPlay] = useState(true); // User's intent - starts true for autoplay
+  const [wantsToPlay, setWantsToPlay] = useState(!trackReloadState?.paused);
   const [playbackRate, setPlaybackRate] = useState(1);
-  const [isMuted, setIsMuted] = useState(false);
+  const [isMuted, setIsMuted] = useState(trackReloadState?.muted ?? false);
   const [fullscreenSurface, setFullscreenSurface] = useState<"page" | "player" | "video">("page");
   const [showControls, setShowControls] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(durationMs ? durationMs / 1000 : 0);
   const [buffered, setBuffered] = useState(0);
-  const [volume, setVolume] = useState(1);
+  const [volume, setVolume] = useState(trackReloadState?.volume ?? 1);
+  useEffect(() => {
+    if (!trackReloadState || !videoRef.current) return;
+    videoRef.current.volume = trackReloadState.volume;
+    videoRef.current.muted = trackReloadState.muted;
+  }, [trackReloadState]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [progressError, setProgressError] = useState(false);
@@ -227,17 +243,10 @@ export function VideoPlayer({
 
   // Track/Episode panel state
   const [showSettingsPanel, setShowSettingsPanel] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<
-    "quality" | "audio" | "subtitles" | "speed"
-  >(
-    availableQualities.length
-      ? "quality"
-      : audioTracks.length
-        ? "audio"
-        : subtitleTracks.length
-          ? "subtitles"
-          : "speed"
-  );
+  const [settingsTab, setSettingsTab] = useState<"quality" | "speed">(availableQualities.length ? "quality" : "speed");
+  const [tracksOpen, setTracksOpen] = useState(false);
+  const trackChangeInFlight = useRef(false);
+  const [trackPending, setTrackPending] = useState(false);
   const [showEpisodePanel, setShowEpisodePanel] = useState(false);
   useEffect(() => {
     if (!showEpisodePanel) return;
@@ -772,11 +781,12 @@ export function VideoPlayer({
     async (kind: "audio" | "subtitle", id: number) => {
       const previous =
         kind === "audio" ? selectedAudioTrack : selectedSubtitleTrack;
-      if (!partId || id === (previous ?? 0)) return;
+      if (!partId || id === (previous ?? 0) || trackChangeInFlight.current) return;
       const setSelected =
         kind === "audio" ? setSelectedAudioTrack : setSelectedSubtitleTrack;
       setTrackError(null);
-      setSelected(id || null);
+      trackChangeInFlight.current = true;
+      setTrackPending(true);
 
       const response = await fetch("/api/plex/streams", {
         method: "POST",
@@ -786,11 +796,13 @@ export function VideoPlayer({
           [kind === "audio" ? "audioStreamID" : "subtitleStreamID"]: id,
         }),
       }).catch(() => null);
+      trackChangeInFlight.current = false;
+      setTrackPending(false);
       if (!response?.ok) {
-        setSelected(previous);
         setTrackError("Couldn't change the track. Try again.");
         return;
       }
+      setSelected(id || null);
 
       const next = subtitleTracks.find((t) => t.id === id);
       if (
@@ -798,11 +810,9 @@ export function VideoPlayer({
         burnedSubtitleId !== null ||
         (id !== 0 && !next?.sidecarUrl)
       ) {
-        setShowSettingsPanel(false);
-        reloadStreamAtPosition(
-          videoRef.current?.currentTime || resumePositionSeconds,
-          true
-        );
+        const video = videoRef.current;
+        if (video) onBeforeTrackReload?.(ratingKey, src, { paused: video.paused, volume: video.volume, muted: video.muted });
+        reloadStreamAtPosition(video?.currentTime ?? resumePositionSeconds, true);
       }
     },
     [
@@ -813,6 +823,9 @@ export function VideoPlayer({
       burnedSubtitleId,
       reloadStreamAtPosition,
       resumePositionSeconds,
+      onBeforeTrackReload,
+      ratingKey,
+      src,
     ]
   );
 
@@ -1166,6 +1179,10 @@ export function VideoPlayer({
           setIsLoading(false);
           setScrubberReady(true);
           setShowControls(true);
+        } else if (!wantsToPlay) {
+          setIsLoading(false);
+          setScrubberReady(true);
+          setShowControls(true);
         } else {
           video.play().catch((e) => {
             console.log("[VideoPlayer] Autoplay blocked:", e.message);
@@ -1475,6 +1492,7 @@ export function VideoPlayer({
       !isSeeking &&
       !showTooltip &&
       !showSettingsPanel &&
+      !tracksOpen &&
       !showEpisodePanel
     ) {
       hideControlsTimeoutRef.current = setTimeout(
@@ -1487,6 +1505,7 @@ export function VideoPlayer({
     isSeeking,
     showTooltip,
     showSettingsPanel,
+    tracksOpen,
     showEpisodePanel,
   ]);
 
@@ -1599,7 +1618,7 @@ export function VideoPlayer({
 
   // Keyboard shortcuts
   useEffect(() => {
-    if (background) return;
+    if (background || tracksOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || (e.key !== "Escape" && e.target instanceof HTMLElement && e.target.closest("button, a, input, select, textarea, [contenteditable=true]"))) return;
       const video = videoRef.current;
@@ -1672,6 +1691,7 @@ export function VideoPlayer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     background,
+    tracksOpen,
     resetHideControlsTimer,
     toggleFullscreen,
     seekToPosition,
@@ -2379,25 +2399,14 @@ export function VideoPlayer({
                 </button>
               )}
 
-              {/* Dedicated Subtitles quick toggle */}
-              {subtitleTracks.length > 0 && (
+              {partId && (audioTracks.length > 0 || subtitleTracks.length > 0) && (
                 <button
                   type="button"
-                  onClick={toggleSubtitles}
-                  className={`rounded p-2 transition-colors hover:bg-white/10 ${
-                    selectedSubtitleTrack !== null ? "text-mango" : "text-white"
-                  }`}
-                  aria-pressed={selectedSubtitleTrack !== null}
-                  aria-label={
-                    selectedSubtitleTrack !== null
-                      ? "Disable Subtitles"
-                      : "Enable Subtitles"
-                  }
-                  title={
-                    selectedSubtitleTrack !== null
-                      ? "Disable Subtitles (C)"
-                      : "Enable Subtitles (C)"
-                  }
+                  onClick={() => { setShowSettingsPanel(false); setTracksOpen(true); }}
+                  className="rounded p-2 text-white transition-colors hover:bg-white/10"
+                  aria-haspopup="dialog"
+                  aria-label="Audio & Subtitles"
+                  title="Audio & Subtitles"
                 >
                   <SubtitlesIcon className="h-5 w-5" />
                 </button>
@@ -2417,11 +2426,8 @@ export function VideoPlayer({
                 </button>
               )}
 
-              {/* Settings button - Quality, Audio, Subtitles, Speed */}
-              {(!activeRoomId ||
-                availableQualities.length > 0 ||
-                audioTracks.length >= 1 ||
-                subtitleTracks.length > 0) && (
+              {/* Settings button - Quality and Speed */}
+              {(!activeRoomId || availableQualities.length > 0) && (
                 <button
                   type="button"
                   onClick={() => setShowSettingsPanel(!showSettingsPanel)}
@@ -2473,7 +2479,7 @@ export function VideoPlayer({
       {activeMarker?.type === "intro" &&
         !isLoading &&
         !error &&
-        !showSettingsPanel && !showEpisodePanel && (
+        !showSettingsPanel && !showEpisodePanel && !tracksOpen && (
           <button
             type="button"
             onClick={() => seekToPosition(activeMarker.end, true)}
@@ -2484,7 +2490,7 @@ export function VideoPlayer({
         )}
 
       {/* Next episode countdown during credits or after the episode ends */}
-      {showNextUp && nextEpisode && !error && !showSettingsPanel && !showEpisodePanel && (
+      {showNextUp && nextEpisode && !error && !showSettingsPanel && !showEpisodePanel && !tracksOpen && (
         <NextEpisodeCard
           key={nextEpisode.ratingKey}
           episode={nextEpisode}
@@ -2495,7 +2501,16 @@ export function VideoPlayer({
         />
       )}
 
-      {/* Settings Panel - Quality, Audio, Subtitles, Speed */}
+      {tracksOpen && <TrackPicker
+        audio={audioTracks} subtitles={subtitleTracks} selectedAudio={selectedAudioTrack}
+        selectedSubtitle={selectedSubtitleTrack} pending={trackPending}
+        error={trackError} onSelect={handleTrackSelect} onClose={() => setTracksOpen(false)}
+      />}
+      {!tracksOpen && trackError && !error && (
+        <p role="alert" className="absolute inset-x-4 top-20 z-40 mx-auto max-w-fit rounded-md bg-black/90 px-3 py-2 text-sm text-red-300">{trackError}</p>
+      )}
+
+      {/* Settings Panel - Quality and Speed */}
       {showSettingsPanel && (
         <div
           ref={settingsPanelRef}
@@ -2515,34 +2530,6 @@ export function VideoPlayer({
                 }`}
               >
                 Quality
-              </button>
-            )}
-            {audioTracks.length >= 1 && (
-              <button
-                type="button"
-                aria-pressed={settingsTab === "audio"}
-                onClick={() => setSettingsTab("audio")}
-                className={`flex-1 px-2.5 py-2 text-xs font-semibold tracking-wide transition-colors ${
-                  settingsTab === "audio"
-                    ? "bg-white/10 text-white"
-                    : "text-white/70 hover:text-white"
-                }`}
-              >
-                Audio
-              </button>
-            )}
-            {subtitleTracks.length > 0 && (
-              <button
-                type="button"
-                aria-pressed={settingsTab === "subtitles"}
-                onClick={() => setSettingsTab("subtitles")}
-                className={`flex-1 px-2.5 py-2 text-xs font-semibold tracking-wide transition-colors ${
-                  settingsTab === "subtitles"
-                    ? "bg-white/10 text-white"
-                    : "text-white/70 hover:text-white"
-                }`}
-              >
-                Subtitles
               </button>
             )}
             {!activeRoomId && (
@@ -2588,84 +2575,6 @@ export function VideoPlayer({
               </div>
             )}
 
-            {/* Audio tab */}
-            {settingsTab === "audio" && (
-              <div>
-                {audioTracks.map((track) => (
-                  <button
-                    type="button"
-                    key={track.id}
-                    aria-pressed={selectedAudioTrack === track.id}
-                    onClick={() => handleTrackSelect("audio", track.id)}
-                    className={`flex w-full items-center justify-between px-3 py-2.5 text-sm transition-colors hover:bg-white/10 ${
-                      selectedAudioTrack === track.id
-                        ? "text-white"
-                        : "text-white/75"
-                    }`}
-                  >
-                    <div className="flex flex-col items-start">
-                      <span>{track.displayTitle}</span>
-                      {track.codec && (
-                        <span className="text-xs text-white/70">
-                          {track.codec.toUpperCase()}
-                          {track.channels && ` ${track.channels === 6 ? "5.1" : track.channels === 8 ? "7.1" : `${track.channels}ch`}`}
-                        </span>
-                      )}
-                    </div>
-                    {selectedAudioTrack === track.id && (
-                      <Check className="h-4 w-4 text-mango" />
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* Subtitles tab */}
-            {settingsTab === "subtitles" && (
-              <div>
-                <button
-                  type="button"
-                  aria-pressed={selectedSubtitleTrack === null}
-                  onClick={() => handleTrackSelect("subtitle", 0)}
-                  className={`flex w-full items-center justify-between px-3 py-2.5 text-sm transition-colors hover:bg-white/10 ${
-                    selectedSubtitleTrack === null
-                      ? "text-white"
-                      : "text-white/75"
-                  }`}
-                >
-                  <span>Off</span>
-                  {selectedSubtitleTrack === null && (
-                    <Check className="h-4 w-4 text-mango" />
-                  )}
-                </button>
-                {subtitleTracks.map((track) => (
-                  <button
-                    type="button"
-                    key={track.id}
-                    aria-pressed={selectedSubtitleTrack === track.id}
-                    onClick={() => handleTrackSelect("subtitle", track.id)}
-                    className={`flex w-full items-center justify-between px-3 py-2.5 text-sm transition-colors hover:bg-white/10 ${
-                      selectedSubtitleTrack === track.id
-                        ? "text-white"
-                        : "text-white/75"
-                    }`}
-                  >
-                    <div className="flex flex-col items-start">
-                      <span>{track.displayTitle}</span>
-                      {track.codec && (
-                        <span className="text-xs text-white/70">
-                          {track.codec.toUpperCase()}
-                        </span>
-                      )}
-                    </div>
-                    {selectedSubtitleTrack === track.id && (
-                      <Check className="h-4 w-4 text-mango" />
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-
             {/* Speed tab */}
             {settingsTab === "speed" && !activeRoomId && (
               <div>
@@ -2691,14 +2600,6 @@ export function VideoPlayer({
               </div>
             )}
           </div>
-          {trackError && (
-            <p
-              role="alert"
-              className="border-t border-white/10 px-3 py-2 text-xs text-red-400"
-            >
-              {trackError}
-            </p>
-          )}
         </div>
       )}
 

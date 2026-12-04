@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import AppLayout, { ErrorBoundary } from "~/routes/app";
@@ -30,6 +30,46 @@ it("removes covered browse controls from fullscreen playback", async () => {
   expect(screen.queryByRole("link",{name:/Watchtower\*? Home/})).toBeNull();
   expect(screen.queryByRole("button",{name:"Open Menu"})).toBeNull();
   expect(screen.queryByRole("navigation", { name: "Mobile Navigation" })).toBeNull();
+});
+
+it("preserves a paused player's position, mute and volume when switching audio reloads the stream", async () => {
+  vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { sendBeacon: vi.fn() }));
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+  const router = createMemoryRouter([{
+    id: "routes/app", path: "/app", element: <AppLayout />,
+    loader: () => ({ user: { id: 1, username: "Tester", title: "Tester" } }),
+    children: [{
+      id: "routes/app.watch.$ratingKey", path: "watch/:ratingKey", element: <WatchPage />,
+      loader: ({ request }) => {
+        const time = new URL(request.url).searchParams.get("t");
+        return { streamUrl: `/api/plex/stream/42?session=${time ? 2 : 1}`, title: "Fixture", ratingKey: "42",
+          durationMs: 60_000, resumePositionSeconds: Number(time ?? 0) / 1000, partId: 500,
+          audioTracks: [{ id: 1, displayTitle: "English", selected: !time }, { id: 2, displayTitle: "French", selected: !!time }] };
+      },
+    }],
+  }], { initialEntries: ["/app/watch/42"] });
+  render(<RouterProvider router={router} />);
+  const first = await screen.findByLabelText<HTMLVideoElement>("Video player: Fixture");
+  fireEvent.canPlay(first);
+  fireEvent.playing(first);
+  first.currentTime = 25;
+  first.volume = 0.45;
+  first.muted = true;
+  fireEvent.pause(first);
+  play.mockClear();
+  fireEvent.click(screen.getByRole("button", { name: "Audio & Subtitles" }));
+  fireEvent.click(screen.getByRole("button", { name: "French" }));
+  await waitFor(() => expect(screen.getByLabelText("Video player: Fixture")).not.toBe(first));
+  const replacement = screen.getByLabelText<HTMLVideoElement>("Video player: Fixture");
+  fireEvent.canPlay(replacement);
+  expect(replacement.currentTime).toBe(25);
+  expect(replacement.volume).toBe(0.45);
+  expect(replacement.muted).toBe(true);
+  expect(play).not.toHaveBeenCalled();
 });
 
 it.each(["video", "document return", "document close", "inactive"])("handles the same stream across browse navigation (%s PiP)", async (pip) => {

@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Header, Container, PageHeader } from "~/components/layout";
 import { MobileBottomNavigation } from "~/components/layout/bottom";
 import { VideoPlayer } from "~/components/player";
+import type { TrackReloadState } from "~/components/player/VideoPlayer";
 import { buttonStyles, Toaster } from "~/components/ui";
 import type { loader as watchLoader } from "./app.watch.$ratingKey";
 import {
@@ -111,6 +112,16 @@ export default function AppLayout() {
   const restoredPlayer = !watchMatch && pipPlayback?.floating === false;
   const isPlayer = Boolean(watchMatch || restoredPlayer);
   const playback = watchMatch ? watchData : pipPlayback?.data;
+  const trackReload = useRef<{ ratingKey: string; source: string; state: TrackReloadState } | undefined>(undefined);
+  const saveTrackReload = useCallback((ratingKey: string, source: string, state: TrackReloadState) => {
+    trackReload.current = { ratingKey, source, state };
+  }, []);
+  const savedTrack = trackReload.current;
+  const trackReloadState = playback && savedTrack?.ratingKey === playback.ratingKey && savedTrack.source !== playback.streamUrl
+    ? savedTrack.state : undefined;
+  useEffect(() => {
+    if (!playback || trackReload.current?.source !== playback.streamUrl) trackReload.current = undefined;
+  }, [playback]);
   const handlePictureInPictureChange = useCallback((active: boolean, returnToPlayer = false) => {
     if ((active || (returnToPlayer && !watchMatch)) && playback) {
       setPipPlayback({ data: playback, floating: active });
@@ -159,6 +170,8 @@ export default function AppLayout() {
               episodeNumber={playback.index}
               backTo={playbackBackTo.current}
               background={!isPlayer}
+              trackReloadState={trackReloadState}
+              onBeforeTrackReload={saveTrackReload}
               onBack={restoredPlayer ? () => setPipPlayback(undefined) : undefined}
               onPictureInPictureChange={handlePictureInPictureChange}
             />
