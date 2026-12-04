@@ -1,7 +1,7 @@
 import { getLibraryIndex } from "./library-index.server";
 import { matchesMood, moodFilters } from "./mood";
 import type { PlexClient } from "./plex/client.server";
-import { orderedChildren, selectOnDeckEpisode, selectOnDeckSeason } from "./plex/episodes";
+import { getSeriesPlayback } from "./plex/episodes";
 import { buildBackdropUrl, buildPosterUrl } from "./plex/images";
 import type { PlexMediaItem } from "./plex/types";
 
@@ -50,19 +50,6 @@ async function loadLibrary(client: PlexClient, token: string, filters: ReturnTyp
   return indexes.some((index) => index === null) ? null : indexes.flatMap((index) => index ?? []);
 }
 
-async function loadPlayback(client: PlexClient, item: PlexMediaItem) {
-  if (item.type === "movie") return item;
-
-  const children = await client.getChildren(item.ratingKey);
-  if (!children.success) return null;
-  const season = selectOnDeckSeason(orderedChildren(children.data, "season"));
-  if (!season) return null;
-  const episodes = await client.getChildren(season.ratingKey);
-  if (!episodes.success) return null;
-  const ordered = orderedChildren(episodes.data, "episode");
-  return selectOnDeckEpisode(ordered) ?? ordered[0];
-}
-
 export async function loadMood(client: PlexClient, token: string, params: URLSearchParams) {
   const filters = moodFilters(params);
   const response = { filters, picking: params.get("pick") === "1" };
@@ -91,7 +78,7 @@ export async function loadMood(client: PlexClient, token: string, params: URLSea
     ? titles.filter((item) => identity(item) !== previous)
     : titles;
   const item = response.picking ? choices[Math.floor(Math.random() * choices.length)] : undefined;
-  const playback = item ? await loadPlayback(client, item) : null;
+  const playback = item?.type === "show" ? await getSeriesPlayback(client, item.ratingKey) : item;
 
   return {
     ...response,

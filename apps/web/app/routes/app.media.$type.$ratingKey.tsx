@@ -43,6 +43,8 @@ import { orderedChildren, selectOnDeckEpisode, selectOnDeckSeason } from "~/lib/
 import { PlexClient } from "~/lib/plex/client.server";
 import { env } from "~/lib/env.server";
 import { createTMDBClient } from "~/lib/tmdb/client.server";
+import { castPersonId } from "~/lib/native/catalog.server";
+import { personHref } from "~/lib/person";
 import { franchiseHref } from "~/lib/franchise";
 import { movieFranchiseKey } from "~/lib/franchise.server";
 import { createOMDbClient } from "~/lib/omdb/client.server";
@@ -112,10 +114,10 @@ interface LoaderData {
   } | null;
   plexAudienceRating: string | null; // Original Plex audience rating for tooltip display
   genres: string[];
-  directors: string[];
+  directors: (PlexRole & { href?: string })[];
   writers: string[];
   studio: string | null;
-  cast: PlexRole[];
+  cast: (PlexRole & { href?: string })[];
   similar: Array<{
     ratingKey: string;
     title: string;
@@ -912,10 +914,16 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     externalRatings,
     plexAudienceRating: formatRating(metadata.audienceRating),
     genres: metadata.Genre?.map((g) => g.tag) ?? [],
-    directors: metadata.Director?.map((d) => d.tag) ?? [],
+    directors: metadata.Director?.map((person) => ({
+      ...person,
+      href: personHref(metadata.ratingKey, castPersonId(person), "director"),
+    })) ?? [],
     writers: metadata.Writer?.map((w) => w.tag) ?? [],
     studio: metadata.studio ?? null,
-    cast: metadata.Role?.slice(0, 15) ?? [],
+    cast: metadata.Role?.slice(0, 15).map((person) => ({
+      ...person,
+      href: personHref(metadata.ratingKey, castPersonId(person)),
+    })) ?? [],
     similar: (metadata.Similar ?? [])
       .filter((s) => s.ratingKey)
       .slice(0, 10)
@@ -1826,6 +1834,12 @@ function LibraryDetail({ data }: { data: LoaderData }) {
             </Container>
           )}
 
+          {directors.length > 0 && (
+            <Container size="wide" className="mt-6 sm:mt-8">
+              <CastRow title={directors.length === 1 ? "Director" : "Directors"} people={directors} />
+            </Container>
+          )}
+
           {tmdbId && type === "show" && (
             <Container size="wide" className="mt-6 sm:mt-8">
               <WhereToWatch type="show" tmdbId={tmdbId} />
@@ -2169,9 +2183,13 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                     >
                       {directors.length === 1 ? "Director" : "Directors"}
                     </Typography>
-                    <Typography variant="body">
-                      {directors.join(", ")}
-                    </Typography>
+                    <div className="flex flex-wrap gap-x-3">
+                      {directors.map((director) => director.href ? (
+                        <Link key={director.href} to={director.href} className="inline-flex min-h-11 max-w-full items-center break-words text-accent-primary hover:underline">
+                          <span className="min-w-0 [overflow-wrap:anywhere]">{director.tag}</span>
+                        </Link>
+                      ) : <span key={director.tag}>{director.tag}</span>)}
+                    </div>
                   </div>
                 )}
 

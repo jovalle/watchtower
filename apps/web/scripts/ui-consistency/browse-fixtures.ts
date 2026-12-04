@@ -51,6 +51,18 @@ function releases(request: Request) {
         providers: [{ id: 1, name: "Sample Service", offer: "flatrate", logoUrl: null }] } },
   ] };
 }
+const personWorks = [
+  { key: "plex:movie:42", ratingKey: "42", title: "Example Film", type: "movie", year: 2024, roles: ["Lead", "Director"], tmdbId: null, posterUrl: poster, detailsHref: "/app/media/movie/42", playHref: "/app/watch/42" },
+  { key: "plex:show:44", ratingKey: "44", title: "Example Series", type: "show", year: 2023, roles: ["Director"], tmdbId: null, posterUrl: poster, detailsHref: "/app/media/show/44", playHref: "/app/watch/series/44/play" },
+];
+const otherWorks = Array.from({ length: 15 }, (_, index) => ({
+  key: `tmdb:${index + 72}`, ratingKey: null, title: index < 1 ? title : `External Work ${index + 1}`, type: "movie", year: 2022,
+  roles: ["Cast"], tmdbId: index + 72, posterUrl: poster, detailsHref: `/app/media/movie/tmdb-${index + 72}`, playHref: null,
+}));
+const person = {
+  name: "Example Actor", photoUrl: poster, biography: "A sample biography for testing the person page and its title grid.",
+  library: personWorks, other: otherWorks, errors: [],
+};
 const playlist={ratingKey:"9",title:"Example Playlist",itemCount:4,thumb:poster,type:"playlist"};
 const collection={...playlist,ratingKey:"10",title:"Example Collection",type:"collection"};
 const wlItem={id:"plex-42",title,type:"movie",thumb:poster,year:2024,sources:["plex"],addedAt:{plex:1700000000},localRatingKey:"42",isLocal:true,rating:8};
@@ -103,8 +115,11 @@ export const cases:Case[]=[
   ...[["full",{playlists:[playlist],collections:[collection],errors:[]}],["empty",{playlists:[],collections:[],errors:[]}],["error",{playlists:[],collections:[],errors:["Could not load playlists."]}]].map(([n,d])=>c("app.stuff.lists","/app/stuff/lists","lists-"+n,d)),
   ...["playlist","collection"].flatMap(t=>[true,false].map(full=>c("app.lists_.$type.$ratingKey","/app/lists/"+t+"/9","listdetail-"+t+(full?"":"-empty"),{title,summary:"Local list summary",items:full?[item,show]:[],itemCount:full?2:0,listType:t}))),
   ...[["full",watchlist([wlItem])],["empty",watchlist([])],["stale",watchlist([wlItem],true)],["error",watchlist([],false,true)]].map(([n,d])=>c("app.stuff.watchlist","/app/stuff/watchlist","watchlist-"+n,d)),
-  ...[["full",{movies:[item],shows:[show],errors:[]}],["empty",{movies:[],shows:[],errors:[]}],["error",{movies:[],shows:[],errors:["Could not load movies."]}]].map(([n,d])=>c("app.actor.$id","/app/actor/17","actor-"+n,{actorName:title,actorPhotoUrl:poster,...(d as object)})),
-  ...(["movie","show","season","episode"] as const).map(t=>c("app.media.$type.$ratingKey","/app/media/"+t+"/42","media-"+t,{...mediaDetailFixture(t),posterUrl:poster,backdropUrl:poster,cast:[{id:17,tag:"Example Actor",role:"Lead"}],viewOffset:50000,franchiseKey:t==="movie"?starWars.key:null})),
+  c("app.actor.$id", "/app/actor/plex%3A17?source=42", "actor-full", person),
+  c("app.actor.$id", "/app/actor/plex%3A18?source=42&credit=director", "director-full", { ...person, name: "Example Director" }),
+  c("app.actor.$id", "/app/actor/17", "actor-empty", { ...person, biography: null, photoUrl: null, library: [], other: [] }),
+  c("app.actor.$id", "/app/actor/17", "actor-error", { ...person, biography: null, library: personWorks, other: [], errors: ["Biography or filmography is temporarily unavailable. Retry to load more information."] }),
+  ...(["movie","show","season","episode"] as const).map(t=>c("app.media.$type.$ratingKey","/app/media/"+t+"/42","media-"+t,{...mediaDetailFixture(t),posterUrl:poster,backdropUrl:poster,cast:[{id:17,tag:"Example Actor",role:"Lead",href:"/app/actor/plex%3A17?source=42&audit=actor-full"}],directors:[{id:18,tag:"Example Director",href:"/app/actor/plex%3A18?source=42&credit=director&audit=director-full"}],viewOffset:50000,franchiseKey:t==="movie"?starWars.key:null})),
   c("app.media.$type.$ratingKey","/app/media/movie/tmdb-17","external-long",{external:{id:17,title:"Extraordinary".repeat(10),type:"movie",year:"2024",overview:"Synthetic unbroken title",status:1,status4k:null,requestEnabled:true,error:null}}),
   ...[1,2,3,4,5,6,7,null].map(status=>c("app.media.$type.$ratingKey","/app/media/movie/tmdb-17","external-"+status,{external:{id:17,title,type:"movie",year:"2024",overview:"Example external title",status,status4k:null,requestEnabled:status!==null,error:status===null?"Could not fetch request status.":null}})),
   c("app.watch.$ratingKey","/app/watch/42","player-loading",{ratingKey:"42",type:"episode",title,streamUrl:"/__audit/no-video.mp4",posterUrl:poster,durationMs:420000,resumePositionSeconds:0,quality:{id:"original",label:"Original"},availableQualities:[{id:"original",label:"Original"}],playbackMethod:"direct_play",mediaInfo:{},audioTracks:[],subtitleTracks:[],markers:[],episodes:[{ratingKey:"42",title,index:1},{ratingKey:"43",title:"Next",index:2}],nextEpisode:{ratingKey:"43",title:"Next",label:"S1:E2"}}),

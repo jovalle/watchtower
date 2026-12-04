@@ -60,7 +60,7 @@ function apiData(id, scenario, request) {
         return { enabled: true, status: "unknown", status4k: "unknown", error: null, canRequest: true, seasons: [], profiles: [{ id: 1, name: "Standard" }], rootFolders: [{ id: 1, path: "/media" }], requests: [] };
     if (id === "routes/api.tmdb.offers") {
         const region = url.searchParams.get("region") ?? "US";
-        const providers = region === "CA" ? [{ id: 20, name: "Sample Service", offer: "flatrate", logoUrl: null }] : [];
+        const providers = region === "CA" ? [{ id: 20, name: "Sample Service", offer: "flatrate", logoUrl: url.searchParams.get("id") === "72" ? "/__audit/poster.svg" : null }] : [];
         return { region, availability: { region, providers, link: "https://www.themoviedb.org/movie/17/watch?locale=CA" } };
     }
     if (id === "routes/api.tmdb.trailer")

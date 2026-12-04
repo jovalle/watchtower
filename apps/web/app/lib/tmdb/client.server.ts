@@ -239,13 +239,27 @@ export class TMDBClient {
     return result.success ? { success: true, data: [...result.data.cast, ...(result.data.guest_stars ?? [])] } : result;
   }
 
+  async getTitleDirectors(type: "movie" | "show", id: number): Promise<TMDBResult<TMDBCastMember[]>> {
+    const path = type === "show" ? `/tv/${id}/aggregate_credits` : `/movie/${id}/credits`;
+    const result = await this.request<{ crew: (TMDBCastMember & { job?: string; jobs?: { job: string }[] })[] }>(path);
+    if (!result.success) return result;
+    return { success: true, data: (result.data.crew ?? []).filter((entry) =>
+      entry.job === "Director" || entry.jobs?.some(({ job }) => job === "Director")
+    ) };
+  }
+
   async getPerson(id: number): Promise<TMDBResult<TMDBPerson>> {
     return this.request<TMDBPerson>(`/person/${id}`);
   }
 
   async getPersonCredits(id: number): Promise<TMDBResult<TMDBPersonCredit[]>> {
-    const result = await this.request<{ cast: TMDBPersonCredit[] }>(`/person/${id}/combined_credits`);
-    return result.success ? { success: true, data: result.data.cast } : result;
+    const result = await this.request<{ cast: TMDBPersonCredit[]; crew?: TMDBPersonCredit[] }>(`/person/${id}/combined_credits`);
+    if (!result.success) return result;
+    if (!Array.isArray(result.data?.cast)) {
+      return { success: false, error: { code: -1, message: "Invalid person credits." } };
+    }
+    const directed = Array.isArray(result.data.crew) ? result.data.crew.filter((entry) => entry?.job === "Director") : [];
+    return { success: true, data: [...result.data.cast, ...directed] };
   }
 
   async getPersonKnownFor(id: number, name: string): Promise<TMDBResult<TMDBPersonCredit[] | null>> {

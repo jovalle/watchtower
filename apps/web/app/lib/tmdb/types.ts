@@ -151,8 +151,8 @@ export interface TMDBPerson {
 }
 
 export type TMDBPersonCredit =
-  | (TMDBMovie & { media_type: "movie"; character?: string })
-  | (TMDBShow & { media_type: "tv"; character?: string; adult?: boolean });
+  | (TMDBMovie & { media_type: "movie"; character?: string; job?: string })
+  | (TMDBShow & { media_type: "tv"; character?: string; job?: string; adult?: boolean });
 
 export interface TMDBPersonSearchResult {
   id: number;
