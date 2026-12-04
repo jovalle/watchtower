@@ -107,6 +107,9 @@ export default function AppLayout() {
   const { user, discoveryDisabled, isOwner } = useLoaderData<typeof loader>();
   const location = useLocation();
   const watchMatch = useMatches().find((match) => match.id === "routes/app.watch.$ratingKey");
+  const watching = useRef(false);
+  const autoFullscreen = Boolean(watchMatch && !watching.current);
+  useEffect(() => { watching.current = Boolean(watchMatch); }, [watchMatch]);
   const watchData = watchMatch?.data as SerializeFrom<typeof watchLoader> | undefined;
   const [pipPlayback, setPipPlayback] = useState<{ data: NonNullable<typeof watchData>; floating: boolean }>();
   const restoredPlayer = !watchMatch && pipPlayback?.floating === false;
@@ -170,6 +173,7 @@ export default function AppLayout() {
               episodeNumber={playback.index}
               backTo={playbackBackTo.current}
               background={!isPlayer}
+              autoFullscreen={autoFullscreen}
               trackReloadState={trackReloadState}
               onBeforeTrackReload={saveTrackReload}
               onBack={restoredPlayer ? () => setPipPlayback(undefined) : undefined}

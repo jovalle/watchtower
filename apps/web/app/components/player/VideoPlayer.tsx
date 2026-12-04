@@ -3,7 +3,7 @@
  * Features: custom controls, quality selection, Plex progress sync, resume playback.
  */
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, type PointerEvent as ReactPointerEvent } from "react";
 import { useNavigate } from "@remix-run/react";
 import type HlsType from "hls.js";
 import {
@@ -78,6 +78,7 @@ const PROGRESS_REPORT_INTERVAL = 10000; // 10 seconds
 const SCROBBLE_THRESHOLD = 0.9; // Mark as watched at 90%
 const CONTROLS_HIDE_DELAY = 3000;
 const SKIP_DURATION = 10;
+const DOUBLE_TAP_WINDOW = 280;
 const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 
 // Webkit fullscreen types for iOS
@@ -131,7 +132,10 @@ export interface VideoPlayerProps {
   nextEpisode?: NextEpisode | null;
   autoSkipIntro?: boolean;
   autoPlayNextEpisode?: boolean;
+  creditsCountdownSeconds?: number;
+  creditsFallbackSeconds?: number;
   background?: boolean;
+  autoFullscreen?: boolean;
   trackReloadState?: TrackReloadState;
   onBeforeTrackReload?: (ratingKey: string, source: string, state: TrackReloadState) => void;
   onPictureInPictureChange?: (active: boolean, returnToPlayer?: boolean) => void;
@@ -184,7 +188,10 @@ export function VideoPlayer({
   nextEpisode = null,
   autoSkipIntro = false,
   autoPlayNextEpisode = true,
+  creditsCountdownSeconds = 10,
+  creditsFallbackSeconds = 0,
   background = false,
+  autoFullscreen = false,
   trackReloadState,
   onBeforeTrackReload,
   onPictureInPictureChange,
@@ -204,6 +211,10 @@ export function VideoPlayer({
   const settingsTrigger = useRef<HTMLButtonElement>(null);
   const settingsPanelRef = useRef<HTMLDivElement>(null);
   const lastPointerTypeRef = useRef<string>("mouse");
+  const touchStart = useRef<{ id: number; x: number; y: number } | null>(null);
+  const lastTap = useRef<{ side: number; time: number } | null>(null);
+  const [skipFeedback, setSkipFeedback] = useState(0);
+  const orientationLocked = useRef(false);
   const settingsClosedOnPointerDownRef = useRef(false);
 
   // Playback state
@@ -226,6 +237,11 @@ export function VideoPlayer({
   const [error, setError] = useState<string | null>(null);
   const [progressError, setProgressError] = useState(false);
   const [watchedError, setWatchedError] = useState(false);
+  useEffect(() => {
+    if (!skipFeedback) return;
+    const timer = setTimeout(() => setSkipFeedback(0), 650);
+    return () => clearTimeout(timer);
+  }, [skipFeedback]);
 
   // UI state
   const [isSeeking, setIsSeeking] = useState(false);
@@ -901,23 +917,24 @@ export function VideoPlayer({
   const seekToPosition = useCallback(
     (targetTime: number, immediate = false) => {
       const video = videoRef.current;
-      if (!video) return;
+      if (!video) return false;
 
       // Clamp to valid range
       const clampedTime = Math.max(
         0,
         Math.min(targetTime, duration || video.duration)
       );
+      if (!Number.isFinite(clampedTime)) return false;
 
       if (activeRoomId) {
         const room = wtRef.current;
-        if (!room.snapshot) return;
+        if (!room.snapshot) return false;
         if (!room.canControlPlayback || (room.snapshot.sync?.stage === "decision" && !room.isHost)) {
           wtRef.current.showToast("Only the host can control playback.");
-          return;
+          return false;
         }
         void room.seek(Math.round(clampedTime * 1000)).catch(() => {});
-        return;
+        return true;
       }
 
       // For transcoded streams, check if we need to reload
@@ -929,10 +946,11 @@ export function VideoPlayer({
         console.log(
           "[VideoPlayer] Scrubber locked - ignoring out-of-buffer seek"
         );
-        return;
+        return false;
       }
 
       applyLocalSeek(clampedTime, immediate);
+      return true;
     },
     [
       activeRoomId,
@@ -1452,10 +1470,17 @@ export function VideoPlayer({
   // Fullscreen listener - handle both standard and webkit (iOS) events
   useEffect(() => {
     const video = videoRef.current;
+    const unlock = () => {
+      if (orientationLocked.current) {
+        orientationLocked.current = false;
+        screen.orientation?.unlock?.();
+      }
+    };
 
     const onFullscreenChange = () => {
       const fullscreen = document.fullscreenElement || (document as WebkitDocument).webkitFullscreenElement;
       setFullscreenSurface(fullscreen ? fullscreen === video ? "video" : "player" : "page");
+      if (!fullscreen) unlock();
     };
 
     // iOS video fullscreen events
@@ -1468,6 +1493,7 @@ export function VideoPlayer({
     video?.addEventListener("webkitendfullscreen", onWebkitEndFullscreen);
 
     return () => {
+      unlock();
       document.removeEventListener("fullscreenchange", onFullscreenChange);
       document.removeEventListener(
         "webkitfullscreenchange",
@@ -1524,10 +1550,22 @@ export function VideoPlayer({
         }
         return;
       }
+      if (video?.webkitDisplayingFullscreen) {
+        video.webkitExitFullscreen?.();
+        return;
+      }
       // Container fullscreen keeps the custom controls; iPhone Safari only
       // supports native video fullscreen.
       if (document.fullscreenEnabled && container?.requestFullscreen) {
         await container.requestFullscreen();
+        const orientation = screen.orientation as ScreenOrientation & { lock?: (mode: "landscape") => Promise<void> } | undefined;
+        if (window.matchMedia?.("(pointer: coarse)")?.matches && orientation?.lock) {
+          try {
+            await orientation.lock("landscape");
+            if (document.fullscreenElement === container) orientationLocked.current = true;
+            else orientation.unlock?.();
+          } catch { /* Keep the browser's current orientation. */ }
+        }
       } else if (
         video?.webkitSupportsFullscreen &&
         video.webkitEnterFullscreen
@@ -1538,6 +1576,18 @@ export function VideoPlayer({
       console.warn("[VideoPlayer] Fullscreen request failed:", e);
     }
   }, []);
+
+  useEffect(() => {
+    if (!autoFullscreen || background || !navigator.userActivation?.isActive ||
+        !window.matchMedia?.("(pointer: coarse)")?.matches || document.fullscreenElement) return;
+    const video = videoRef.current as WebkitHTMLVideoElement | null;
+    if (!document.fullscreenEnabled && video?.webkitEnterFullscreen && !video.webkitSupportsFullscreen) {
+      const enter = () => { if (navigator.userActivation?.isActive) void toggleFullscreen(); };
+      video.addEventListener("loadedmetadata", enter, { once: true });
+      return () => video.removeEventListener("loadedmetadata", enter);
+    }
+    void toggleFullscreen();
+  }, [autoFullscreen, background, toggleFullscreen]);
 
   const togglePlay = useCallback(() => {
     if (activeRoomId) {
@@ -1609,12 +1659,48 @@ export function VideoPlayer({
       lastPointerTypeRef.current === "touch" ||
       (typeof window.matchMedia === "function" &&
         window.matchMedia("(pointer: coarse)").matches);
-    if (!showControls && isTouchPointer) {
+    if (isTouchPointer) {
       resetHideControlsTimer();
       return;
     }
     togglePlay();
-  }, [showSettingsPanel, showControls, resetHideControlsTimer, togglePlay]);
+  }, [showSettingsPanel, resetHideControlsTimer, togglePlay]);
+
+  const cancelSurfaceTap = () => {
+    touchStart.current = null;
+    lastTap.current = null;
+  };
+  const surfacePointerDown = (event: ReactPointerEvent) => {
+    lastPointerTypeRef.current = event.pointerType;
+    if (event.pointerType !== "touch" || !event.isPrimary || showSettingsPanel || tracksOpen || showEpisodePanel) {
+      cancelSurfaceTap();
+      return;
+    }
+    touchStart.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  };
+  const surfacePointerUp = (event: ReactPointerEvent) => {
+    const contact = touchStart.current;
+    touchStart.current = null;
+    const video = videoRef.current;
+    if (!contact || contact.id !== event.pointerId || !video ||
+        Math.hypot(event.clientX - contact.x, event.clientY - contact.y) > 12) {
+      cancelSurfaceTap();
+      return;
+    }
+    const bounds = video.getBoundingClientRect();
+    const fraction = (event.clientX - bounds.left) / bounds.width;
+    const side = fraction >= 0 && fraction < 0.25 ? -1 : fraction > 0.75 && fraction <= 1 ? 1 : 0;
+    if (!side) {
+      lastTap.current = null;
+      return;
+    }
+    const previous = lastTap.current;
+    lastTap.current = { side, time: event.timeStamp };
+    if (previous?.side !== side || event.timeStamp - previous.time > DOUBLE_TAP_WINDOW) return;
+    if (seekToPosition(video.currentTime + side * SKIP_DURATION)) {
+      setSkipFeedback((seconds) => (Math.sign(seconds) === side ? seconds : 0) + side * SKIP_DURATION);
+    }
+  };
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -1745,11 +1831,15 @@ export function VideoPlayer({
   );
 
   const activeMarker = findActiveMarker(markers, currentTime);
+  const fallbackCredits = creditsFallbackSeconds > 0 && duration > 0 &&
+    !markers.some(({ type }) => type === "credits") &&
+    currentTime >= Math.max(duration * 0.85, duration - creditsFallbackSeconds);
   const showNextUp =
     !background &&
+    !activeRoomId &&
     !!nextEpisode &&
     !nextUpDismissed &&
-    (activeMarker?.type === "credits" || hasEnded);
+    (activeMarker?.type === "credits" || fallbackCredits || hasEnded);
 
   useEffect(() => {
     if (
@@ -1936,6 +2026,10 @@ export function VideoPlayer({
     >
     <div
       className="group relative flex min-w-0 flex-1 items-center justify-center bg-black [&_button]:min-h-11 [&_button]:min-w-11"
+      onPointerDownCapture={(event) => {
+        if (event.pointerType === "touch" && (!event.isPrimary ||
+            (event.target instanceof Element && event.target.closest("button, a, input, [role=slider], dialog")))) cancelSurfaceTap();
+      }}
       onFocusCapture={() => setShowControls(true)}
       onMouseMove={resetHideControlsTimer}
       onMouseLeave={() => wantsToPlay && !isSeeking && !containerRef.current?.contains(document.activeElement) && setShowControls(false)}
@@ -1989,13 +2083,13 @@ export function VideoPlayer({
       {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
       <video
         ref={videoRef}
-        className="h-full w-full cursor-pointer"
+        className="h-full w-full cursor-pointer touch-manipulation"
         playsInline
         preload="auto"
         poster={posterUrl}
-        onPointerDown={(e) => {
-          lastPointerTypeRef.current = e.pointerType;
-        }}
+        onPointerDown={surfacePointerDown}
+        onPointerUp={surfacePointerUp}
+        onPointerCancel={cancelSurfaceTap}
         onClick={handleSurfaceClick}
         aria-label={`Video player: ${title}`}
       >
@@ -2010,6 +2104,11 @@ export function VideoPlayer({
           />
         )}
       </video>
+      {skipFeedback !== 0 && <span role="status"
+        aria-label={`${Math.abs(skipFeedback)} Seconds ${skipFeedback < 0 ? "Back" : "Forward"}`}
+        className={`pointer-events-none absolute top-1/2 z-40 -translate-y-1/2 rounded-full bg-black/75 px-4 py-3 font-semibold text-white ${skipFeedback < 0 ? "left-[4%]" : "right-[4%]"}`}>
+        {skipFeedback > 0 ? "+" : "−"}{Math.abs(skipFeedback)}s
+      </span>}
 
       {/* Loading spinner with back button */}
       {isLoading && !error && (
@@ -2102,9 +2201,11 @@ export function VideoPlayer({
         {/* Click area to toggle play/pause (or close settings / reveal controls on touch) */}
         <div className="min-h-20 flex-1 [@media(max-height:480px)]:relative">
           <div
-            className="h-full cursor-pointer"
+            className="h-full cursor-pointer touch-manipulation"
             role="presentation"
-            onPointerDown={(e) => { lastPointerTypeRef.current = e.pointerType; }}
+            onPointerDown={surfacePointerDown}
+            onPointerUp={surfacePointerUp}
+            onPointerCancel={cancelSurfaceTap}
             onClick={handleSurfaceClick}
           />
           {inPageControls && !isPip && (
@@ -2494,8 +2595,10 @@ export function VideoPlayer({
         <NextEpisodeCard
           key={nextEpisode.ratingKey}
           episode={nextEpisode}
+          showTitle={title}
+          seconds={creditsCountdownSeconds}
           autoPlay={autoPlayNextEpisode}
-          paused={!isPlaying && !hasEnded}
+          paused={!hasEnded && (!isPlaying || isLoading || isSeeking)}
           onPlay={playNextEpisode}
           onCancel={cancelNextEpisode}
         />

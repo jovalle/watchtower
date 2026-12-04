@@ -164,6 +164,54 @@ it("denies centered seeks for room participants in Host Only mode", async () => 
   expect(video.currentTime).toBe(0);
 });
 
+it("seeks once for a pair of touch taps on the same outer side and ignores a swipe", async () => {
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  render(<VideoPlayer src="/api/plex/stream/42" title="Example" ratingKey="42" durationMs={100_000} />);
+  const video = screen.getByLabelText("Video player: Example") as HTMLVideoElement;
+  vi.spyOn(video, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 220));
+  fireEvent.canPlay(video);
+  fireEvent.play(video);
+  video.currentTime = 25;
+  const tap = (x: number, end = x) => {
+    const options = { pointerId: 1, pointerType: "touch", isPrimary: true, clientY: 100 };
+    fireEvent.pointerDown(video, { ...options, clientX: x });
+    fireEvent.pointerUp(video, { ...options, clientX: end });
+    fireEvent.click(video);
+  };
+  play.mockClear();
+  tap(370);
+  expect(video.currentTime).toBe(25);
+  tap(370);
+  expect(video.currentTime).toBe(35);
+  tap(370, 190);
+  tap(370);
+  expect(video.currentTime).toBe(35);
+  tap(370);
+  expect(video.currentTime).toBe(45);
+  expect(play).not.toHaveBeenCalled();
+  await act(async () => {});
+});
+
+it("keeps playback inline when mobile fullscreen is denied", async () => {
+  const requestFullscreen = vi.fn().mockRejectedValue(new Error("Activation expired"));
+  vi.stubGlobal("navigator", Object.create(navigator, { userActivation: { value: { isActive: true } } }));
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  Object.defineProperty(document, "fullscreenEnabled", { configurable: true, value: true });
+  Object.defineProperty(HTMLElement.prototype, "requestFullscreen", { configurable: true, value: requestFullscreen });
+  try {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    render(<VideoPlayer src="/api/plex/stream/42" title="Example" ratingKey="42" autoFullscreen />);
+    await act(async () => {});
+    expect(requestFullscreen).toHaveBeenCalledOnce();
+    const video = screen.getByLabelText("Video player: Example");
+    fireEvent.canPlay(video);
+    expect(screen.getByRole("group", { name: "Playback Transport" })).toBeVisible();
+  } finally {
+    Reflect.deleteProperty(document, "fullscreenEnabled");
+    Reflect.deleteProperty(HTMLElement.prototype, "requestFullscreen");
+  }
+});
+
 it.each([
   ["mediaError", "media_error", 1],
   ["networkError", "network_error", 0],
@@ -415,7 +463,7 @@ it.each([true, false])("honors next-episode autoplay=%s at completion", async (a
     expect(navigate).toHaveBeenCalledTimes(1);
   } else {
     expect(navigate).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Play Next Episode" }));
+    fireEvent.click(screen.getByRole("button", { name: "Play Now" }));
     expect(navigate).toHaveBeenCalledWith("/app/watch/43", { replace: true });
   }
 });
@@ -424,12 +472,35 @@ it("cancels the next-episode countdown", async () => {
   vi.useFakeTimers();
   render(<VideoPlayer src="/api/plex/stream/42" title="Example" ratingKey="42" nextEpisode={{ ratingKey: "43", title: "Next", label: "S1:E2" }} />);
   await act(async () => { fireEvent.ended(screen.getByLabelText("Video player: Example")); });
-  fireEvent.click(screen.getByRole("button", { name: "Cancel Next Episode" }));
+  fireEvent.click(screen.getByRole("button", { name: "Watch Credits" }));
   for (let second = 0; second < 10; second++) {
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
   }
   expect(navigate).not.toHaveBeenCalled();
-  expect(screen.queryByRole("button", { name: "Cancel next episode" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Watch Credits" })).not.toBeInTheDocument();
+});
+
+it.each([true, false])("prefers a Plex credits marker over the fallback window (marker=%s)", async (hasMarker) => {
+  render(<VideoPlayer src="/api/plex/stream/42" title="Example" ratingKey="42" durationMs={100_000}
+    markers={hasMarker ? [{ type: "credits", start: 92, end: 100 }] : []}
+    creditsFallbackSeconds={30} autoPlayNextEpisode={false}
+    nextEpisode={{ ratingKey: "43", title: "Next", label: "S1:E2" }} />);
+  const video = screen.getByLabelText("Video player: Example") as HTMLVideoElement;
+  const tick = (time: number) => { video.currentTime = time; fireEvent.timeUpdate(video); };
+  tick(84);
+  expect(screen.queryByRole("button", { name: "Play Now" })).toBeNull();
+  tick(88);
+  expect(Boolean(screen.queryByRole("button", { name: "Play Now" }))).toBe(!hasMarker);
+  tick(94);
+  expect(screen.getByRole("button", { name: "Play Now" })).toBeVisible();
+  tick(81);
+  expect(screen.queryByRole("button", { name: "Play Now" })).toBeNull();
+  tick(94);
+  fireEvent.click(screen.getByRole("button", { name: "Watch Credits" }));
+  tick(95);
+  expect(screen.queryByRole("button", { name: "Play Now" })).toBeNull();
+  expect(navigate).not.toHaveBeenCalled();
+  await act(async () => {});
 });
 
 it("persists the last observed position once when source teardown resets the video", async () => {
@@ -476,7 +547,7 @@ it("keeps the closed episode drawer out of keyboard navigation and restores focu
 
 it.each([
   ["intro", "Skip Intro"],
-  ["credits", "Play Next Episode"],
+  ["credits", "Play Now"],
 ] as const)("keeps the %s action out of the open episode drawer", (type, label) => {
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
   render(<VideoPlayer src="/api/plex/stream/42" title="Example" ratingKey="42"

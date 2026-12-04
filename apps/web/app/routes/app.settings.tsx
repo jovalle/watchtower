@@ -48,11 +48,12 @@ import { getTraktConnectionStatus } from "~/lib/trakt/oauth.server";
 import type { TraktConnectionStatus } from "~/lib/trakt/types";
 import type { DiskCacheStats } from "~/lib/cache/image-cache.server";
 import type { WarmPhase, WarmStatus } from "~/lib/cache/warmer.server";
+import { creditsChoices, type CreditsPreferences } from "~/lib/settings/credits";
 
 const PREFERENCE_GROUPS: Array<{
   title: string;
   items: Array<{
-    key: keyof UserPreferences;
+    key: Exclude<keyof UserPreferences, keyof CreditsPreferences>;
     label: string;
     description: string;
   }>;
@@ -116,25 +117,21 @@ function PreferencesSection({ initial }: { initial: UserPreferences }) {
   const [prefs, setPrefs] = useState(initial);
   const [error, setError] = useState("");
 
-  const toggle = async (key: keyof UserPreferences) => {
-    const previous = prefs;
-    const next = { ...prefs, [key]: !prefs[key] };
-    setPrefs(next);
+  const save = async <K extends keyof UserPreferences>(key: K, value: UserPreferences[K], label: string) => {
+    const previous = prefs[key];
+    setPrefs((current) => ({ ...current, [key]: value }));
     setError("");
     try {
       const response = await fetch("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ preferences: { [key]: next[key] } }),
+        body: JSON.stringify({ preferences: { [key]: value } }),
       });
       if (!response.ok)
         throw new Error((await response.json()).error || "Failed to save");
-      const label = PREFERENCE_GROUPS.flatMap((g) => g.items).find(
-        (item) => item.key === key
-      )?.label;
-      toast(`${label} ${next[key] ? "on" : "off"}`);
+      toast(`${label} ${typeof value === "boolean" ? (value ? "on" : "off") : "updated"}`);
     } catch (err) {
-      setPrefs(previous);
+      setPrefs((current) => ({ ...current, [key]: previous }));
       setError(err instanceof Error ? err.message : "Failed to save");
     }
   };
@@ -167,11 +164,27 @@ function PreferencesSection({ initial }: { initial: UserPreferences }) {
                   id={`pref-${item.key}`}
                   type="checkbox"
                   checked={prefs[item.key]}
-                  onChange={() => toggle(item.key)}
+                  onChange={() => save(item.key, !prefs[item.key], item.label)}
                   className="mt-1 h-5 w-5 flex-shrink-0 cursor-pointer accent-accent-primary"
                 />
               </div>
             ))}
+            {group.title === "Playback" && (
+              <div className="grid max-w-lg gap-4 sm:grid-cols-2">
+                {([
+                  ["creditsCountdownSeconds", "Countdown Duration", 10],
+                  ["creditsFallbackSeconds", "Credits Fallback Window", 0],
+                ] as const).map(([key, label, defaultValue]) => (
+                  <label key={key} className="flex flex-col gap-2 text-sm font-medium text-foreground-primary">
+                    {label}
+                    <select value={prefs[key] ?? defaultValue} onChange={(event) => void save(key, Number(event.target.value), label)}
+                      className="min-h-11 rounded-md border border-border-subtle bg-background-primary px-3 text-foreground-primary">
+                      {creditsChoices[key].map((value) => <option key={value} value={value}>{value ? `${value} Seconds` : "At Episode End"}</option>)}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
         </section>
       ))}

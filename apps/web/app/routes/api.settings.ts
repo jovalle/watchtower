@@ -10,6 +10,7 @@ import {
   type ActionFunctionArgs,
 } from "@remix-run/node";
 import { requireUser } from "~/lib/auth/user.server";
+import { creditsChoices, isCreditsPreference, type CreditsPreferences } from "~/lib/settings/credits";
 import {
   getUserSettings,
   setUserSettings,
@@ -123,10 +124,14 @@ export async function action({
       (await getUserSettings(user.id))?.preferences ?? DEFAULT_PREFERENCES;
     const next: UserPreferences = { ...current };
     for (const [key, value] of Object.entries(preferences)) {
+      if (isCreditsPreference(key) && typeof value === "number" && creditsChoices[key].includes(value)) {
+        next[key] = value;
+        continue;
+      }
       if (!(key in DEFAULT_PREFERENCES) || typeof value !== "boolean") {
         return json({ error: `Invalid preference: ${key}` }, { status: 400 });
       }
-      next[key as keyof UserPreferences] = value;
+      next[key as Exclude<keyof UserPreferences, keyof CreditsPreferences>] = value;
     }
     updates.preferences = next;
   }
