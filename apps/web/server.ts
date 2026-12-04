@@ -3,6 +3,7 @@
  * Replaces remix-serve for better log control.
  */
 
+import { randomUUID } from "node:crypto";
 import express from "express";
 import type { Request, Response, NextFunction } from "express";
 import { createRequestHandler } from "@remix-run/node";
@@ -14,69 +15,6 @@ const app = express();
 const PORT = process.env.PORT || 9001;
 const pairingClientIp = createPairingClientIpResolver();
 
-// Log levels
-type LogLevel = "debug" | "info" | "warn" | "error";
-
-const LOG_COLORS: Record<LogLevel, string> = {
-  debug: "\x1b[90m", // gray
-  info: "\x1b[36m", // cyan
-  warn: "\x1b[33m", // yellow
-  error: "\x1b[31m", // red
-};
-const RESET = "\x1b[0m";
-
-function log(level: LogLevel, message: string, meta?: Record<string, unknown>) {
-  const timestamp = new Date().toISOString();
-  const color = LOG_COLORS[level];
-  const levelStr = level.toUpperCase().padEnd(5);
-
-  let output = `${timestamp} ${color}${levelStr}${RESET} ${message}`;
-  if (meta && Object.keys(meta).length > 0) {
-    output += ` ${JSON.stringify(meta)}`;
-  }
-
-  if (level === "error") {
-    console.error(output);
-  } else {
-    console.log(output);
-  }
-}
-
-// Request logging middleware
-function requestLogger(req: Request, res: Response, next: NextFunction) {
-  const start = Date.now();
-
-  res.on("finish", () => {
-    const duration = Date.now() - start;
-    const status = res.statusCode;
-
-    // Determine log level based on status code
-    let level: LogLevel = "info";
-    if (status >= 500) level = "error";
-    else if (status >= 400) level = "warn";
-
-    // Demote high-frequency endpoints to DEBUG (preserving WARN/ERROR)
-    const isNoisy =
-      req.path.includes("/api/plex/sessions") ||
-      req.path.includes("/api/plex/timeline") ||
-      // HLS segments and playlist refreshes (not initial start.m3u8)
-      (req.path.includes("/api/plex/hls/") &&
-        !req.path.endsWith("/start.m3u8"));
-    if (isNoisy && level === "info") level = "debug";
-
-    const contentLength = res.get("Content-Length");
-    const meta: Record<string, unknown> = {
-      status,
-      ms: duration,
-    };
-    if (contentLength) meta.bytes = parseInt(contentLength, 10);
-
-    log(level, `${req.method} ${req.path}`, meta);
-  });
-
-  next();
-}
-
 async function start() {
   // Dynamically import the Remix build (only exists after remix build)
   // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -84,11 +22,32 @@ async function start() {
   // eslint-disable-next-line import/no-unresolved
   const build = await import("./build/server/index.js");
 
+  const { startOperations, recordOperationsHttp, recordOperationsStartup } = build.entry.module as Pick<
+    typeof import("./app/lib/operations/runtime.server"),
+    "startOperations" | "recordOperationsHttp" | "recordOperationsStartup"
+  >;
+
   // Trust proxy for correct IP detection behind reverse proxy
   app.set("trust proxy", true);
 
   // Request logging
-  app.use(requestLogger);
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const start = performance.now();
+    const correlationId = randomUUID();
+    res.locals.operationsCorrelationId = correlationId;
+    res.on("finish", () => {
+      const contentLength = res.get("Content-Length");
+      recordOperationsHttp({
+        method: req.method,
+        path: req.path,
+        status: res.statusCode,
+        durationMs: Math.round(performance.now() - start),
+        bytes: contentLength === undefined ? undefined : Number(contentLength),
+        correlationId,
+      });
+    });
+    next();
+  });
 
   app.get("/.well-known/assetlinks.json", (_req, res) => {
     res.sendFile("assetlinks.json", { root: "public/.well-known", maxAge: "1h" });
@@ -114,6 +73,7 @@ async function start() {
     try {
       const response = await handleRequest(createRemixRequest(req, res), {
         clientIp: req.ip,
+        operationsCorrelationId: res.locals.operationsCorrelationId,
         pairingClientIp: pairingClientIp(req.socket.remoteAddress, req.get("X-Forwarded-For")),
       });
       await sendResponse(res, response);
@@ -122,15 +82,19 @@ async function start() {
     }
   });
 
-  app.listen(PORT, () => {
-    log("info", `Server started`, {
-      port: PORT,
-      env: process.env.NODE_ENV || "development",
-    });
+  const server = app.listen(PORT, () => {
+    server.once("close", startOperations());
+    recordOperationsStartup();
   });
+  server.on("error", reportStartupFailure);
 }
 
-start().catch((err) => {
-  console.error("Failed to start server:", err);
+function reportStartupFailure(): void {
+  console.error(JSON.stringify({
+    timestampMs: Date.now(), level: "error", subsystem: "server",
+    event: "server.failed", correlationId: randomUUID(),
+  }));
   process.exit(1);
-});
+}
+
+start().catch(reportStartupFailure);

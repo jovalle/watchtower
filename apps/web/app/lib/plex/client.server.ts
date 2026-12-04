@@ -149,13 +149,10 @@ export class PlexClient {
   ): Promise<PlexResult<T>> {
     const url = `${this.serverUrl}${path}`;
 
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(
-        () => controller.abort(),
-        PLEX_REQUEST_TIMEOUT
-      );
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), PLEX_REQUEST_TIMEOUT);
 
+    try {
       const response = await fetch(url, {
         ...options,
         headers: {
@@ -164,8 +161,6 @@ export class PlexClient {
         },
         signal: controller.signal,
       });
-
-      clearTimeout(timeoutId);
 
       if (!response.ok) {
         if (response.status === 401) await this.onUnauthorized?.();
@@ -210,6 +205,8 @@ export class PlexClient {
           message: "Unknown error occurred",
         },
       };
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 
@@ -1659,10 +1656,12 @@ export class PlexClient {
       return result;
     }
 
-    return {
-      success: true,
-      data: result.data.MediaContainer.Metadata || [],
-    };
+    const container = result.data?.MediaContainer;
+    if (Array.isArray(container?.Metadata) && (container.size === undefined || container.Metadata.length === container.size)) {
+      return { success: true, data: container.Metadata };
+    }
+    if (container?.size === 0 && container.Metadata === undefined) return { success: true, data: [] };
+    return { success: false, error: { code: -1, message: "Invalid Plex sessions response" } };
   }
 
   /**

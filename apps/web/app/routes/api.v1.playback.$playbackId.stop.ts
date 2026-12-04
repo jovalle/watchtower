@@ -4,9 +4,11 @@ import { NativeError, nativeEmpty, readJsonObject, requireMethod, withNativeErro
 import { recheckPrincipal, requireNativePrincipal } from "~/lib/native/principal.server";
 import { requireOwnedPlayback, serializedTimeline, transcodeCommand } from "~/lib/native/playback-resources.server";
 
+import { recordOperationsTimeline } from "~/lib/operations/runtime.server";
+
 export { nativeMethodNotAllowed as loader } from "~/lib/native/http.server";
 
-export async function action({ request, params }: ActionFunctionArgs) {
+export async function action({ request, params, context }: ActionFunctionArgs) {
   return withNativeErrors(request, async (requestId) => {
     requireMethod(request, "POST");
     const principal = await requireNativePrincipal(request);
@@ -22,6 +24,10 @@ export async function action({ request, params }: ActionFunctionArgs) {
         await serializedTimeline(session, Number(body.sequence), async () => {
           await recheckPrincipal(principal);
           plexData(await client.reportTimeline({ ratingKey: session.ratingKey, state: "stopped", time: Number(body.positionMs), duration: Number(body.durationMs) }));
+          recordOperationsTimeline(context, {
+            playerId: session.clientId, ratingKey: session.ratingKey, source: "watchtower_native",
+            state: "stopped", positionMs: Number(body.positionMs), durationMs: Number(body.durationMs), sequence: Number(body.sequence),
+          });
         });
       }
     } finally {

@@ -7,9 +7,11 @@ import { NativeError, nativeJson, readJsonObject, requireMethod, withNativeError
 import { recheckPrincipal, requireNativePrincipal } from "~/lib/native/principal.server";
 import { requireOwnedPlayback, serializedTimeline } from "~/lib/native/playback-resources.server";
 
+import { recordOperationsTimeline } from "~/lib/operations/runtime.server";
+
 export { nativeMethodNotAllowed as loader } from "~/lib/native/http.server";
 
-export async function action({ request, params }: ActionFunctionArgs) {
+export async function action({ request, params, context }: ActionFunctionArgs) {
   return withNativeErrors(request, async (requestId) => {
     requireMethod(request, "POST");
     const principal = await requireNativePrincipal(request);
@@ -22,6 +24,10 @@ export async function action({ request, params }: ActionFunctionArgs) {
     const accepted = await serializedTimeline(session, Number(body.sequence), async () => {
       await recheckPrincipal(principal);
       plexData(await client.reportTimeline({ ratingKey: session.ratingKey, state: body.state as "playing" | "paused" | "stopped", time: Number(body.positionMs), duration: Number(body.durationMs) }));
+      recordOperationsTimeline(context, {
+        playerId: session.clientId, ratingKey: session.ratingKey, source: "watchtower_native",
+        state: body.state as "playing" | "paused" | "stopped", positionMs: Number(body.positionMs), durationMs: Number(body.durationMs), sequence: Number(body.sequence),
+      });
       if (body.state !== "playing") await invalidateCache(getUserCacheKey("home", principal.serverToken));
       void scrobbleTimeline({ userId: Number(principal.userId), client, ratingKey: session.ratingKey, state: body.state as "playing" | "paused" | "stopped", time: Number(body.positionMs), duration: Number(body.durationMs) }).catch(() => {
         console.error("[Native Playback] Failed to update Trakt timeline.");
