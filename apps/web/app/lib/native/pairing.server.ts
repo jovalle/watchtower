@@ -1,4 +1,5 @@
 import { randomBytes, randomInt } from "node:crypto";
+import { formatLinkCode, normalizeLinkCode } from "./code";
 import type {
   CreateDeviceAuthorizationRequest,
   DeviceAuthorizationResponse,
@@ -115,7 +116,7 @@ export function createAuthorization(
   byPollingHash.set(record.pollingHash, record);
   const verificationUri = `${origin}/link`;
   return {
-    userCode: `${code.slice(0, 4)}-${code.slice(4)}`,
+    userCode: formatLinkCode(code),
     verificationUri,
     verificationUriComplete: `${verificationUri}?code=${code}`,
     pollingSecret,
@@ -125,14 +126,14 @@ export function createAuthorization(
 }
 
 export function lookupAuthorization(code: string): Readonly<LinkAuthorization> | null {
-  const normalized = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const normalized = normalizeLinkCode(code);
   const record = byCode.get(normalized);
   if (!record || record.expiresAtMs <= Date.now() || record.state !== "pending") return null;
   return Object.freeze({ ...record });
 }
 
 export function approveAuthorization(code: string, approved: NewDeviceSession): boolean {
-  const record = byCode.get(code.toUpperCase().replace(/[^A-Z0-9]/g, ""));
+  const record = byCode.get(normalizeLinkCode(code));
   if (!record || record.expiresAtMs <= Date.now() || record.state !== "pending") return false;
   const key = randomBytes(32);
   record.approvalKey = key;
@@ -142,7 +143,7 @@ export function approveAuthorization(code: string, approved: NewDeviceSession): 
 }
 
 export function denyAuthorization(code: string): boolean {
-  const record = byCode.get(code.toUpperCase().replace(/[^A-Z0-9]/g, ""));
+  const record = byCode.get(normalizeLinkCode(code));
   if (!record || record.expiresAtMs <= Date.now() || record.state !== "pending") return false;
   record.state = "denied";
   byCode.delete(record.code);

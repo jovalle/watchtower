@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -94,6 +93,7 @@ import io.github.jovalle.watchtower.tv.luma.components.LumaSwitchRow
 import io.github.jovalle.watchtower.tv.luma.components.LumaTopTabs
 import io.github.jovalle.watchtower.tv.luma.components.LumaSpinner
 import io.github.jovalle.watchtower.tv.luma.components.LumaDivider
+import io.github.jovalle.watchtower.tv.luma.components.attachSheetFirstFocus
 import io.github.jovalle.watchtower.tv.luma.theme.LumaAmbientCanvas
 import io.github.jovalle.watchtower.tv.luma.theme.LumaColors
 import io.github.jovalle.watchtower.tv.luma.theme.LumaDimens
@@ -1437,10 +1437,11 @@ fun LumaDetailsScreen(
                                     contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, start = 4.dp, end = 4.dp),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    items(credits.take(12), key = { it.ratingKey ?: it.external?.id ?: it.title }) { credit ->
+                                    itemsIndexed(credits.take(12), key = { _, credit -> credit.ratingKey ?: credit.external?.id ?: credit.title }) { index, credit ->
                                         LumaMediaPoster(
                                             item = credit,
                                             imageLoader = imageLoader,
+                                            modifier = if (index == 0) Modifier.attachSheetFirstFocus() else Modifier,
                                             showCaption = true,
                                             onClick = {
                                                 activeSheet = null
