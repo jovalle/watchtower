@@ -1,0 +1,12 @@
+{
+  "status": "partially_available",
+  "status4k": "unknown",
+  "canRequest": true,
+  "ratingKey": "show-42",
+  "requests": [{ "id": 1, "status": "pending", "is4k": false, "mine": true }],
+  "seasons": [
+    { "number": 1, "status": "available", "status4k": "unknown" },
+    { "number": 2, "status": "partially_available", "status4k": "unknown" },
+    { "number": 3, "status": "pending", "status4k": "unknown" }
+  ]
+}

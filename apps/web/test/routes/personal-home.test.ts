@@ -146,6 +146,7 @@ it("serves independent progress, next episodes, and related unwatched titles wit
       `${user}-related`,
     ]);
     expect(home.feedErrors).toEqual([]);
+    expect(await home.trendingMovies).toEqual([]);
   }
   expect(createTMDBClient).not.toHaveBeenCalled();
 });

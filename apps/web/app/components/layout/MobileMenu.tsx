@@ -12,17 +12,12 @@ import { X, LogOut, User, Activity } from "lucide-react";
 import type { PlexUser } from "~/lib/auth/plex.server";
 import { buttonStyles } from "~/components/ui/Button";
 
-interface NavItem {
-  label: string;
-  to: string;
-}
-
 interface MobileMenuProps {
   isOpen: boolean;
   onClose: () => void;
   onOpenActivity: () => void;
-  navItems: NavItem[];
   user: PlexUser;
+  isOwner?: boolean;
   unreadCount?: number;
 }
 
@@ -30,8 +25,8 @@ export function MobileMenu({
   isOpen,
   onClose,
   onOpenActivity,
-  navItems,
   user,
+  isOwner = false,
   unreadCount = 0,
 }: MobileMenuProps) {
   const { pathname } = useLocation();
@@ -80,7 +75,9 @@ export function MobileMenu({
         {/* Navigation links - stacked vertically */}
         <nav className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-4">
           {[
-            ...navItems,
+            { label: "Watch", to: "/app/watch" },
+            { label: "My Stuff", to: "/app/stuff" },
+            ...(isOwner ? [{ label: "Server Activity", to: "/app/activity" }] : []),
             { label: "Notifications", to: "/app/notifications" },
             { label: "Requests", to: "/app/requests" },
             { label: "Issues", to: "/app/issues" },

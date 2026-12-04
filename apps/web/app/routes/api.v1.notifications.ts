@@ -1,4 +1,5 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
+import { nativeRequestsEnabled } from "~/lib/requests/service.server";
 import { requestInbox } from "~/lib/integrations/notifications.server";
 import { imageUrl, nativePlexClient } from "~/lib/native/catalog.server";
 import type { NotificationItem, NotificationsResponse } from "~/lib/native/contract";
@@ -17,7 +18,7 @@ async function formatNotifications(
   principal: Awaited<ReturnType<typeof requireNativePrincipal>>,
   markRead?: string,
 ): Promise<NotificationsResponse> {
-  const inbox = await requestInbox(plexUserId, markRead, { backfillArtwork: markRead === undefined });
+  const inbox = await requestInbox(plexUserId, markRead, { backfillArtwork: markRead === undefined, serverMachineId: principal.serverMachineId });
   const plex = nativePlexClient(principal);
   const parsed = inbox.notifications.map((notice) => ({ notice, target: parseHref(notice.href) }));
   const availableTargets = new Map<string, { type: "movie" | "show"; tmdbId: number }>();
@@ -50,6 +51,7 @@ async function formatNotifications(
   const seen = new Set<string>();
   const items: NotificationItem[] = [];
   for (const item of sorted) {
+    if (nativeRequestsEnabled()) { items.push(item); continue; }
     const dedupKey = item.ratingKey
       ? `rk:${item.ratingKey}`
       : item.type && item.tmdbId

@@ -34,7 +34,7 @@ const extras = [
     { id: "app-fatal", path: "/app/media/movie/missing", routeId: "routes/app.media.$type.$ratingKey", error: 500 },
     { id: "root-error", path: "/", routeId: "root", error: 500 },
     { id: "player-ready", path: "/app/watch/42", routeId: "routes/app.watch.$ratingKey", data: readyPlayer },
-    { id: "player-tracks", path: "/app/watch/42", routeId: "routes/app.watch.$ratingKey", data: { ...readyPlayer, audioTracks: [{ id: 1, displayTitle: "English · Stereo", selected: true }, { id: 2, displayTitle: "French · Stereo" }], subtitleTracks: [{ id: 3, displayTitle: "English (SDH)", codec: "srt" }], availableQualities: [{ id: "original", label: "Original", isOriginal: true }, { id: "720p-4", label: "720p · 4 Mbps", isOriginal: false }] } },
+    { id: "player-tracks", path: "/app/watch/42", routeId: "routes/app.watch.$ratingKey", data: { ...readyPlayer, partId: 1, audioTracks: [{ id: 1, displayTitle: "English · Stereo", selected: true }, { id: 2, displayTitle: "French · Stereo" }], subtitleTracks: [{ id: 3, displayTitle: "English (SDH)", codec: "srt" }], availableQualities: [{ id: "original", label: "Original", isOriginal: true }, { id: "720p-4", label: "720p · 4 Mbps", isOriginal: false }] } },
 ];
 const cases = [...browse, ...forms, ...publicCases, ...extras];
 const byId = new Map(cases.map(c => [c.id, c]));
@@ -58,6 +58,13 @@ function apiData(id, scenario, request) {
         return { playlists: [{ ratingKey: "9", title: "Example Playlist", leafCount: 2 }], memberships: [], success: true };
     if (id === "routes/api.seerr")
         return { enabled: true, status: "unknown", status4k: "unknown", error: null, canRequest: true, seasons: [], profiles: [{ id: 1, name: "Standard" }], rootFolders: [{ id: 1, path: "/media" }], requests: [] };
+    if (id === "routes/api.tmdb.offers") {
+        const region = url.searchParams.get("region") ?? "US";
+        const providers = region === "CA" ? [{ id: 20, name: "Sample Service", offer: "flatrate", logoUrl: url.searchParams.get("id") === "72" ? "/__audit/poster.svg" : null }] : [];
+        return { region, availability: { region, providers, link: "https://www.themoviedb.org/movie/17/watch?locale=CA" } };
+    }
+    if (id === "routes/api.tmdb.trailer")
+        return { id: Number(url.searchParams.get("id")), type: url.searchParams.get("type"), trailer: "ABCDEFGHIJK" };
     if (id === "routes/api.vote.showings")
         return { showings: [] };
     if (id === "routes/api.vote.movies")

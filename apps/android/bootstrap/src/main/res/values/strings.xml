@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">Watchtower Remote Startup</string>
+    <string name="instructions">Pair Watchtower with Wireless Debugging on this Sony TV. When you enable automatic startup, Watchtower can turn Wireless Debugging back on after a restart and use the trusted connection to start the remote helper.</string>
+    <string name="unsupported">Automatic startup is available on Sony Android TV devices running Android 13 or later.</string>
+    <string name="open_settings">Open Developer Options</string>
+    <string name="pair">Pair This TV</string>
+    <string name="port">Pairing Port</string>
+    <string name="code">Six-Digit Pairing Code</string>
+    <string name="enable">Enable Automatic Startup</string>
+    <string name="disable">Disable Automatic Startup</string>
+    <string name="start">Start Remote Helper</string>
+    <string name="disabled">Automatic startup is off.</string>
+    <string name="needs_pairing">Pair this TV before enabling automatic startup.</string>
+    <string name="needs_permission">Grant Write Secure Settings over authorized ADB before enabling automatic startup.</string>
+    <string name="pairing">Pairing to this TV…</string>
+    <string name="paired">Paired to this TV. Enable automatic startup when ready.</string>
+    <string name="pair_failed">Pairing failed. Open a new Wireless Debugging pairing session and check its port and code.</string>
+    <string name="invalid_pairing">Enter the port and all six digits shown in Wireless Debugging.</string>
+    <string name="waiting">Waiting for this TV’s trusted Wireless Debugging connection.</string>
+    <string name="started">Watchtower remote helper is running.</string>
+    <string name="start_failed">The remote helper could not start. Check pairing, the trusted Wi-Fi network, and the helper installation.</string>
+</resources>

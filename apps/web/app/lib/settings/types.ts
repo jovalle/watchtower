@@ -3,10 +3,11 @@
  */
 
 import type { UserProfileSettings } from "~/lib/profile";
+import type { CreditsPreferences } from "./credits";
 
 export type { UserProfileSettings };
 
-export interface UserPreferences {
+export interface UserPreferences extends CreditsPreferences {
   autoSkipIntro: boolean;
   autoPlayNextEpisode: boolean;
   showContinueWatching: boolean;

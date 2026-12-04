@@ -114,7 +114,7 @@ To connect to your local server, choose **Use Another Watchtower**, enter the se
 
 To have a build check your server automatically on first launch, set `WATCHTOWER_TV_SERVER_URL` or the Gradle property `watchtower.tv.serverUrl` to its Watchtower origin at build time. `just deploy shield debug` defaults to `https://watchtower.zip`. Set `WATCHTOWER_TV_SERVER_URL` to a different origin or an empty value to override that default.
 
-The DNS-SD discovery helper is available for development and testing. The setup screens currently use a build-time URL or manual entry. To test discovery, publish a DNS-SD service of type `_watchtower._tcp` on the TV's local network. Set the `url` TXT record to the Watchtower HTTPS origin reachable from both the TV and the phone. Publish from the LAN host when Watchtower runs in a bridged container. For example, on macOS with Bonjour or Linux with Avahi:
+TV and phone setup probe compatible DNS-SD advertisements on the local network. A configured build-time URL and manual entry are also available. Release apps discover HTTPS endpoints trusted by Android. Debug apps can also discover HTTP endpoints such as `http://watchtower.local`. To test discovery, publish a DNS-SD service of type `_watchtower._tcp` on the TV's local network. Set the `url` TXT record to the Watchtower HTTPS origin reachable from both the TV and the phone. Publish from the LAN host when Watchtower runs in a bridged container. For example, on macOS with Bonjour or Linux with Avahi:
 
 ```sh
 dns-sd -R "Living Room Watchtower" _watchtower._tcp local 443 url=https://watchtower.example.com
@@ -199,6 +199,35 @@ The recipe reuses installed tools when available. On macOS and Linux x86-64 it d
 The recipe selects the connected NVIDIA Shield, counting a Shield listed by both IP address and mDNS name once, and verifies the APK by SHA-256. If the exact APK is already installed, it skips the reinstall. After an install or update, it clears the active TV launcher's cache (without touching launcher settings/data) and restarts the launcher so updated app card banners and labels appear immediately. Set `WATCHTOWER_SHIELD_SERIAL` to an ADB serial to select a specific Shield. An address with a port also lets the recipe reconnect.
 
 Add `--launch` immediately after `shield` to open the selected app. The debug app installs alongside the release. `just deploy shield debug` explicitly signs with `$HOME/.android/debug.keystore`. Set `WATCHTOWER_TV_DEBUG_KEYSTORE` to reuse a different keystore with the standard Android debug alias and passwords. Use the same keystore across checkouts and machines that deploy to the same Shield. Keep a protected backup outside the repository.
+
+### Sony and SHIELD Remote Shortcuts
+
+Use [the remote Ansible playbook](ansible/remote.yaml) to configure the Sony BRAVIA and NVIDIA SHIELD together. It installs the production Watchtower and Sony Startup APKs in place, enables Watchtower's accessibility service on the SHIELD, installs the Sony capture and volume helper, and verifies that the Sony companion can start it. It then removes tvQuickActions for the active Android user. The playbook preserves other accessibility services and the existing Sony startup pairing.
+
+Run provisioning from an authorized controller with Ansible Core 2.16 or later, ADB, JDK 21, and Android SDK API 36 with Build Tools 36.0.0. Have Plex installed on the SHIELD, keep the Sony awake with its `SONY TV VRC 001` remote paired, and use a SHIELD address reachable from the Sony on TCP port `35141`. Select the two already-authorized ADB transports and the SHIELD LAN address using `SONY_ADB_SERIAL`, `SHIELD_ADB_SERIAL`, and `SHIELD_LAN_ADDRESS`.
+
+The playbook defaults to local signed release build paths. To use published artifacts, take `watchtower-tv.apk` and `watchtower-remote-startup.apk` from the release matching the checkout and set their local paths with `remote_shield_apk` and `remote_sony_apk`. The playbook checks the APK package names, signatures, and installed file hashes.
+
+```bash
+just configure remote --syntax-check
+just configure remote --check
+just configure remote
+```
+
+On first setup, the playbook prompts for the port and six-digit code from the Sony's **Developer Options → Wireless Debugging → Pair Device with Pairing Code** dialog. Leave the dialog open while entering the values in the hidden terminal prompt. Later runs reuse that local pairing. Once provisioning succeeds, disconnect the controller and forget its debugging authorization on the devices if desired. Keep the separate Watchtower pairing on the Sony.
+
+After reboot, Android restores the SHIELD accessibility service and the Sony companion starts capture over its authenticated connection to the Sony's own ADB daemon. The devices use a direct, mutually authenticated connection. The Sony and NVIDIA Netflix buttons open Watchtower on the SHIELD, and Sony BRAVIA CORE opens Plex there. A Sony shortcut also selects the SHIELD HDMI input when needed. The volume fix delivers a single step for a tap and repeated steps while the Sony volume button is held.
+
+For manual diagnostics from an authorized controller, use the helper commands below.
+
+```bash
+python3 apps/android/remote/manage.py start "$SONY_ADB_SERIAL" "$SHIELD_ADB_SERIAL"
+python3 apps/android/remote/manage.py status "$SONY_ADB_SERIAL" "$SHIELD_ADB_SERIAL"
+python3 apps/android/remote/manage.py stop "$SONY_ADB_SERIAL" "$SHIELD_ADB_SERIAL"
+just test remote
+```
+
+To roll back the Sony mappings, select **Disable Automatic Startup** in the companion and stop the helpers. Stopping the Sony worker releases its exclusive input capture. To roll back the NVIDIA mapping, turn off **Remote Shortcuts** in Android Accessibility settings.
 
 Android requires the original signing key to update an existing debug app in place. Replacing a debug install without its original key requires uninstalling it first, which clears that debug install's pairing and settings. The release app stores its pairing separately.
 

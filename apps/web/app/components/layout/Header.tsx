@@ -7,71 +7,28 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { NavLink, Link, useNavigate, useFetcher, useLocation } from "@remix-run/react";
-import { Bell, Menu, Search } from "lucide-react";
+import { Bell, Menu, Search, Settings } from "lucide-react";
 import { UserMenu } from "~/components/UserMenu";
 import { StreamingDashboard } from "~/components/StreamingDashboard";
 import { Logo } from "~/components/ui";
 import { useBrand } from "~/lib/brand";
 import { Container } from "./Container";
 import { MobileMenu } from "./MobileMenu";
+import { desktopNavigation, primaryNavigation } from "./navigation";
 import type { PlexUser } from "~/lib/auth/plex.server";
 
 interface HeaderProps {
   user: PlexUser;
   discoveryDisabled?: boolean;
+  isOwner?: boolean;
 }
 
-interface NavItem {
-  label: string;
-  to: string;
-}
+const actionClass = "min-h-11 min-w-11 items-center justify-center rounded-md p-2 text-foreground-secondary transition-colors hover:bg-background-elevated hover:text-foreground-primary aria-[current=page]:text-accent-primary";
 
-const navItems: NavItem[] = [
-  { label: "Watch", to: "/app/watch" },
-  { label: "Discover", to: "/app/discover" },
-  { label: "My Stuff", to: "/app/stuff" },
-];
-
-/**
- * Navigation link with active state styling.
- */
-function NavLinkItem({ item }: { item: NavItem }) {
-  const { pathname } = useLocation();
-  return (
-    <NavLink
-      to={item.to}
-      end={item.to === "/app"}
-      className={({ isActive }) => {
-        const active = isActive || (item.to === "/app/stuff" && pathname.startsWith("/app/lists/"));
-        return `relative flex min-h-11 min-w-11 items-center text-sm transition-colors duration-200 ${
-          active
-            ? "font-semibold text-foreground-primary"
-            : "font-medium text-foreground-secondary hover:text-foreground-primary"
-        }`;
-      }}
-    >
-      {({ isActive }) => {
-        const active = isActive || (item.to === "/app/stuff" && pathname.startsWith("/app/lists/"));
-        return (
-          <>
-            {item.label}
-            {active && (
-              <span
-                aria-hidden="true"
-                className="absolute inset-x-0 bottom-1.5 h-0.5 rounded-full bg-accent-primary"
-              />
-            )}
-          </>
-        );
-      }}
-    </NavLink>
-  );
-}
-
-export function Header({ user, discoveryDisabled = false }: HeaderProps) {
+export function Header({ user, discoveryDisabled = false, isOwner = false }: HeaderProps) {
   const brand = useBrand();
   const { pathname } = useLocation();
-  const items = discoveryDisabled ? navItems.filter((item) => item.to !== "/app/discover") : navItems;
+  const items = primaryNavigation(pathname, discoveryDisabled);
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
@@ -79,7 +36,7 @@ export function Header({ user, discoveryDisabled = false }: HeaderProps) {
   const changeActivity = useCallback((open: boolean) => {
     setActivityOpen(open);
     if (open) setIsMobileMenuOpen(false);
-    else if (!window.matchMedia("(min-width: 768px)").matches) menuButton.current?.focus();
+    else if (!window.matchMedia(desktopNavigation).matches) menuButton.current?.focus();
   }, []);
   const closeOverlays = useCallback(() => {
     setIsMobileMenuOpen(false);
@@ -87,7 +44,7 @@ export function Header({ user, discoveryDisabled = false }: HeaderProps) {
   }, []);
   useEffect(() => { closeOverlays(); }, [pathname, closeOverlays]);
   useEffect(() => {
-    const breakpoint = window.matchMedia("(min-width: 768px)");
+    const breakpoint = window.matchMedia(desktopNavigation);
     breakpoint.addEventListener("change", closeOverlays);
     return () => breakpoint.removeEventListener("change", closeOverlays);
   }, [closeOverlays]);
@@ -133,15 +90,34 @@ export function Header({ user, discoveryDisabled = false }: HeaderProps) {
   const navigate = useNavigate();
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if (e.defaultPrevented || e.repeat || e.isComposing) return;
+      const chord = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k";
+      const slash = e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey;
+      if (!chord && !slash) return;
+      if (slash) {
+        const target = e.target instanceof Element ? e.target : document.activeElement;
+        if (
+          target?.closest('input, textarea, select, [role="textbox"], [contenteditable]:not([contenteditable="false"])') ||
+          document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]:not([hidden]), [data-player-page]:not([hidden])')
+        ) return;
+      }
+
+      if (pathname === "/app/search" || pathname === "/app/search/") {
+        const search = document.querySelector<HTMLInputElement>('main input[type="search"][data-route-focus]');
+        if (!search) return;
         e.preventDefault();
         closeOverlays();
-        navigate("/app/search");
+        search.focus({ preventScroll: true });
+        return;
       }
+
+      e.preventDefault();
+      closeOverlays();
+      navigate("/app/search");
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [navigate, closeOverlays]);
+  }, [navigate, closeOverlays, pathname]);
 
   return (
     <>
@@ -162,33 +138,46 @@ export function Header({ user, discoveryDisabled = false }: HeaderProps) {
               </Link>
 
               {/* Desktop Navigation */}
-              <nav className="hidden items-center gap-6 md:flex">
-                {items.map((item) => (
-                  <NavLinkItem key={item.to} item={item} />
+              <nav aria-label="Primary Navigation" className="hidden items-center gap-5 lg:flex">
+                {items.map(({ label, to, current }) => (
+                  <Link key={to} to={to} aria-current={current ? "page" : undefined}
+                    className={`relative flex min-h-11 min-w-11 items-center text-sm transition-colors ${
+                      current ? "font-semibold text-foreground-primary" : "font-medium text-foreground-secondary hover:text-foreground-primary"
+                    }`}>
+                    {label}
+                    {current && <span aria-hidden="true" className="absolute inset-x-0 bottom-1.5 h-0.5 rounded-full bg-accent-primary" />}
+                  </Link>
                 ))}
               </nav>
             </div>
 
             {/* Right section: Actions + User Menu */}
-            <div className="flex shrink-0 items-center gap-2 md:gap-4">
-              <Link to="/app/notifications" aria-label={`Notifications${inbox.data?.unread ? `, ${inbox.data.unread} unread` : ""}`} className="relative hidden h-11 w-11 shrink-0 items-center justify-center rounded-md text-foreground-secondary transition-colors hover:bg-background-elevated hover:text-foreground-primary md:flex">
+            <div className="flex shrink-0 items-center gap-2">
+              <Link to="/app/notifications" aria-label={`Notifications${inbox.data?.unread ? `, ${inbox.data.unread} unread` : ""}`} className={`relative hidden shrink-0 lg:flex ${actionClass}`}>
                 <Bell className="h-5 w-5" />
                 {!!inbox.data?.unread && <span className="absolute right-0.5 top-0.5 rounded-full bg-accent-primary px-1.5 text-xs font-semibold text-accent-foreground">{inbox.data.unread}</span>}
               </Link>
-              <Link
+              <NavLink
                 to="/app/search"
-                className="flex min-h-11 min-w-11 items-center justify-center rounded-md p-2 text-foreground-secondary transition-colors hover:bg-background-elevated hover:text-foreground-primary"
+                className={`flex gap-2 lg:px-3 ${actionClass}`}
                 aria-label="Search"
-                title="Search (⌘K)"
+                aria-keyshortcuts="/"
+                title="Search"
               >
-                <Search className="h-5 w-5" />
-              </Link>
+                <Search aria-hidden="true" className="h-5 w-5" />
+                <span className="hidden text-sm lg:inline">Search</span>
+                <kbd aria-hidden="true" className="hidden rounded border border-border-subtle bg-background-elevated px-1.5 text-xs lg:inline">/</kbd>
+              </NavLink>
+
+              <NavLink to="/app/settings" aria-label="Settings" title="Settings" className={`hidden lg:flex ${actionClass}`}>
+                <Settings aria-hidden="true" className="h-5 w-5" />
+              </NavLink>
 
               {/* Streaming Dashboard */}
-              <StreamingDashboard isOpen={activityOpen} onOpenChange={changeActivity} triggerClassName="hidden md:inline-flex" />
+              <StreamingDashboard isOpen={activityOpen} onOpenChange={changeActivity} triggerClassName="hidden lg:inline-flex" />
 
-              <div className="hidden md:block">
-                <UserMenu user={user} />
+              <div className="hidden lg:block">
+                <UserMenu user={user} isOwner={isOwner} />
               </div>
 
               {/* Mobile hamburger menu */}
@@ -196,7 +185,7 @@ export function Header({ user, discoveryDisabled = false }: HeaderProps) {
                 type="button"
                 ref={menuButton}
                 onClick={toggleMobileMenu}
-                className="relative flex min-h-11 min-w-11 items-center justify-center rounded-md p-2 text-foreground-secondary transition-colors hover:bg-background-elevated hover:text-foreground-primary md:hidden"
+                className={`relative flex lg:hidden ${actionClass}`}
                 aria-label="Open Menu"
                 aria-expanded={isMobileMenuOpen}
               >
@@ -218,8 +207,8 @@ export function Header({ user, discoveryDisabled = false }: HeaderProps) {
         isOpen={isMobileMenuOpen}
         onClose={closeMobileMenu}
         onOpenActivity={() => changeActivity(true)}
-        navItems={items}
         user={user}
+        isOwner={isOwner}
         unreadCount={inbox.data?.unread ?? 0}
       />
     </>

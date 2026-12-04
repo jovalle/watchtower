@@ -1,0 +1,78 @@
+---
+- name: Provision the Watchtower remote shortcuts
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tags: [remote]
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    remote_sony_serial: "{{ lookup('ansible.builtin.env', 'SONY_ADB_SERIAL') }}"
+    remote_shield_serial: "{{ lookup('ansible.builtin.env', 'SHIELD_ADB_SERIAL') }}"
+    remote_shield_address: "{{ lookup('ansible.builtin.env', 'SHIELD_LAN_ADDRESS') }}"
+    remote_sony_apk: "{{ playbook_dir }}/../bootstrap/build/outputs/apk/release/bootstrap-release.apk"
+    remote_shield_apk: "{{ playbook_dir }}/../app/build/outputs/apk/release/app-release.apk"
+    remote_command:
+      - "{{ ansible_playbook_python }}"
+      - "{{ playbook_dir }}/../remote/configure.py"
+      - "{{ remote_sony_serial }}"
+      - "{{ remote_shield_serial }}"
+      - "{{ remote_shield_address }}"
+      - "{{ remote_sony_apk }}"
+      - "{{ remote_shield_apk }}"
+  tasks:
+    - name: Require the explicitly selected theater devices
+      ansible.builtin.assert:
+        that:
+          - remote_sony_serial | length > 0
+          - remote_shield_serial | length > 0
+          - remote_shield_address | length > 0
+          - remote_sony_serial != remote_shield_serial
+        fail_msg: Set SONY_ADB_SERIAL, SHIELD_ADB_SERIAL, and SHIELD_LAN_ADDRESS on the authorized controller.
+
+    - name: Reconcile signed apps, remote mappings, and device startup
+      ansible.builtin.command:
+        argv: "{{ remote_command + (['--check'] if ansible_check_mode else []) }}"
+        expand_argument_vars: false
+      check_mode: false
+      register: remote_setup
+      changed_when: >-
+        remote_setup.rc | default(1) == 3
+        or 'WATCHTOWER_REMOTE_CHANGED' in (remote_setup.stdout_lines | default([]))
+      failed_when: false
+      no_log: true
+
+    - name: Report provisioning errors without exposing device addresses
+      ansible.builtin.fail:
+        msg: >-
+          {{ (remote_setup.stderr | default(remote_setup.msg | default('Remote provisioning failed.'), true))
+             | replace(remote_sony_serial, '[Sony]')
+             | replace(remote_shield_serial, '[SHIELD]')
+             | replace(remote_shield_address, '[SHIELD LAN address]') }}
+      when: remote_setup.rc | default(1) not in [0, 3]
+
+    - name: Pair the Sony startup app with the TV once
+      when: not ansible_check_mode and remote_setup.rc == 3
+      block:
+        - name: Request consent for the Sony's local pairing
+          ansible.builtin.pause:
+            prompt: >-
+              On the Sony, open Developer Options → Wireless Debugging → Pair Device with Pairing Code.
+              Leave the dialog open and enter the displayed port and six-digit code separated by a space.
+            echo: false
+          register: remote_pairing
+          no_log: true
+
+        - name: Complete local pairing and verify the remote service
+          ansible.builtin.command:
+            argv: "{{ remote_command + ['--pair'] }}"
+            stdin: "{{ remote_pairing.user_input }}"
+            expand_argument_vars: false
+          register: remote_pair_result
+          changed_when: "'WATCHTOWER_REMOTE_CHANGED' in remote_pair_result.stdout_lines"
+          no_log: true
+      rescue:
+        - name: Report that the Sony still needs setup
+          ansible.builtin.fail:
+            msg: >-
+              The Sony did not complete local pairing and startup. Rerun with a fresh pairing code if prompted.
+              If pairing succeeded, the next run will reuse it and report any remaining startup issue.

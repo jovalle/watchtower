@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Container } from "~/components/layout/Container";
-import { Play, Info, ChevronLeft, ChevronRight } from "lucide-react";
+import { Play, Info, ChevronLeft, ChevronRight, Shuffle } from "lucide-react";
 import { Typography, Button } from "~/components/ui";
 
 interface BillboardProps {
@@ -13,6 +13,7 @@ interface BillboardProps {
   logoUrl?: string;
   onPlay?: () => void;
   onMoreInfo?: () => void;
+  onSurprise?: () => void;
   actions?: ReactNode;
   /** Handler when mouse enters billboard (for pausing transitions) */
   onMouseEnter?: () => void;
@@ -38,6 +39,7 @@ export function Billboard({
   logoUrl,
   onPlay,
   onMoreInfo,
+  onSurprise,
   actions,
   onMouseEnter,
   onMouseLeave,
@@ -52,39 +54,28 @@ export function Billboard({
   const hasMetadata = year || rating || duration;
   const hasCarousel = slideCount > 1;
 
-  // Crossfade backdrop state without remounting Billboard
-  const [displayedBackdrop, setDisplayedBackdrop] = useState(backdropUrl);
-  const [previousBackdrop, setPreviousBackdrop] = useState<string | null>(null);
-  const [isTransitioning, setIsTransitioning] = useState(false);
-  const prevUrlRef = useRef(backdropUrl);
-
+  const [backdrops, setBackdrops] = useState({ current: backdropUrl, previous: "" });
+  const displayedBackdrop = backdrops.current;
   useEffect(() => {
-    if (backdropUrl === prevUrlRef.current) return;
-    const oldUrl = prevUrlRef.current;
-    prevUrlRef.current = backdropUrl;
-    setPreviousBackdrop(oldUrl);
-    setDisplayedBackdrop(backdropUrl);
-    setIsTransitioning(true);
-
-    const frame = requestAnimationFrame(() => {
-      setIsTransitioning(false);
+    if (!backdropUrl || backdropUrl === displayedBackdrop) return;
+    const image = new Image();
+    image.onload = () => setBackdrops({
+      current: backdropUrl,
+      previous: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "" : displayedBackdrop,
     });
-    const cleanup = setTimeout(() => {
-      setPreviousBackdrop(null);
-    }, 750);
-
-    return () => {
-      cancelAnimationFrame(frame);
-      clearTimeout(cleanup);
-    };
-  }, [backdropUrl]);
+    image.src = backdropUrl;
+    return () => { image.onload = null; };
+  }, [backdropUrl, displayedBackdrop]);
 
   return (
     <div
-      className="relative flex h-[74vh] min-h-[min(520px,82dvh)] max-h-[820px] w-full flex-col justify-end overflow-hidden"
-      onFocus={() => onFocusChange?.(true)}
+      className="relative flex min-h-[max(34rem,min(74svh,820px))] w-full flex-col justify-end overflow-hidden"
+      onFocus={(event) => {
+        if (event.target instanceof HTMLElement && event.target.tabIndex >= 0) onFocusChange?.(true);
+      }}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) {
+        const next = event.relatedTarget;
+        if (!(next instanceof HTMLElement) || !event.currentTarget.contains(next) || next.tabIndex < 0) {
           onFocusChange?.(false);
         }
       }}
@@ -92,10 +83,10 @@ export function Billboard({
       onMouseLeave={onMouseLeave}
     >
       {/* Previous backdrop (underneath during crossfade) */}
-      {previousBackdrop && (
+      {backdrops.previous && (
         <div className="absolute inset-0">
           <img
-            src={previousBackdrop}
+            src={backdrops.previous}
             alt=""
             className="h-full w-full object-cover object-center"
           />
@@ -103,17 +94,11 @@ export function Billboard({
       )}
 
       {/* Active backdrop with smooth opacity crossfade */}
-      <div
-        className={`absolute inset-0 transition-opacity duration-700 ease-out ${
-          isTransitioning ? "opacity-0" : "opacity-100"
-        }`}
-      >
-        <img
-          src={displayedBackdrop}
-          alt=""
-          className="h-full w-full object-cover object-center"
-        />
-      </div>
+      {backdrops.current && (
+        <img key={backdrops.current} src={backdrops.current} alt=""
+          onAnimationEnd={() => setBackdrops((value) => ({ ...value, previous: "" }))}
+          className={`absolute inset-0 h-full w-full object-cover object-center ${backdrops.previous ? "motion-safe:animate-[billboard-reveal_800ms_ease-out]" : ""}`} />
+      )}
 
       {/* Gradient overlays for cinematic effect */}
       {/* Overall darkening */}
@@ -126,55 +111,57 @@ export function Billboard({
       <div className="absolute inset-0 bg-gradient-to-t from-background-primary via-background-primary/45 to-transparent" />
 
       {/* Content container - offset below fixed header and above overlapping media rows */}
-      <div className="relative z-10 w-full pb-20 pt-[calc(var(--app-header-offset)+1.5rem)] sm:pb-24">
+      <div className="z-10 w-full pb-20 pt-[calc(var(--app-header-offset)+1.5rem)] sm:pb-24">
         <Container size="wide">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-xl">
-              {/* Logo or title (fixed min-height prevents slide transitions from shifting metadata/CTAs) */}
-              <div className="mb-3 flex min-h-[3.5rem] items-end sm:mb-4 sm:min-h-[4.5rem]">
-                <Typography variant="hero" className="line-clamp-2 break-words">
-                  {logoUrl ? (
-                    <img
-                      src={logoUrl}
-                      alt={title}
-                      className="max-h-24 w-auto max-w-[min(100%,380px)] object-contain object-left sm:max-h-32"
-                    />
-                  ) : (
-                    title
+              <div key={title} className="motion-safe:animate-[billboard-reveal_500ms_ease-out]">
+                {/* Logo or title (fixed min-height prevents slide transitions from shifting metadata/CTAs) */}
+                <div className="mb-3 flex min-h-[3.5rem] items-end sm:mb-4 sm:min-h-[4.5rem]">
+                  <Typography variant="hero" className="line-clamp-2 break-words">
+                    {logoUrl ? (
+                      <img
+                        src={logoUrl}
+                        alt={title}
+                        className="max-h-24 w-auto max-w-[min(100%,380px)] object-contain object-left sm:max-h-32"
+                      />
+                    ) : (
+                      title
+                    )}
+                  </Typography>
+                </div>
+
+                {/* Metadata row (always reserves uniform height) */}
+                <div className="mb-3 flex min-h-[1.75rem] flex-wrap items-center gap-3 sm:mb-4">
+                  {hasMetadata && (
+                    <>
+                      {year && (
+                        <Typography variant="caption" as="span">
+                          {year}
+                        </Typography>
+                      )}
+                      {rating && (
+                        <span className="rounded bg-white/10 px-2 py-0.5 text-sm text-foreground-secondary">
+                          {rating}
+                        </span>
+                      )}
+                      {duration && (
+                        <Typography variant="caption" as="span">
+                          {duration}
+                        </Typography>
+                      )}
+                    </>
                   )}
+                </div>
+
+                {/* Description (fixed min-height keeps CTAs anchored across slides) */}
+                <Typography
+                  variant="body"
+                  className="mb-5 min-h-[3rem] line-clamp-2 sm:mb-6 sm:min-h-[4.5rem] sm:line-clamp-3"
+                >
+                  {description ?? ""}
                 </Typography>
               </div>
-
-              {/* Metadata row (always reserves uniform height) */}
-              <div className="mb-3 flex min-h-[1.75rem] flex-wrap items-center gap-3 sm:mb-4">
-                {hasMetadata && (
-                  <>
-                    {year && (
-                      <Typography variant="caption" as="span">
-                        {year}
-                      </Typography>
-                    )}
-                    {rating && (
-                      <span className="rounded bg-white/10 px-2 py-0.5 text-sm text-foreground-secondary">
-                        {rating}
-                      </span>
-                    )}
-                    {duration && (
-                      <Typography variant="caption" as="span">
-                        {duration}
-                      </Typography>
-                    )}
-                  </>
-                )}
-              </div>
-
-              {/* Description (fixed min-height keeps CTAs anchored across slides) */}
-              <Typography
-                variant="body"
-                className="mb-5 min-h-[3rem] line-clamp-2 sm:mb-6 sm:min-h-[4.5rem] sm:line-clamp-3"
-              >
-                {description ?? ""}
-              </Typography>
 
               {/* Action buttons */}
               <div className="flex flex-wrap items-center gap-3">
@@ -188,6 +175,12 @@ export function Billboard({
                       <Info className="mr-2 h-5 w-5" />
                       More Info
                     </Button>
+                    {onSurprise && (
+                      <Button type="button" variant="secondary" size="lg" onClick={onSurprise}>
+                        <Shuffle aria-hidden="true" className="mr-2 h-5 w-5" />
+                        Surprise Me
+                      </Button>
+                    )}
                   </>
                 )}
               </div>
@@ -229,12 +222,12 @@ export function Billboard({
                     );
                   })}
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 items-center gap-2 lg:pointer-events-none lg:absolute lg:inset-x-4 lg:top-1/2 lg:-translate-y-1/2 lg:justify-between">
                   <button
                     type="button"
                     onClick={onPreviousSlide}
                     aria-label="Previous Featured Title"
-                    className="flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white/90 backdrop-blur-sm transition-colors hover:border-white/35 hover:bg-black/70 hover:text-white"
+                    className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white/90 backdrop-blur-sm transition-colors hover:border-white/35 hover:bg-black/70 hover:text-white"
                   >
                     <ChevronLeft className="h-5 w-5" aria-hidden="true" />
                   </button>
@@ -242,7 +235,7 @@ export function Billboard({
                     type="button"
                     onClick={onNextSlide}
                     aria-label="Next Featured Title"
-                    className="flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white/90 backdrop-blur-sm transition-colors hover:border-white/35 hover:bg-black/70 hover:text-white"
+                    className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white/90 backdrop-blur-sm transition-colors hover:border-white/35 hover:bg-black/70 hover:text-white"
                   >
                     <ChevronRight className="h-5 w-5" aria-hidden="true" />
                   </button>

@@ -1,0 +1,42 @@
+#!/system/bin/sh
+set -eu
+
+directory=/data/local/tmp/watchtower-remote
+main=io.github.jovalle.watchtower.remote.Main
+peer="$directory/peer"
+
+running() {
+    pid=$(cat "$directory/pid" 2>/dev/null) || return 1
+    case "$pid" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    test -r "/proc/$pid/cmdline" || return 1
+    command=$(tr '\000' ' ' < "/proc/$pid/cmdline" 2>/dev/null) || return 1
+    case "$command" in
+        *" /system/bin $main capture $peer "*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+if running; then
+    printf '%s\n' WATCHTOWER_REMOTE_STARTED
+    exit 0
+fi
+
+host=$(cat "$directory/destination")
+test -r "$directory/service.dex"
+test -r "$peer"
+umask 077
+rm -f "$directory/stop"
+CLASSPATH="$directory/service.dex" /system/bin/nohup /system/bin/app_process /system/bin \
+    "$main" capture "$peer" "$host" </dev/null >"$directory/log" 2>&1 &
+
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    if running; then
+        printf '%s\n' WATCHTOWER_REMOTE_STARTED
+        exit 0
+    fi
+    sleep .2
+done
+printf '%s\n' 'Watchtower Remote did not start.' >&2
+exit 1

@@ -4,6 +4,7 @@ import { Container } from "~/components/layout";
 import { Button, buttonStyles } from "~/components/ui";
 import { buildProxiedExternalImageUrl } from "~/lib/plex/images";
 import { RequestModal } from "./RequestModal";
+import { WhereToWatch } from "./offers";
 
 export interface ExternalTitleData {
   title: string;
@@ -44,6 +45,7 @@ export function ExternalTitle({ data }: { data: ExternalTitleData }) {
             <Button variant="secondary" size="lg" disabled={revalidator.state !== "idle"} onClick={() => revalidator.revalidate()}>Refresh Availability</Button>
             <Link to="/app/requests" className={buttonStyles({ variant: "secondary", size: "lg" })}>Your Requests</Link>
           </div>
+          {data.id && <WhereToWatch key={`${data.type}:${data.id}`} type={data.type} tmdbId={data.id} />}
         </div>
       </div>
       {requesting && data.id && <RequestModal item={{ tmdbId: data.id, type: data.type, title: data.title, year: data.year, posterUrl, tmdbUrl: `https://www.themoviedb.org/${data.type === "show" ? "tv" : "movie"}/${data.id}` }} onClose={() => { setRequesting(false); revalidator.revalidate(); }} />}

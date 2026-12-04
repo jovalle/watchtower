@@ -34,14 +34,19 @@ import { createRoomForRatingKey } from "~/lib/rooms/client";
 import { Container } from "~/components/layout";
 import { CastRow, MediaCard, MediaRow } from "~/components/media";
 import { TrailerModal } from "~/components/media/TrailerModal";
-import { Typography, Button } from "~/components/ui";
+import { Typography, Button, buttonStyles } from "~/components/ui";
 import {
   requireServerToken,
   requirePlexToken,
 } from "~/lib/auth/session.server";
+import { orderedChildren, selectOnDeckEpisode, selectOnDeckSeason } from "~/lib/plex/episodes";
 import { PlexClient } from "~/lib/plex/client.server";
 import { env } from "~/lib/env.server";
 import { createTMDBClient } from "~/lib/tmdb/client.server";
+import { castPersonId } from "~/lib/native/catalog.server";
+import { personHref } from "~/lib/person";
+import { franchiseHref } from "~/lib/franchise";
+import { movieFranchiseKey } from "~/lib/franchise.server";
 import { createOMDbClient } from "~/lib/omdb/client.server";
 import { getCurrentUser } from "~/lib/auth/user.server";
 import { getUserSettings } from "~/lib/settings/storage.server";
@@ -50,6 +55,8 @@ import type { TMDBRecommendation } from "~/lib/tmdb/types";
 import { externalTitle, externalImdbTitle } from "~/lib/title.server";
 import { RequestModal } from "~/components/media/RequestModal";
 import { ExternalTitle } from "~/components/media/ExternalTitle";
+import { WhereToWatch } from "~/components/media/offers";
+import { SourceRatings, sourceScores } from "~/components/media/ratings";
 
 interface SeasonView {
   ratingKey: string;
@@ -107,10 +114,10 @@ interface LoaderData {
   } | null;
   plexAudienceRating: string | null; // Original Plex audience rating for tooltip display
   genres: string[];
-  directors: string[];
+  directors: (PlexRole & { href?: string })[];
   writers: string[];
   studio: string | null;
-  cast: PlexRole[];
+  cast: (PlexRole & { href?: string })[];
   similar: Array<{
     ratingKey: string;
     title: string;
@@ -118,6 +125,7 @@ interface LoaderData {
     type: string;
   }>;
   recommendations: TMDBRecommendation[];
+  franchiseKey?: string | null;
   trailerKey?: string; // YouTube video key from TMDB
   type: "movie" | "show" | "season" | "episode";
   viewOffset?: number; // Resume position in milliseconds
@@ -906,10 +914,16 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     externalRatings,
     plexAudienceRating: formatRating(metadata.audienceRating),
     genres: metadata.Genre?.map((g) => g.tag) ?? [],
-    directors: metadata.Director?.map((d) => d.tag) ?? [],
+    directors: metadata.Director?.map((person) => ({
+      ...person,
+      href: personHref(metadata.ratingKey, castPersonId(person), "director"),
+    })) ?? [],
     writers: metadata.Writer?.map((w) => w.tag) ?? [],
     studio: metadata.studio ?? null,
-    cast: metadata.Role?.slice(0, 15) ?? [],
+    cast: metadata.Role?.slice(0, 15).map((person) => ({
+      ...person,
+      href: personHref(metadata.ratingKey, castPersonId(person)),
+    })) ?? [],
     similar: (metadata.Similar ?? [])
       .filter((s) => s.ratingKey)
       .slice(0, 10)
@@ -950,10 +964,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   if (type === "show") {
     const seasonsResult = await client.getChildren(ratingKey);
     if (seasonsResult.success && seasonsResult.data.length > 0) {
-      // Filter to only actual seasons (not specials which have index 0)
-      const seasonItems = seasonsResult.data
-        .filter((s) => s.type === "season")
-        .sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+      const seasonItems = orderedChildren(seasonsResult.data, "season");
 
       loaderData.seasons = seasonItems.map((season) => ({
         ratingKey: season.ratingKey,
@@ -964,29 +975,12 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
         thumb: buildPosterUrl(season.thumb),
       }));
 
-      // Get episodes for the first unwatched season, or latest if all watched
-      const regularSeasons = seasonItems
-        .filter((s) => (s.index ?? 0) >= 1)
-        .sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
-
-      let targetSeason = seasonItems[0]; // Fallback
-      if (regularSeasons.length > 0) {
-        // Find first season that's not fully watched
-        const firstUnwatched = regularSeasons.find(
-          (s) =>
-            (s.leafCount ?? 0) > 0 &&
-            (s.viewedLeafCount ?? 0) < (s.leafCount ?? 0)
-        );
-        targetSeason =
-          firstUnwatched || regularSeasons[regularSeasons.length - 1];
-      }
+      const targetSeason = selectOnDeckSeason(seasonItems);
 
       if (targetSeason) {
         const episodesResult = await client.getChildren(targetSeason.ratingKey);
         if (episodesResult.success) {
-          const sortedEpisodes = episodesResult.data
-            .filter((e) => e.type === "episode")
-            .sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+          const sortedEpisodes = orderedChildren(episodesResult.data, "episode");
 
           loaderData.episodes = sortedEpisodes.map((episode) => ({
             ratingKey: episode.ratingKey,
@@ -1003,14 +997,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
           // Store the initially selected season index
           loaderData.initialSeasonIndex = targetSeason.index ?? 1;
 
-          // Find On Deck episode (first with viewOffset or first unwatched)
-          const inProgressEp = sortedEpisodes.find(
-            (e) => e.viewOffset && e.viewOffset > 0
-          );
-          const firstUnwatchedEp = sortedEpisodes.find(
-            (e) => (e.viewCount ?? 0) === 0
-          );
-          const onDeckEpisode = inProgressEp || firstUnwatchedEp;
+          const onDeckEpisode = selectOnDeckEpisode(sortedEpisodes);
 
           if (onDeckEpisode) {
             loaderData.onDeck = {
@@ -1068,6 +1055,10 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     }
   }
 
+  if (type === "movie") {
+    loaderData.franchiseKey = await movieFranchiseKey(metadata);
+  }
+
   // Fetch TMDB recommendations (optional, non-blocking - only for movies and shows)
   if (type === "movie" || type === "show") {
     const tmdbClient = createTMDBClient();
@@ -1078,14 +1069,18 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
         const discoveryDisabled = user
           ? (await getUserSettings(user.id))?.preferences.discoveryDisabled
           : false;
-        const [recsResult, trailerKey] = await Promise.all([
+        const [recsResult, trailerKey, franchiseKey] = await Promise.all([
           discoveryDisabled
             ? null
             : type === "movie"
             ? tmdbClient.getMovieRecommendationsByTitle(metadata.title, year)
             : tmdbClient.getTVRecommendationsByTitle(metadata.title, year),
           tmdbId ? tmdbClient.getTrailerKey(type, tmdbId) : null,
+          type === "movie" && !discoveryDisabled && !loaderData.franchiseKey
+            ? movieFranchiseKey(metadata, tmdbClient).catch(() => null)
+            : null,
         ]);
+        if (franchiseKey) loaderData.franchiseKey = franchiseKey;
 
         if (recsResult?.success) {
           loaderData.recommendations = recsResult.data.map((rec) => ({
@@ -1183,6 +1178,7 @@ function LibraryDetail({ data }: { data: LoaderData }) {
     audioStreams,
     subtitleStreams,
   } = data;
+  const scores = sourceScores(externalRatings);
 
   // For TV shows/seasons, watched = all episodes watched. For movies/episodes, watched = viewCount > 0
   const isWatched =
@@ -1532,14 +1528,15 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                         {contentRating}
                       </span>
                     )}
-                    {criticRating && (
+                    {type === "show" && <SourceRatings ratings={externalRatings} />}
+                    {criticRating && scores.critic === null && (
                       <RatingBadge
                         type="critic"
                         value={criticRating}
                         externalRatings={externalRatings}
                       />
                     )}
-                    {audienceRating && (
+                    {audienceRating && scores.imdb === null && (
                       <RatingBadge
                         type="audience"
                         value={audienceRating}
@@ -1837,6 +1834,18 @@ function LibraryDetail({ data }: { data: LoaderData }) {
             </Container>
           )}
 
+          {directors.length > 0 && (
+            <Container size="wide" className="mt-6 sm:mt-8">
+              <CastRow title={directors.length === 1 ? "Director" : "Directors"} people={directors} />
+            </Container>
+          )}
+
+          {tmdbId && type === "show" && (
+            <Container size="wide" className="mt-6 sm:mt-8">
+              <WhereToWatch type="show" tmdbId={tmdbId} />
+            </Container>
+          )}
+
           {/* TMDB Recommendations */}
           {recommendations.length > 0 && (
             <Container size="wide" className="mt-6 sm:mt-8">
@@ -2003,14 +2012,15 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                           {contentRating}
                         </span>
                       )}
-                      {criticRating && (
+                      {type === "movie" && <SourceRatings ratings={externalRatings} />}
+                      {criticRating && scores.critic === null && (
                         <RatingBadge
                           type="critic"
                           value={criticRating}
                           externalRatings={externalRatings}
                         />
                       )}
-                      {audienceRating && (
+                      {audienceRating && scores.imdb === null && (
                         <RatingBadge
                           type="audience"
                           value={audienceRating}
@@ -2114,6 +2124,8 @@ function LibraryDetail({ data }: { data: LoaderData }) {
               </div>
             )}
 
+            {tmdbId && type === "movie" && <WhereToWatch type="movie" tmdbId={tmdbId} />}
+
             {/* Cast - horizontal scroll */}
             {cast.length > 0 && (
               <CastRow
@@ -2171,9 +2183,13 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                     >
                       {directors.length === 1 ? "Director" : "Directors"}
                     </Typography>
-                    <Typography variant="body">
-                      {directors.join(", ")}
-                    </Typography>
+                    <div className="flex flex-wrap gap-x-3">
+                      {directors.map((director) => director.href ? (
+                        <Link key={director.href} to={director.href} className="inline-flex min-h-11 max-w-full items-center break-words text-accent-primary hover:underline">
+                          <span className="min-w-0 [overflow-wrap:anywhere]">{director.tag}</span>
+                        </Link>
+                      ) : <span key={director.tag}>{director.tag}</span>)}
+                    </div>
                   </div>
                 )}
 
@@ -2391,6 +2407,15 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                 )}
               </div>
             </div>
+
+            {data.franchiseKey && (
+              <section aria-labelledby="movie-franchise" className="flex flex-wrap items-center gap-4 border-y border-border-subtle py-4">
+                <h2 id="movie-franchise" className="text-lg font-semibold">Franchise</h2>
+                <Link to={franchiseHref(data.franchiseKey)} className={buttonStyles({ variant: "secondary" })}>
+                  View Timeline
+                </Link>
+              </section>
+            )}
 
             {/* Similar Section (from Plex) */}
             {similar.length > 0 && (

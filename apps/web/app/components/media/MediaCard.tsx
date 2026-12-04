@@ -6,6 +6,8 @@ interface MediaCardProps {
   /** Thumbnail URL - should be landscape/backdrop image for horizontal cards */
   imageUrl: string;
   title: string;
+  ariaLabel?: string;
+  variant?: "backdrop" | "poster";
   year?: string;
   badge?: string;
   progress?: number; // 0-100, optional watch progress
@@ -37,9 +39,9 @@ interface MediaCardProps {
 }
 
 /**
- * Horizontal media card with Netflix-style hover effects.
+ * Media card with landscape and poster layouts.
  *
- * Uses 2:1 aspect ratio (landscape) with:
+ * Uses 2:1 landscape or 2:3 poster artwork with:
  * - Ring border that intensifies on hover
  * - Subtle scale and lift on hover
  * - Gradient overlay with title reveal
@@ -48,6 +50,8 @@ interface MediaCardProps {
 export function MediaCard({
   imageUrl,
   title,
+  ariaLabel,
+  variant = "backdrop",
   year,
   badge,
   progress,
@@ -102,8 +106,8 @@ export function MediaCard({
     Number(Boolean(onPlay)) +
     Number(Boolean(onAddToWatchlist)) +
     Number(Boolean(onRemove));
-  const titleRightInset =
-    actionCount >= 2 ? "right-28" : actionCount === 1 ? "right-16" : "right-3";
+  const titleRightInset = variant === "poster" ? "right-3"
+    : actionCount >= 2 ? "right-28" : actionCount === 1 ? "right-16" : "right-3";
 
   const handlePlayClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -128,11 +132,11 @@ export function MediaCard({
       }`}
     >
       <button type="button" onClick={onClick}
-        aria-label={`${title}${year ? `, ${year}` : ""}${isWatched ? " (watched)" : ""}`}
+        aria-label={ariaLabel ?? `${title}${year ? `, ${year}` : ""}${isWatched ? " (watched)" : ""}`}
         className="absolute inset-0 z-10 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-primary" />
       {/* Card container with aspect ratio */}
       <div
-        className="pointer-events-none relative z-20 aspect-[2/1] overflow-hidden rounded-xl bg-background-elevated shadow-lg transition-[box-shadow,ring-color] duration-200 ease-out group-hover:shadow-2xl group-hover:ring-2 group-hover:ring-white/50 group-focus-within:shadow-2xl group-focus-within:ring-2 group-focus-within:ring-accent-primary"
+        className={`pointer-events-none relative z-20 overflow-hidden rounded-xl bg-background-elevated shadow-lg transition-[box-shadow,ring-color] duration-200 ease-out group-hover:shadow-2xl group-hover:ring-2 group-hover:ring-white/50 group-focus-within:shadow-2xl group-focus-within:ring-2 group-focus-within:ring-accent-primary ${variant === "poster" ? "aspect-[2/3]" : "aspect-[2/1]"}`}
       >
         {/* Thumbnail image */}
         <ProxiedImage
@@ -214,7 +218,7 @@ export function MediaCard({
         )}
 
         {/* Hover content - action buttons only (title now always visible) */}
-        <div className="absolute inset-0 flex items-end justify-end p-3 opacity-0 [@media(hover:none)]:opacity-100 transition-opacity duration-300 group-hover:opacity-100 group-focus-within:opacity-100">
+        <div className={`absolute inset-0 flex p-3 opacity-0 [@media(hover:none)]:opacity-100 transition-opacity duration-300 group-hover:opacity-100 group-focus-within:opacity-100 ${variant === "poster" ? "items-start justify-start" : "items-end justify-end"}`}>
 
           {/* Action buttons */}
           <div className="flex items-center gap-2">

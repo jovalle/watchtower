@@ -144,8 +144,7 @@ export default function SearchPage() {
 
       {!q && (
         <Typography variant="body" className="text-foreground-secondary">
-          Search your library by title. Press ⌘K or Ctrl+K from anywhere to jump
-          here.
+          Search your library by title. Press /, ⌘K or Ctrl+K to open Search.
         </Typography>
       )}
 

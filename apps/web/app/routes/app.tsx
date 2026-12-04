@@ -14,7 +14,9 @@ import { json, redirect } from "@remix-run/node";
 import { Outlet, useLoaderData, useLocation, useMatches, useRouteLoaderData, useRouteError, isRouteErrorResponse, Link } from "@remix-run/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Header, Container, PageHeader } from "~/components/layout";
+import { MobileBottomNavigation } from "~/components/layout/bottom";
 import { VideoPlayer } from "~/components/player";
+import type { TrackReloadState } from "~/components/player/VideoPlayer";
 import { buttonStyles, Toaster } from "~/components/ui";
 import type { loader as watchLoader } from "./app.watch.$ratingKey";
 import {
@@ -34,6 +36,8 @@ import { applyUserProfile } from "~/lib/auth/user.server";
 import { useRouteFocus } from "~/hooks/useRouteFocus";
 import { useRemoteNavigation } from "~/hooks/useRemoteNavigation";
 import { saveClientPlaybackCaps } from "~/lib/playback-caps";
+
+const browseFrame = "pt-[var(--app-header-offset)] pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] lg:pb-0";
 
 export async function loader({ request }: LoaderFunctionArgs) {
   // Require authentication - redirects to Plex login if no token
@@ -91,6 +95,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const settings = await getUserSettings(user.id);
   return json({
     user: applyUserProfile(user, settings?.profile),
+    isOwner: session.get("isOwner") === true,
     discoveryDisabled: settings?.preferences.discoveryDisabled ?? false,
   });
 }
@@ -99,14 +104,27 @@ export default function AppLayout() {
   useRemoteNavigation();
   const main = useRef<HTMLElement>(null);
   useRouteFocus(main);
-  const { user, discoveryDisabled } = useLoaderData<typeof loader>();
+  const { user, discoveryDisabled, isOwner } = useLoaderData<typeof loader>();
   const location = useLocation();
   const watchMatch = useMatches().find((match) => match.id === "routes/app.watch.$ratingKey");
+  const watching = useRef(false);
+  const autoFullscreen = Boolean(watchMatch && !watching.current);
+  useEffect(() => { watching.current = Boolean(watchMatch); }, [watchMatch]);
   const watchData = watchMatch?.data as SerializeFrom<typeof watchLoader> | undefined;
   const [pipPlayback, setPipPlayback] = useState<{ data: NonNullable<typeof watchData>; floating: boolean }>();
   const restoredPlayer = !watchMatch && pipPlayback?.floating === false;
   const isPlayer = Boolean(watchMatch || restoredPlayer);
   const playback = watchMatch ? watchData : pipPlayback?.data;
+  const trackReload = useRef<{ ratingKey: string; source: string; state: TrackReloadState } | undefined>(undefined);
+  const saveTrackReload = useCallback((ratingKey: string, source: string, state: TrackReloadState) => {
+    trackReload.current = { ratingKey, source, state };
+  }, []);
+  const savedTrack = trackReload.current;
+  const trackReloadState = playback && savedTrack?.ratingKey === playback.ratingKey && savedTrack.source !== playback.streamUrl
+    ? savedTrack.state : undefined;
+  useEffect(() => {
+    if (!playback || trackReload.current?.source !== playback.streamUrl) trackReload.current = undefined;
+  }, [playback]);
   const handlePictureInPictureChange = useCallback((active: boolean, returnToPlayer = false) => {
     if ((active || (returnToPlayer && !watchMatch)) && playback) {
       setPipPlayback({ data: playback, floating: active });
@@ -125,19 +143,18 @@ export default function AppLayout() {
   useEffect(() => saveClientPlaybackCaps(), []);
   const playbackBackTo = useRef("/app");
   useEffect(() => {
-    const isLibrary = /^\/app\/watch\/(movies|series|recent)\/?$/.test(location.pathname);
-    if (isLibrary || !location.pathname.startsWith("/app/watch/")) {
+    if (!watchMatch) {
       playbackBackTo.current = location.pathname + location.search + location.hash;
     }
-  }, [location]);
+  }, [location, watchMatch]);
 
   return (
     <div className="min-h-screen">
       {/* Header with navigation */}
-      {!isPlayer && <Header user={user} discoveryDisabled={discoveryDisabled} />}
+      {!isPlayer && <Header user={user} discoveryDisabled={discoveryDisabled} isOwner={isOwner} />}
 
       {/* Main content - add top padding to account for fixed header */}
-      <main ref={main} tabIndex={-1} className={isPlayer ? "" : "pt-[var(--app-header-offset)]"}>
+      <main ref={main} tabIndex={-1} className={isPlayer ? "" : browseFrame}>
         <div hidden={restoredPlayer}>
           <Outlet context={{ user, playbackBackTo: playbackBackTo.current }} />
         </div>
@@ -156,12 +173,16 @@ export default function AppLayout() {
               episodeNumber={playback.index}
               backTo={playbackBackTo.current}
               background={!isPlayer}
+              autoFullscreen={autoFullscreen}
+              trackReloadState={trackReloadState}
+              onBeforeTrackReload={saveTrackReload}
               onBack={restoredPlayer ? () => setPipPlayback(undefined) : undefined}
               onPictureInPictureChange={handlePictureInPictureChange}
             />
           </div>
         )}
       </main>
+      {!isPlayer && <MobileBottomNavigation discoveryDisabled={discoveryDisabled} />}
       <Toaster />
     </div>
   );
@@ -181,14 +202,15 @@ export function ErrorBoundary() {
   const title = isRouteErrorResponse(error) && error.status === 404 ? "Page Not Found" : "Something Went Wrong";
   return (
     <div className="min-h-screen">
-      {data?.user && <Header user={data.user} discoveryDisabled={data.discoveryDisabled} />}
-      <main className={data?.user ? "pt-[var(--app-header-offset)]" : ""}>
+      {data?.user && <Header user={data.user} discoveryDisabled={data.discoveryDisabled} isOwner={data.isOwner} />}
+      <main className={data?.user ? browseFrame : ""}>
         <Container size="wide" className="py-8">
           <PageHeader title={title} />
           <p className="text-foreground-secondary">This page could not be loaded. Try again or return home.</p>
           <Link to="/app" className={buttonStyles({ variant: "secondary", className: "mt-6" })}>Return Home</Link>
         </Container>
       </main>
+      {data?.user && <MobileBottomNavigation discoveryDisabled={data.discoveryDisabled} />}
     </div>
   );
 }

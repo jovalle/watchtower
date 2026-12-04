@@ -100,6 +100,8 @@ interface LoaderData {
   nextEpisode: NextEpisodeInfo | null;
   autoSkipIntro: boolean;
   autoPlayNextEpisode: boolean;
+  creditsCountdownSeconds?: number;
+  creditsFallbackSeconds?: number;
 }
 
 interface NextEpisodeInfo {
@@ -427,6 +429,8 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
       nextEpisode,
       autoSkipIntro: preferences.autoSkipIntro,
       autoPlayNextEpisode: preferences.autoPlayNextEpisode,
+      creditsCountdownSeconds: preferences.creditsCountdownSeconds,
+      creditsFallbackSeconds: preferences.creditsFallbackSeconds,
     },
     responseHeaders ? { headers: responseHeaders } : undefined
   );

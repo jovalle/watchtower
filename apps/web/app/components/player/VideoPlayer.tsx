@@ -3,7 +3,7 @@
  * Features: custom controls, quality selection, Plex progress sync, resume playback.
  */
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, type PointerEvent as ReactPointerEvent } from "react";
 import { useNavigate } from "@remix-run/react";
 import type HlsType from "hls.js";
 import {
@@ -23,6 +23,7 @@ import {
   ListVideo,
   X,
   ChevronRight,
+  SkipForward,
   PictureInPicture2,
   Cast,
   MessageSquare,
@@ -33,6 +34,8 @@ import type { QualityProfile, PlaybackMethod } from "~/lib/plex/types";
 import { setClientPlaybackPref } from "~/lib/playback-prefs";
 import { findActiveMarker, type PlaybackMarker } from "~/lib/plex/markers";
 import { NextEpisodeCard, type NextEpisode } from "./NextEpisodeCard";
+import { TrackPicker } from "./tracks";
+import { PreviewFrame } from "./preview";
 import { documentPictureInPicture, openFloatingPlayer } from "./pip";
 import { FloatingReactions } from "~/components/rooms/FloatingReactions";
 import { PlayerWatchTogetherSidebar, WatchTogetherPlaybackStatus } from "~/components/rooms/PlayerWatchTogether";
@@ -76,7 +79,7 @@ const PROGRESS_REPORT_INTERVAL = 10000; // 10 seconds
 const SCROBBLE_THRESHOLD = 0.9; // Mark as watched at 90%
 const CONTROLS_HIDE_DELAY = 3000;
 const SKIP_DURATION = 10;
-const BUTTON_SKIP_DURATION = 10;
+const DOUBLE_TAP_WINDOW = 280;
 const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 
 // Webkit fullscreen types for iOS
@@ -130,9 +133,20 @@ export interface VideoPlayerProps {
   nextEpisode?: NextEpisode | null;
   autoSkipIntro?: boolean;
   autoPlayNextEpisode?: boolean;
+  creditsCountdownSeconds?: number;
+  creditsFallbackSeconds?: number;
   background?: boolean;
+  autoFullscreen?: boolean;
+  trackReloadState?: TrackReloadState;
+  onBeforeTrackReload?: (ratingKey: string, source: string, state: TrackReloadState) => void;
   onPictureInPictureChange?: (active: boolean, returnToPlayer?: boolean) => void;
   onBack?: () => void;
+}
+
+export interface TrackReloadState {
+  paused: boolean;
+  volume: number;
+  muted: boolean;
 }
 
 function formatTime(seconds: number): string {
@@ -175,7 +189,12 @@ export function VideoPlayer({
   nextEpisode = null,
   autoSkipIntro = false,
   autoPlayNextEpisode = true,
+  creditsCountdownSeconds = 10,
+  creditsFallbackSeconds = 0,
   background = false,
+  autoFullscreen = false,
+  trackReloadState,
+  onBeforeTrackReload,
   onPictureInPictureChange,
   onBack,
 }: VideoPlayerProps) {
@@ -193,23 +212,37 @@ export function VideoPlayer({
   const settingsTrigger = useRef<HTMLButtonElement>(null);
   const settingsPanelRef = useRef<HTMLDivElement>(null);
   const lastPointerTypeRef = useRef<string>("mouse");
+  const touchStart = useRef<{ id: number; x: number; y: number } | null>(null);
+  const lastTap = useRef<{ side: number; time: number } | null>(null);
+  const [skipFeedback, setSkipFeedback] = useState(0);
+  const orientationLocked = useRef(false);
   const settingsClosedOnPointerDownRef = useRef(false);
 
   // Playback state
   const [isPlaying, setIsPlaying] = useState(false);
-  const [wantsToPlay, setWantsToPlay] = useState(true); // User's intent - starts true for autoplay
+  const [wantsToPlay, setWantsToPlay] = useState(!trackReloadState?.paused);
   const [playbackRate, setPlaybackRate] = useState(1);
-  const [isMuted, setIsMuted] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isMuted, setIsMuted] = useState(trackReloadState?.muted ?? false);
+  const [fullscreenSurface, setFullscreenSurface] = useState<"page" | "player" | "video">("page");
   const [showControls, setShowControls] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(durationMs ? durationMs / 1000 : 0);
   const [buffered, setBuffered] = useState(0);
-  const [volume, setVolume] = useState(1);
+  const [volume, setVolume] = useState(trackReloadState?.volume ?? 1);
+  useEffect(() => {
+    if (!trackReloadState || !videoRef.current) return;
+    videoRef.current.volume = trackReloadState.volume;
+    videoRef.current.muted = trackReloadState.muted;
+  }, [trackReloadState]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [progressError, setProgressError] = useState(false);
   const [watchedError, setWatchedError] = useState(false);
+  useEffect(() => {
+    if (!skipFeedback) return;
+    const timer = setTimeout(() => setSkipFeedback(0), 650);
+    return () => clearTimeout(timer);
+  }, [skipFeedback]);
 
   // UI state
   const [isSeeking, setIsSeeking] = useState(false);
@@ -227,17 +260,10 @@ export function VideoPlayer({
 
   // Track/Episode panel state
   const [showSettingsPanel, setShowSettingsPanel] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<
-    "quality" | "audio" | "subtitles" | "speed"
-  >(
-    availableQualities.length
-      ? "quality"
-      : audioTracks.length
-        ? "audio"
-        : subtitleTracks.length
-          ? "subtitles"
-          : "speed"
-  );
+  const [settingsTab, setSettingsTab] = useState<"quality" | "speed">(availableQualities.length ? "quality" : "speed");
+  const [tracksOpen, setTracksOpen] = useState(false);
+  const trackChangeInFlight = useRef(false);
+  const [trackPending, setTrackPending] = useState(false);
   const [showEpisodePanel, setShowEpisodePanel] = useState(false);
   useEffect(() => {
     if (!showEpisodePanel) return;
@@ -772,11 +798,12 @@ export function VideoPlayer({
     async (kind: "audio" | "subtitle", id: number) => {
       const previous =
         kind === "audio" ? selectedAudioTrack : selectedSubtitleTrack;
-      if (!partId || id === (previous ?? 0)) return;
+      if (!partId || id === (previous ?? 0) || trackChangeInFlight.current) return;
       const setSelected =
         kind === "audio" ? setSelectedAudioTrack : setSelectedSubtitleTrack;
       setTrackError(null);
-      setSelected(id || null);
+      trackChangeInFlight.current = true;
+      setTrackPending(true);
 
       const response = await fetch("/api/plex/streams", {
         method: "POST",
@@ -786,11 +813,13 @@ export function VideoPlayer({
           [kind === "audio" ? "audioStreamID" : "subtitleStreamID"]: id,
         }),
       }).catch(() => null);
+      trackChangeInFlight.current = false;
+      setTrackPending(false);
       if (!response?.ok) {
-        setSelected(previous);
         setTrackError("Couldn't change the track. Try again.");
         return;
       }
+      setSelected(id || null);
 
       const next = subtitleTracks.find((t) => t.id === id);
       if (
@@ -798,11 +827,9 @@ export function VideoPlayer({
         burnedSubtitleId !== null ||
         (id !== 0 && !next?.sidecarUrl)
       ) {
-        setShowSettingsPanel(false);
-        reloadStreamAtPosition(
-          videoRef.current?.currentTime || resumePositionSeconds,
-          true
-        );
+        const video = videoRef.current;
+        if (video) onBeforeTrackReload?.(ratingKey, src, { paused: video.paused, volume: video.volume, muted: video.muted });
+        reloadStreamAtPosition(video?.currentTime ?? resumePositionSeconds, true);
       }
     },
     [
@@ -813,6 +840,9 @@ export function VideoPlayer({
       burnedSubtitleId,
       reloadStreamAtPosition,
       resumePositionSeconds,
+      onBeforeTrackReload,
+      ratingKey,
+      src,
     ]
   );
 
@@ -888,23 +918,24 @@ export function VideoPlayer({
   const seekToPosition = useCallback(
     (targetTime: number, immediate = false) => {
       const video = videoRef.current;
-      if (!video) return;
+      if (!video) return false;
 
       // Clamp to valid range
       const clampedTime = Math.max(
         0,
         Math.min(targetTime, duration || video.duration)
       );
+      if (!Number.isFinite(clampedTime)) return false;
 
       if (activeRoomId) {
         const room = wtRef.current;
-        if (!room.snapshot) return;
+        if (!room.snapshot) return false;
         if (!room.canControlPlayback || (room.snapshot.sync?.stage === "decision" && !room.isHost)) {
           wtRef.current.showToast("Only the host can control playback.");
-          return;
+          return false;
         }
         void room.seek(Math.round(clampedTime * 1000)).catch(() => {});
-        return;
+        return true;
       }
 
       // For transcoded streams, check if we need to reload
@@ -916,10 +947,11 @@ export function VideoPlayer({
         console.log(
           "[VideoPlayer] Scrubber locked - ignoring out-of-buffer seek"
         );
-        return;
+        return false;
       }
 
       applyLocalSeek(clampedTime, immediate);
+      return true;
     },
     [
       activeRoomId,
@@ -1163,6 +1195,10 @@ export function VideoPlayer({
         if (activeRoomId) {
           // In Watch Together mode, let the room coordinator drive play/pause
           // so we don't fight the room's lobby/paused/preparing barrier.
+          setIsLoading(false);
+          setScrubberReady(true);
+          setShowControls(true);
+        } else if (!wantsToPlay) {
           setIsLoading(false);
           setScrubberReady(true);
           setShowControls(true);
@@ -1435,18 +1471,22 @@ export function VideoPlayer({
   // Fullscreen listener - handle both standard and webkit (iOS) events
   useEffect(() => {
     const video = videoRef.current;
+    const unlock = () => {
+      if (orientationLocked.current) {
+        orientationLocked.current = false;
+        screen.orientation?.unlock?.();
+      }
+    };
 
     const onFullscreenChange = () => {
-      const isFs = !!(
-        document.fullscreenElement ||
-        (document as WebkitDocument).webkitFullscreenElement
-      );
-      setIsFullscreen(isFs);
+      const fullscreen = document.fullscreenElement || (document as WebkitDocument).webkitFullscreenElement;
+      setFullscreenSurface(fullscreen ? fullscreen === video ? "video" : "player" : "page");
+      if (!fullscreen) unlock();
     };
 
     // iOS video fullscreen events
-    const onWebkitBeginFullscreen = () => setIsFullscreen(true);
-    const onWebkitEndFullscreen = () => setIsFullscreen(false);
+    const onWebkitBeginFullscreen = () => setFullscreenSurface("video");
+    const onWebkitEndFullscreen = () => setFullscreenSurface("page");
 
     document.addEventListener("fullscreenchange", onFullscreenChange);
     document.addEventListener("webkitfullscreenchange", onFullscreenChange);
@@ -1454,6 +1494,7 @@ export function VideoPlayer({
     video?.addEventListener("webkitendfullscreen", onWebkitEndFullscreen);
 
     return () => {
+      unlock();
       document.removeEventListener("fullscreenchange", onFullscreenChange);
       document.removeEventListener(
         "webkitfullscreenchange",
@@ -1478,6 +1519,7 @@ export function VideoPlayer({
       !isSeeking &&
       !showTooltip &&
       !showSettingsPanel &&
+      !tracksOpen &&
       !showEpisodePanel
     ) {
       hideControlsTimeoutRef.current = setTimeout(
@@ -1490,6 +1532,7 @@ export function VideoPlayer({
     isSeeking,
     showTooltip,
     showSettingsPanel,
+    tracksOpen,
     showEpisodePanel,
   ]);
 
@@ -1508,10 +1551,22 @@ export function VideoPlayer({
         }
         return;
       }
+      if (video?.webkitDisplayingFullscreen) {
+        video.webkitExitFullscreen?.();
+        return;
+      }
       // Container fullscreen keeps the custom controls; iPhone Safari only
       // supports native video fullscreen.
       if (document.fullscreenEnabled && container?.requestFullscreen) {
         await container.requestFullscreen();
+        const orientation = screen.orientation as ScreenOrientation & { lock?: (mode: "landscape") => Promise<void> } | undefined;
+        if (window.matchMedia?.("(pointer: coarse)")?.matches && orientation?.lock) {
+          try {
+            await orientation.lock("landscape");
+            if (document.fullscreenElement === container) orientationLocked.current = true;
+            else orientation.unlock?.();
+          } catch { /* Keep the browser's current orientation. */ }
+        }
       } else if (
         video?.webkitSupportsFullscreen &&
         video.webkitEnterFullscreen
@@ -1522,6 +1577,18 @@ export function VideoPlayer({
       console.warn("[VideoPlayer] Fullscreen request failed:", e);
     }
   }, []);
+
+  useEffect(() => {
+    if (!autoFullscreen || background || !navigator.userActivation?.isActive ||
+        !window.matchMedia?.("(pointer: coarse)")?.matches || document.fullscreenElement) return;
+    const video = videoRef.current as WebkitHTMLVideoElement | null;
+    if (!document.fullscreenEnabled && video?.webkitEnterFullscreen && !video.webkitSupportsFullscreen) {
+      const enter = () => { if (navigator.userActivation?.isActive) void toggleFullscreen(); };
+      video.addEventListener("loadedmetadata", enter, { once: true });
+      return () => video.removeEventListener("loadedmetadata", enter);
+    }
+    void toggleFullscreen();
+  }, [autoFullscreen, background, toggleFullscreen]);
 
   const togglePlay = useCallback(() => {
     if (activeRoomId) {
@@ -1593,16 +1660,52 @@ export function VideoPlayer({
       lastPointerTypeRef.current === "touch" ||
       (typeof window.matchMedia === "function" &&
         window.matchMedia("(pointer: coarse)").matches);
-    if (!showControls && isTouchPointer) {
+    if (isTouchPointer) {
       resetHideControlsTimer();
       return;
     }
     togglePlay();
-  }, [showSettingsPanel, showControls, resetHideControlsTimer, togglePlay]);
+  }, [showSettingsPanel, resetHideControlsTimer, togglePlay]);
+
+  const cancelSurfaceTap = () => {
+    touchStart.current = null;
+    lastTap.current = null;
+  };
+  const surfacePointerDown = (event: ReactPointerEvent) => {
+    lastPointerTypeRef.current = event.pointerType;
+    if (event.pointerType !== "touch" || !event.isPrimary || showSettingsPanel || tracksOpen || showEpisodePanel) {
+      cancelSurfaceTap();
+      return;
+    }
+    touchStart.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  };
+  const surfacePointerUp = (event: ReactPointerEvent) => {
+    const contact = touchStart.current;
+    touchStart.current = null;
+    const video = videoRef.current;
+    if (!contact || contact.id !== event.pointerId || !video ||
+        Math.hypot(event.clientX - contact.x, event.clientY - contact.y) > 12) {
+      cancelSurfaceTap();
+      return;
+    }
+    const bounds = video.getBoundingClientRect();
+    const fraction = (event.clientX - bounds.left) / bounds.width;
+    const side = fraction >= 0 && fraction < 0.25 ? -1 : fraction > 0.75 && fraction <= 1 ? 1 : 0;
+    if (!side) {
+      lastTap.current = null;
+      return;
+    }
+    const previous = lastTap.current;
+    lastTap.current = { side, time: event.timeStamp };
+    if (previous?.side !== side || event.timeStamp - previous.time > DOUBLE_TAP_WINDOW) return;
+    if (seekToPosition(video.currentTime + side * SKIP_DURATION)) {
+      setSkipFeedback((seconds) => (Math.sign(seconds) === side ? seconds : 0) + side * SKIP_DURATION);
+    }
+  };
 
   // Keyboard shortcuts
   useEffect(() => {
-    if (background) return;
+    if (background || tracksOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || (e.key !== "Escape" && e.target instanceof HTMLElement && e.target.closest("button, a, input, select, textarea, [contenteditable=true]"))) return;
       const video = videoRef.current;
@@ -1675,6 +1778,7 @@ export function VideoPlayer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     background,
+    tracksOpen,
     resetHideControlsTimer,
     toggleFullscreen,
     seekToPosition,
@@ -1708,12 +1812,12 @@ export function VideoPlayer({
 
   const skipForward = () => {
     const video = videoRef.current;
-    if (video) seekToPosition(video.currentTime + BUTTON_SKIP_DURATION);
+    if (video) seekToPosition(video.currentTime + SKIP_DURATION);
   };
 
   const skipBack = () => {
     const video = videoRef.current;
-    if (video) seekToPosition(video.currentTime - BUTTON_SKIP_DURATION);
+    if (video) seekToPosition(video.currentTime - SKIP_DURATION);
   };
 
   /**
@@ -1728,11 +1832,15 @@ export function VideoPlayer({
   );
 
   const activeMarker = findActiveMarker(markers, currentTime);
+  const fallbackCredits = creditsFallbackSeconds > 0 && duration > 0 &&
+    !markers.some(({ type }) => type === "credits") &&
+    currentTime >= Math.max(duration * 0.85, duration - creditsFallbackSeconds);
   const showNextUp =
     !background &&
+    !activeRoomId &&
     !!nextEpisode &&
     !nextUpDismissed &&
-    (activeMarker?.type === "credits" || hasEnded);
+    (activeMarker?.type === "credits" || fallbackCredits || hasEnded);
 
   useEffect(() => {
     if (
@@ -1894,7 +2002,13 @@ export function VideoPlayer({
   };
 
   const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
+  const previewUrl = partId && hoverTime !== null
+    ? `/api/plex/preview/${encodeURIComponent(ratingKey)}?part=${partId}&time=${Math.floor(hoverTime / 5) * 5000}`
+    : null;
   const bufferedPercent = duration > 0 ? (buffered / duration) * 100 : 0;
+  const inPageControls = !background && fullscreenSurface !== "video";
+  const transportPlaying = activeRoomId ? wantsToPlay : isPlaying;
+  const seekControlStyle = "grid h-11 w-11 place-items-center rounded-full bg-black/70 text-white ring-1 ring-white/25 hover:bg-white hover:text-black";
 
   const getMethodLabel = () => {
     switch (playbackMethod) {
@@ -1916,6 +2030,10 @@ export function VideoPlayer({
     >
     <div
       className="group relative flex min-w-0 flex-1 items-center justify-center bg-black [&_button]:min-h-11 [&_button]:min-w-11"
+      onPointerDownCapture={(event) => {
+        if (event.pointerType === "touch" && (!event.isPrimary ||
+            (event.target instanceof Element && event.target.closest("button, a, input, [role=slider], dialog")))) cancelSurfaceTap();
+      }}
       onFocusCapture={() => setShowControls(true)}
       onMouseMove={resetHideControlsTimer}
       onMouseLeave={() => wantsToPlay && !isSeeking && !containerRef.current?.contains(document.activeElement) && setShowControls(false)}
@@ -1969,13 +2087,13 @@ export function VideoPlayer({
       {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
       <video
         ref={videoRef}
-        className="h-full w-full cursor-pointer"
+        className="h-full w-full cursor-pointer touch-manipulation"
         playsInline
         preload="auto"
         poster={posterUrl}
-        onPointerDown={(e) => {
-          lastPointerTypeRef.current = e.pointerType;
-        }}
+        onPointerDown={surfacePointerDown}
+        onPointerUp={surfacePointerUp}
+        onPointerCancel={cancelSurfaceTap}
         onClick={handleSurfaceClick}
         aria-label={`Video player: ${title}`}
       >
@@ -1990,6 +2108,11 @@ export function VideoPlayer({
           />
         )}
       </video>
+      {skipFeedback !== 0 && <span role="status"
+        aria-label={`${Math.abs(skipFeedback)} Seconds ${skipFeedback < 0 ? "Back" : "Forward"}`}
+        className={`pointer-events-none absolute top-1/2 z-40 -translate-y-1/2 rounded-full bg-black/75 px-4 py-3 font-semibold text-white ${skipFeedback < 0 ? "left-[4%]" : "right-[4%]"}`}>
+        {skipFeedback > 0 ? "+" : "−"}{Math.abs(skipFeedback)}s
+      </span>}
 
       {/* Loading spinner with back button */}
       {isLoading && !error && (
@@ -2058,8 +2181,9 @@ export function VideoPlayer({
 
       {/* Controls overlay */}
       <div
+        hidden={!inPageControls}
         ref={(controls) => { controls?.toggleAttribute("inert", Boolean(isLoading || error || showEpisodePanel)); }}
-        className={`absolute inset-0 z-30 flex flex-col justify-between overflow-y-auto transition-opacity duration-300 ${
+        className={`absolute inset-0 z-30 flex flex-col justify-between overflow-y-auto transition-opacity duration-300 motion-reduce:transition-none [&[hidden]]:hidden ${
           (showControls || isSeeking) && !isLoading && !error
             ? "opacity-100"
             : "pointer-events-none opacity-0"
@@ -2079,22 +2203,41 @@ export function VideoPlayer({
         </div>
 
         {/* Click area to toggle play/pause (or close settings / reveal controls on touch) */}
-        <div
-          className="min-h-0 flex-1 cursor-pointer"
-          onPointerDown={(e) => {
-            lastPointerTypeRef.current = e.pointerType;
-          }}
-          onClick={handleSurfaceClick}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              togglePlay();
-            }
-          }}
-          role="button"
-          tabIndex={0}
-          aria-label={wantsToPlay ? "Pause Video" : "Play Video"}
-        />
+        <div className="min-h-20 flex-1 [@media(max-height:480px)]:relative">
+          <div
+            className="h-full cursor-pointer touch-manipulation"
+            role="presentation"
+            onPointerDown={surfacePointerDown}
+            onPointerUp={surfacePointerUp}
+            onPointerCancel={cancelSurfaceTap}
+            onClick={handleSurfaceClick}
+          />
+          {inPageControls && !isPip && (
+            <div role="group" aria-label="Playback Transport"
+              className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-3 sm:gap-5">
+              <button type="button" onClick={skipBack} className={`relative ${seekControlStyle}`}
+                aria-label={`Rewind ${SKIP_DURATION} Seconds`}>
+                <RotateCcw aria-hidden="true" className="h-6 w-6" />
+                <span aria-hidden="true" className="absolute text-[8px] font-bold leading-none">{SKIP_DURATION}</span>
+              </button>
+              <button type="button" onClick={togglePlay} aria-label={transportPlaying ? "Pause" : "Play"}
+                className="grid h-16 w-16 place-items-center rounded-full bg-white text-black shadow-lg hover:bg-mango [@media(max-height:480px)]:h-14 [@media(max-height:480px)]:w-14">
+                {transportPlaying ? <Pause aria-hidden="true" className="h-7 w-7 fill-current" /> : <Play aria-hidden="true" className="h-7 w-7 fill-current" />}
+              </button>
+              <button type="button" onClick={skipForward} className={`relative ${seekControlStyle}`}
+                aria-label={`Forward ${SKIP_DURATION} Seconds`}>
+                <RotateCw aria-hidden="true" className="h-6 w-6" />
+                <span aria-hidden="true" className="absolute text-[8px] font-bold leading-none">{SKIP_DURATION}</span>
+              </button>
+              {nextEpisode && !activeRoomId && !showNextUp && (
+                <button type="button" onClick={playNextEpisode} aria-label="Next Episode" title="Next Episode"
+                  className={`absolute left-full ml-2 sm:ml-4 ${seekControlStyle}`}>
+                  <SkipForward aria-hidden="true" className="h-5 w-5 fill-current" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Bottom controls */}
         <div className="shrink-0 bg-gradient-to-t from-black/70 via-black/30 to-transparent p-4 pt-12 pb-safe pl-safe pr-safe [@media(max-height:480px)]:p-2 [@media(max-height:480px)]:pt-4">
@@ -2108,9 +2251,10 @@ export function VideoPlayer({
           <div className="group/progress relative mb-3">
             {hoverTime !== null && (
               <div
-                className="absolute bottom-full mb-4 -translate-x-1/2 transform"
-                style={{ left: hoverPosition }}
+                className="pointer-events-none absolute bottom-full z-10 mb-3 flex w-[min(8.5rem,100%)] -translate-x-1/2 flex-col items-center gap-1"
+                style={{ left: `clamp(min(4.25rem, 50%), calc(3.75rem + ${hoverPosition}px), max(50%, calc(100% - 4.25rem)))` }}
               >
+                {previewUrl && <PreviewFrame key={previewUrl} source={previewUrl} />}
                 <div className="rounded bg-black/90 px-2 py-1 text-sm font-medium text-white">
                   {formatTime(hoverTime)}
                 </div>
@@ -2210,44 +2354,6 @@ export function VideoPlayer({
             <div className="flex items-center gap-2">
               {(castAvailable || isCasting) && <button onClick={chooseCastTarget} aria-label={isCasting ? "Manage Casting" : "Cast"} className={`flex h-11 w-11 items-center justify-center rounded ${isCasting ? "text-accent-primary" : "text-white"}`}><Cast className="h-5 w-5" /></button>}
               {castError && <span role="alert" className="max-w-60 text-sm text-white">{castError}</span>}
-              <button
-                onClick={togglePlay}
-                className="rounded p-2 text-white transition-colors hover:bg-white/10"
-                aria-label={wantsToPlay ? "Pause" : "Play"}
-              >
-                {wantsToPlay ? (
-                  <Pause className="h-5 w-5" />
-                ) : (
-                  <Play className="h-5 w-5" />
-                )}
-              </button>
-
-              <button
-                onClick={skipBack}
-                className="rounded p-2 text-white transition-colors hover:bg-white/10"
-                aria-label={`Rewind ${BUTTON_SKIP_DURATION} Seconds`}
-              >
-                <span className="relative flex h-6 w-6 items-center justify-center">
-                  <RotateCcw className="h-6 w-6" />
-                  <span className="absolute text-[8px] font-bold leading-none">
-                    {BUTTON_SKIP_DURATION}
-                  </span>
-                </span>
-              </button>
-
-              <button
-                onClick={skipForward}
-                className="rounded p-2 text-white transition-colors hover:bg-white/10"
-                aria-label={`Forward ${BUTTON_SKIP_DURATION} Seconds`}
-              >
-                <span className="relative flex h-6 w-6 items-center justify-center">
-                  <RotateCw className="h-6 w-6" />
-                  <span className="absolute text-[8px] font-bold leading-none">
-                    {BUTTON_SKIP_DURATION}
-                  </span>
-                </span>
-              </button>
-
               <div className="flex items-center gap-1">
                 <button
                   onClick={toggleMute}
@@ -2399,25 +2505,14 @@ export function VideoPlayer({
                 </button>
               )}
 
-              {/* Dedicated Subtitles quick toggle */}
-              {subtitleTracks.length > 0 && (
+              {partId && (audioTracks.length > 0 || subtitleTracks.length > 0) && (
                 <button
                   type="button"
-                  onClick={toggleSubtitles}
-                  className={`rounded p-2 transition-colors hover:bg-white/10 ${
-                    selectedSubtitleTrack !== null ? "text-mango" : "text-white"
-                  }`}
-                  aria-pressed={selectedSubtitleTrack !== null}
-                  aria-label={
-                    selectedSubtitleTrack !== null
-                      ? "Disable Subtitles"
-                      : "Enable Subtitles"
-                  }
-                  title={
-                    selectedSubtitleTrack !== null
-                      ? "Disable Subtitles (C)"
-                      : "Enable Subtitles (C)"
-                  }
+                  onClick={() => { setShowSettingsPanel(false); setTracksOpen(true); }}
+                  className="rounded p-2 text-white transition-colors hover:bg-white/10"
+                  aria-haspopup="dialog"
+                  aria-label="Audio & Subtitles"
+                  title="Audio & Subtitles"
                 >
                   <SubtitlesIcon className="h-5 w-5" />
                 </button>
@@ -2437,11 +2532,8 @@ export function VideoPlayer({
                 </button>
               )}
 
-              {/* Settings button - Quality, Audio, Subtitles, Speed */}
-              {(!activeRoomId ||
-                availableQualities.length > 0 ||
-                audioTracks.length >= 1 ||
-                subtitleTracks.length > 0) && (
+              {/* Settings button - Quality and Speed */}
+              {(!activeRoomId || availableQualities.length > 0) && (
                 <button
                   type="button"
                   onClick={() => setShowSettingsPanel(!showSettingsPanel)}
@@ -2476,9 +2568,9 @@ export function VideoPlayer({
                 type="button"
                 onClick={toggleFullscreen}
                 className="rounded p-2 text-white transition-colors hover:bg-white/10"
-                aria-label={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+                aria-label={fullscreenSurface !== "page" ? "Exit Fullscreen" : "Fullscreen"}
               >
-                {isFullscreen ? (
+                {fullscreenSurface !== "page" ? (
                   <Minimize className="h-5 w-5" />
                 ) : (
                   <Maximize className="h-5 w-5" />
@@ -2493,29 +2585,40 @@ export function VideoPlayer({
       {activeMarker?.type === "intro" &&
         !isLoading &&
         !error &&
-        !showSettingsPanel && !showEpisodePanel && (
+        !showSettingsPanel && !showEpisodePanel && !tracksOpen && (
           <button
             type="button"
             onClick={() => seekToPosition(activeMarker.end, true)}
-            className="absolute bottom-28 right-4 z-40 rounded border border-white/40 bg-black/75 px-5 py-2.5 text-sm font-semibold text-white shadow-lg transition-colors hover:bg-white hover:text-black [@media(max-height:480px)]:bottom-16"
+            className="absolute bottom-28 right-4 z-40 rounded border border-white/40 bg-black/75 px-5 py-2.5 text-sm font-semibold text-white shadow-lg transition-colors hover:bg-white hover:text-black [@media(max-height:480px)]:bottom-24"
           >
             Skip Intro
           </button>
         )}
 
       {/* Next episode countdown during credits or after the episode ends */}
-      {showNextUp && nextEpisode && !error && !showSettingsPanel && !showEpisodePanel && (
+      {showNextUp && nextEpisode && !error && !showSettingsPanel && !showEpisodePanel && !tracksOpen && (
         <NextEpisodeCard
           key={nextEpisode.ratingKey}
           episode={nextEpisode}
+          showTitle={title}
+          seconds={creditsCountdownSeconds}
           autoPlay={autoPlayNextEpisode}
-          paused={!isPlaying && !hasEnded}
+          paused={!hasEnded && (!isPlaying || isLoading || isSeeking)}
           onPlay={playNextEpisode}
           onCancel={cancelNextEpisode}
         />
       )}
 
-      {/* Settings Panel - Quality, Audio, Subtitles, Speed */}
+      {tracksOpen && <TrackPicker
+        audio={audioTracks} subtitles={subtitleTracks} selectedAudio={selectedAudioTrack}
+        selectedSubtitle={selectedSubtitleTrack} pending={trackPending}
+        error={trackError} onSelect={handleTrackSelect} onClose={() => setTracksOpen(false)}
+      />}
+      {!tracksOpen && trackError && !error && (
+        <p role="alert" className="absolute inset-x-4 top-20 z-40 mx-auto max-w-fit rounded-md bg-black/90 px-3 py-2 text-sm text-red-300">{trackError}</p>
+      )}
+
+      {/* Settings Panel - Quality and Speed */}
       {showSettingsPanel && (
         <div
           ref={settingsPanelRef}
@@ -2535,34 +2638,6 @@ export function VideoPlayer({
                 }`}
               >
                 Quality
-              </button>
-            )}
-            {audioTracks.length >= 1 && (
-              <button
-                type="button"
-                aria-pressed={settingsTab === "audio"}
-                onClick={() => setSettingsTab("audio")}
-                className={`flex-1 px-2.5 py-2 text-xs font-semibold tracking-wide transition-colors ${
-                  settingsTab === "audio"
-                    ? "bg-white/10 text-white"
-                    : "text-white/70 hover:text-white"
-                }`}
-              >
-                Audio
-              </button>
-            )}
-            {subtitleTracks.length > 0 && (
-              <button
-                type="button"
-                aria-pressed={settingsTab === "subtitles"}
-                onClick={() => setSettingsTab("subtitles")}
-                className={`flex-1 px-2.5 py-2 text-xs font-semibold tracking-wide transition-colors ${
-                  settingsTab === "subtitles"
-                    ? "bg-white/10 text-white"
-                    : "text-white/70 hover:text-white"
-                }`}
-              >
-                Subtitles
               </button>
             )}
             {!activeRoomId && (
@@ -2608,84 +2683,6 @@ export function VideoPlayer({
               </div>
             )}
 
-            {/* Audio tab */}
-            {settingsTab === "audio" && (
-              <div>
-                {audioTracks.map((track) => (
-                  <button
-                    type="button"
-                    key={track.id}
-                    aria-pressed={selectedAudioTrack === track.id}
-                    onClick={() => handleTrackSelect("audio", track.id)}
-                    className={`flex w-full items-center justify-between px-3 py-2.5 text-sm transition-colors hover:bg-white/10 ${
-                      selectedAudioTrack === track.id
-                        ? "text-white"
-                        : "text-white/75"
-                    }`}
-                  >
-                    <div className="flex flex-col items-start">
-                      <span>{track.displayTitle}</span>
-                      {track.codec && (
-                        <span className="text-xs text-white/70">
-                          {track.codec.toUpperCase()}
-                          {track.channels && ` ${track.channels === 6 ? "5.1" : track.channels === 8 ? "7.1" : `${track.channels}ch`}`}
-                        </span>
-                      )}
-                    </div>
-                    {selectedAudioTrack === track.id && (
-                      <Check className="h-4 w-4 text-mango" />
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* Subtitles tab */}
-            {settingsTab === "subtitles" && (
-              <div>
-                <button
-                  type="button"
-                  aria-pressed={selectedSubtitleTrack === null}
-                  onClick={() => handleTrackSelect("subtitle", 0)}
-                  className={`flex w-full items-center justify-between px-3 py-2.5 text-sm transition-colors hover:bg-white/10 ${
-                    selectedSubtitleTrack === null
-                      ? "text-white"
-                      : "text-white/75"
-                  }`}
-                >
-                  <span>Off</span>
-                  {selectedSubtitleTrack === null && (
-                    <Check className="h-4 w-4 text-mango" />
-                  )}
-                </button>
-                {subtitleTracks.map((track) => (
-                  <button
-                    type="button"
-                    key={track.id}
-                    aria-pressed={selectedSubtitleTrack === track.id}
-                    onClick={() => handleTrackSelect("subtitle", track.id)}
-                    className={`flex w-full items-center justify-between px-3 py-2.5 text-sm transition-colors hover:bg-white/10 ${
-                      selectedSubtitleTrack === track.id
-                        ? "text-white"
-                        : "text-white/75"
-                    }`}
-                  >
-                    <div className="flex flex-col items-start">
-                      <span>{track.displayTitle}</span>
-                      {track.codec && (
-                        <span className="text-xs text-white/70">
-                          {track.codec.toUpperCase()}
-                        </span>
-                      )}
-                    </div>
-                    {selectedSubtitleTrack === track.id && (
-                      <Check className="h-4 w-4 text-mango" />
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-
             {/* Speed tab */}
             {settingsTab === "speed" && !activeRoomId && (
               <div>
@@ -2711,14 +2708,6 @@ export function VideoPlayer({
               </div>
             )}
           </div>
-          {trackError && (
-            <p
-              role="alert"
-              className="border-t border-white/10 px-3 py-2 text-xs text-red-400"
-            >
-              {trackError}
-            </p>
-          )}
         </div>
       )}
 

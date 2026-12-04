@@ -16,6 +16,8 @@ import { getCurrentUser } from "~/lib/auth/user.server";
 import { scrobbleTimeline } from "~/lib/trakt/scrobble.server";
 import { ownedPlaybackSession, activatePlaybackSession } from "~/lib/plex/playback-session.server";
 
+import { recordOperationsTimeline } from "~/lib/operations/runtime.server";
+
 interface TimelineRequest {
   ratingKey: string;
   state: "playing" | "paused" | "stopped";
@@ -33,6 +35,7 @@ function isValidState(
 
 export async function action({
   request,
+  context,
 }: ActionFunctionArgs): Promise<Response> {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed" }, { status: 405 });
@@ -116,7 +119,13 @@ export async function action({
       const status = result.error.status || 500;
       return json({ error: result.error.message }, { status });
     }
-    if (owner && sequence !== undefined) owner.sequence = sequence;
+    if (owner) {
+      if (sequence !== undefined) owner.sequence = sequence;
+      recordOperationsTimeline(context, {
+        playerId: owner.clientId, ratingKey, source: "watchtower_web",
+        state, positionMs: time, durationMs: duration, sequence,
+      });
+    }
 
     // Invalidate user's home cache when playback stops so Continue Watching updates immediately
     if (state !== "playing") {

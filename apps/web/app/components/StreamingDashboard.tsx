@@ -24,6 +24,7 @@ import { useSessionHistory } from "~/hooks/useSessionHistory";
 import { buildPlexImageUrl } from "~/lib/plex/images";
 import type { PlexActiveSession, PlexMediaItem } from "~/lib/plex/types";
 import { buttonStyles } from "~/components/ui/Button";
+import { desktopNavigation } from "~/components/layout/navigation";
 
 /**
  * Format duration from milliseconds to human-readable string.
@@ -538,18 +539,18 @@ export function StreamingDashboard({ isOpen, onOpenChange: setIsOpen, triggerCla
   onOpenChange(open: boolean): void;
   triggerClassName: string;
 }) {
-  usePageScrollLock(isOpen && typeof window !== "undefined" && !window.matchMedia("(min-width: 768px)").matches);
+  usePageScrollLock(isOpen && typeof window !== "undefined" && !window.matchMedia(desktopNavigation).matches);
   const panelRef = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const panel = panelRef.current;
     const trigger = triggerRef.current;
     if (!isOpen || !panel) return;
-    if (window.matchMedia("(min-width: 768px)").matches) panel.show();
+    if (window.matchMedia(desktopNavigation).matches) panel.show();
     else panel.showModal();
     return () => {
       panel.close();
-      if (window.matchMedia("(min-width: 768px)").matches) trigger?.focus();
+      if (window.matchMedia(desktopNavigation).matches) trigger?.focus();
     };
   }, [isOpen, setIsOpen]);
   const [activeTab, setActiveTab] = useState<TabType>("active");
@@ -630,7 +631,7 @@ export function StreamingDashboard({ isOpen, onOpenChange: setIsOpen, triggerCla
   };
 
   return (
-    <div className="contents md:relative md:block" ref={menuRef}>
+    <div className="contents lg:relative lg:block" ref={menuRef}>
       {/* Trigger button */}
       <button
         ref={triggerRef}
@@ -653,20 +654,20 @@ export function StreamingDashboard({ isOpen, onOpenChange: setIsOpen, triggerCla
       <dialog
         ref={panelRef}
         onCancel={() => setIsOpen(false)}
-        className={`fixed bottom-0 left-0 right-0 top-auto z-50 m-0 w-auto max-w-none border-0 p-0 text-foreground-primary backdrop:bg-black/60 ${isOpen ? "flex" : "hidden"} max-h-[80vh] origin-bottom flex-col rounded-t-2xl bg-background-elevated pb-safe shadow-xl ring-1 ring-border-subtle transition-all duration-300 md:absolute md:inset-auto md:right-0 md:top-full md:z-auto md:mt-2 md:max-h-[calc(100dvh_-_var(--app-header-offset)_-_1rem)] md:w-80 md:origin-top-right md:rounded-lg md:pb-0 ${
+        className={`fixed bottom-0 left-0 right-0 top-auto z-50 m-0 w-auto max-w-none border-0 p-0 text-foreground-primary backdrop:bg-black/60 ${isOpen ? "flex" : "hidden"} max-h-[80vh] origin-bottom flex-col rounded-t-2xl bg-background-elevated pb-safe shadow-xl ring-1 ring-border-subtle transition-all duration-300 lg:absolute lg:inset-auto lg:right-0 lg:top-full lg:z-auto lg:mt-2 lg:max-h-[calc(100dvh_-_var(--app-header-offset)_-_1rem)] lg:w-80 lg:origin-top-right lg:rounded-lg lg:pb-0 ${
           isOpen
-            ? "translate-y-0 scale-100 opacity-100 md:translate-y-0"
-            : "pointer-events-none translate-y-full scale-100 opacity-0 md:translate-y-0 md:scale-95"
+            ? "translate-y-0 scale-100 opacity-100 lg:translate-y-0"
+            : "pointer-events-none translate-y-full scale-100 opacity-0 lg:translate-y-0 lg:scale-95"
         }`}
         aria-label="Streaming Activity"
       >
         {/* Mobile drag handle indicator */}
-        <div className="flex shrink-0 justify-center py-2 md:hidden">
+        <div className="flex shrink-0 justify-center py-2 lg:hidden">
           <div className="h-1 w-10 rounded-full bg-foreground-muted/30" />
         </div>
 
         {/* Header */}
-        <div className="flex shrink-0 items-center justify-between border-b border-border-subtle px-4 py-3 md:pt-3">
+        <div className="flex shrink-0 items-center justify-between border-b border-border-subtle px-4 py-3 lg:pt-3">
           <div>
             <h3 className="text-sm font-medium text-foreground-primary">
               Streaming Activity
@@ -691,7 +692,7 @@ export function StreamingDashboard({ isOpen, onOpenChange: setIsOpen, triggerCla
             {/* Mobile close button */}
             <button
               onClick={() => setIsOpen(false)}
-              className={buttonStyles({ variant: "ghost", size: "sm", className: "md:hidden" })}
+              className={buttonStyles({ variant: "ghost", size: "sm", className: "lg:hidden" })}
               aria-label="Close"
             >
               <X className="h-4 w-4" />
@@ -733,7 +734,7 @@ export function StreamingDashboard({ isOpen, onOpenChange: setIsOpen, triggerCla
         </div>
 
         {/* Content - flexible height on mobile, fixed on desktop */}
-        <div className="min-h-0 flex-1 overflow-y-auto md:max-h-96">
+        <div className="min-h-0 flex-1 overflow-y-auto lg:max-h-96">
           {activeTab === "active" ? (
             // Active sessions tab
             isLoading ? (

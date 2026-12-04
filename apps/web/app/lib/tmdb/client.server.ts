@@ -6,6 +6,7 @@
 import type {
   TMDBResult,
   TMDBMovie,
+  TMDBCollection,
   TMDBShow,
   TMDBPaginatedResponse,
   TMDBRecommendation,
@@ -35,6 +36,7 @@ export interface TMDBWatchProvider {
   provider_id: number;
   provider_name: string;
   display_priority: number;
+  logo_path?: string;
 }
 
 export type WatchOffer = "flatrate" | "free" | "ads" | "rent" | "buy";
@@ -186,6 +188,46 @@ export class TMDBClient {
     };
   }
 
+  async getRequestTitle(type: "movie" | "tv", id: number) {
+    return this.request<{
+      id: number;
+      title?: string;
+      name?: string;
+      original_title?: string;
+      overview?: string;
+      backdrop_path?: string | null;
+      release_date?: string;
+      first_air_date?: string;
+      poster_path?: string | null;
+      seasons?: Array<{ season_number: number; episode_count: number }>;
+    }>(`/${type}/${id}`);
+  }
+
+  async getMovieCollection(movieId: number): Promise<TMDBResult<number | null>> {
+    const result = await this.request<{ id: number; belongs_to_collection: { id: number } | null }>(`/movie/${movieId}`);
+    if (!result.success) return result;
+    const collection = result.data?.belongs_to_collection;
+    if (result.data?.id === movieId) {
+      if (collection === null) return { success: true, data: null };
+      if (collection && Number.isSafeInteger(collection.id) && collection.id > 0) {
+        return { success: true, data: collection.id };
+      }
+    }
+    return { success: false, error: { code: -1, message: "Invalid movie collection membership." } };
+  }
+
+  async getCollection(id: number): Promise<TMDBResult<TMDBCollection>> {
+    const result = await this.request<TMDBCollection>(`/collection/${id}`);
+    if (!result.success) return result;
+    if (result.data?.id === id && typeof result.data.name === "string"
+        && result.data.name.trim() && Array.isArray(result.data.parts)) return result;
+    return { success: false, error: { code: -1, message: "Invalid collection details." } };
+  }
+
+  async getRequestSeason(id: number, season: number) {
+    return this.request<{ season_number: number; episodes: Array<{ episode_number: number; air_date?: string | null }> }>(`/tv/${id}/season/${season}`);
+  }
+
   async getTitleCast(
     type: "movie" | "show",
     id: number,
@@ -198,13 +240,27 @@ export class TMDBClient {
     return result.success ? { success: true, data: [...result.data.cast, ...(result.data.guest_stars ?? [])] } : result;
   }
 
+  async getTitleDirectors(type: "movie" | "show", id: number): Promise<TMDBResult<TMDBCastMember[]>> {
+    const path = type === "show" ? `/tv/${id}/aggregate_credits` : `/movie/${id}/credits`;
+    const result = await this.request<{ crew: (TMDBCastMember & { job?: string; jobs?: { job: string }[] })[] }>(path);
+    if (!result.success) return result;
+    return { success: true, data: (result.data.crew ?? []).filter((entry) =>
+      entry.job === "Director" || entry.jobs?.some(({ job }) => job === "Director")
+    ) };
+  }
+
   async getPerson(id: number): Promise<TMDBResult<TMDBPerson>> {
     return this.request<TMDBPerson>(`/person/${id}`);
   }
 
   async getPersonCredits(id: number): Promise<TMDBResult<TMDBPersonCredit[]>> {
-    const result = await this.request<{ cast: TMDBPersonCredit[] }>(`/person/${id}/combined_credits`);
-    return result.success ? { success: true, data: result.data.cast } : result;
+    const result = await this.request<{ cast: TMDBPersonCredit[]; crew?: TMDBPersonCredit[] }>(`/person/${id}/combined_credits`);
+    if (!result.success) return result;
+    if (!Array.isArray(result.data?.cast)) {
+      return { success: false, error: { code: -1, message: "Invalid person credits." } };
+    }
+    const directed = Array.isArray(result.data.crew) ? result.data.crew.filter((entry) => entry?.job === "Director") : [];
+    return { success: true, data: [...result.data.cast, ...directed] };
   }
 
   async getPersonKnownFor(id: number, name: string): Promise<TMDBResult<TMDBPersonCredit[] | null>> {
@@ -305,9 +361,16 @@ export class TMDBClient {
   }
 
   getWatchProviders(type: "movie" | "show", tmdbId: number) {
-    return this.request<{ results: Record<string, Partial<Record<WatchOffer, TMDBWatchProvider[]>>> }>(
+    return this.request<{ results: Record<string, { link?: string } & Partial<Record<WatchOffer, TMDBWatchProvider[]>>> }>(
       `/${type === "movie" ? "movie" : "tv"}/${tmdbId}/watch/providers`
     );
+  }
+
+  getMovieReleaseDates(tmdbId: number) {
+    return this.request<{ results: Array<{
+      iso_3166_1: string;
+      release_dates: Array<{ type: number; release_date: string }>;
+    }> }>(`/movie/${tmdbId}/release_dates`);
   }
 
   /**
@@ -352,6 +415,15 @@ export class TMDBClient {
       });
       path = `/discover/${type}?${params}`;
     }
+    return this.browseTitles(type, path);
+  }
+
+  getDiscoverTitles(type: "movie" | "tv", filters: Record<string, string>) {
+    const params = new URLSearchParams({ ...filters, include_adult: "false" });
+    return this.browseTitles(type, `/discover/${type}?${params}`);
+  }
+
+  private async browseTitles(type: "movie" | "tv", path: string): Promise<TMDBResult<TMDBRecommendation[]>> {
     if (type === "movie") {
       const result = await this.request<TMDBPaginatedResponse<TMDBMovie>>(path);
       return result.success ? { success: true, data: result.data.results.map((movie) => this.movieToRecommendation(movie)) } : result;
@@ -391,6 +463,20 @@ export class TMDBClient {
    * Find a movie or TV show by IMDB ID.
    * Uses TMDB's find endpoint to look up by external ID.
    */
+  async movieMatchesByImdb(imdbId: string): Promise<TMDBResult<number[]>> {
+    const result = await this.request<TMDBFindResponse>(`/find/${encodeURIComponent(imdbId)}?external_source=imdb_id`);
+    if (!result.success) return result;
+    return { success: true, data: [...new Set(result.data.movie_results.map(({ id }) => id))] };
+  }
+
+  async searchExactMovie(title: string, year: number): Promise<TMDBResult<TMDBMovie[]>> {
+    const params = new URLSearchParams({ query: title, year: String(year), include_adult: "false" });
+    const result = await this.request<TMDBPaginatedResponse<TMDBMovie>>(`/search/movie?${params}`);
+    if (!result.success) return result;
+    // A truncated search can't establish uniqueness.
+    return { success: true, data: result.data.total_pages <= 1 ? result.data.results : [] };
+  }
+
   async findByIMDB(imdbId: string): Promise<TMDBResult<TMDBFindResult | null>> {
     const result = await this.request<TMDBFindResponse>(
       `/find/${imdbId}?external_source=imdb_id`

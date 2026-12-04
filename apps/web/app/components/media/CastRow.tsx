@@ -6,12 +6,13 @@ import type { PlexRole } from "~/lib/plex/types";
 
 interface CastCardProps {
   id?: number;
+  href?: string;
   name: string;
   character?: string;
   photoUrl?: string;
 }
 
-function CastCard({ id, name, character, photoUrl }: CastCardProps) {
+function CastCard({ id, href, name, character, photoUrl }: CastCardProps) {
   const [imageError, setImageError] = useState(false);
   const showFallback = !photoUrl || imageError;
 
@@ -54,7 +55,11 @@ function CastCard({ id, name, character, photoUrl }: CastCardProps) {
     </div>
   );
 
-  // If we have an ID, wrap in a Link
+  if (href) {
+    return <Link to={href} className="group rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-primary">{content}</Link>;
+  }
+
+  // Older casts may still include only a Plex tag ID.
   if (id) {
     // Pass actor name and photo via query params since Plex doesn't return them when filtering
     const searchParams = new URLSearchParams();
@@ -79,7 +84,7 @@ function CastCard({ id, name, character, photoUrl }: CastCardProps) {
 
 interface CastRowProps {
   title: string;
-  people: PlexRole[];
+  people: (PlexRole & { href?: string })[];
   buildPhotoUrl?: (thumbPath: string) => string;
 }
 
@@ -162,6 +167,7 @@ export function CastRow({ title, people, buildPhotoUrl }: CastRowProps) {
             <CastCard
               key={person.id ?? `${person.tag}-${index}`}
               id={person.id}
+              href={person.href}
               name={person.tag}
               character={person.role}
               photoUrl={
@@ -194,6 +200,7 @@ export function CastRow({ title, people, buildPhotoUrl }: CastRowProps) {
           <CastCard
             key={person.id ?? `${person.tag}-${index}`}
             id={person.id}
+            href={person.href}
             name={person.tag}
             character={person.role}
             photoUrl={

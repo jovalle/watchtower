@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   logo: Promise.resolve<string | null>(null),
+  getTrending: vi.fn(),
   getCachedMovieLogoUrl: vi.fn<(...args: unknown[]) => Promise<string | null>>(),
   getCachedTVLogoUrl: vi.fn<(...args: unknown[]) => Promise<string | null>>(),
 }));
@@ -11,6 +12,7 @@ vi.mock("~/lib/plex/cache.server", () => ({ getCache: async () => null, setCache
 vi.mock("~/lib/settings/storage.server", () => ({ getUserSettings: async () => ({ preferences: { discoveryDisabled: false, showTrending: false, showContinueWatching: true, showRecentlyAdded: true, showCollections: false } }), DEFAULT_PREFERENCES: {} }));
 vi.mock("~/lib/tmdb/client.server", () => ({
   createTMDBClient: () => ({
+    getTrending: state.getTrending,
     getCachedMovieLogoUrl: (...args: unknown[]) => state.getCachedMovieLogoUrl(...args),
     getCachedTVLogoUrl: (...args: unknown[]) => state.getCachedTVLogoUrl(...args),
   }),
@@ -43,6 +45,8 @@ it("streams the home feed before a slow logo finishes and supplies it later", as
     expect(result && "data" in result && result.data.recentlyAdded).toHaveLength(1);
     release("/logo.png");
     expect(result && "data" in result && await result.data.logos).toEqual({ "1": "/logo.png" });
+    expect(result && "data" in result && await result.data.trendingMovies).toEqual([]);
+    expect(state.getTrending).not.toHaveBeenCalled();
   } finally { release("/logo.png"); }
 });
 
@@ -122,5 +126,36 @@ it("falls back to TMDB when Plex clearLogo URL is unsafe or disallowed", async (
     expect(result.data.recentlyAdded[0].logoUrl).toBeUndefined();
     expect(await result.data.logos).toEqual({ "1": "/tmdb-fallback.png" });
     expect(state.getCachedMovieLogoUrl).toHaveBeenCalledWith("Unsafe Logo Movie", undefined);
+  }
+});
+
+it("streams the existing Home feed while the franchise library is still loading", async () => {
+  let openSections!: () => void;
+  const holdSections = new Promise<void>((resolve) => { openSections = resolve; });
+  vi.stubGlobal("fetch", vi.fn(async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/library/sections") {
+      await holdSections;
+      return Response.json({ MediaContainer: { Directory: [{ key: "franchises", type: "movie" }] } });
+    }
+    if (url.pathname === "/library/sections/franchises/all") {
+      return Response.json({ MediaContainer: { totalSize: 1, Metadata: [{
+        ratingKey: "1", title: "Star Wars", type: "movie", Guid: [{ id: "tmdb://11" }],
+      }] } });
+    }
+    return Response.json({ MediaContainer: { Metadata: [] } });
+  }));
+  try {
+    const result = await Promise.race([
+      loader({ request: new Request("http://localhost/app"), params: {}, context: {} }),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 200)),
+    ]);
+    expect(result).not.toBeNull();
+    openSections();
+    expect(result && "data" in result && await result.data.franchiseCards).toEqual([
+      { key: "star-wars", name: "Star Wars", backdropUrl: null, inLibrary: 1, total: 13 },
+    ]);
+  } finally {
+    openSections();
   }
 });

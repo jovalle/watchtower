@@ -1,5 +1,5 @@
 /**
- * Seerr requests on behalf of the signed-in Plex user.
+ * Requests on behalf of the signed-in Plex user.
  * GET  /api/seerr?type=movie|tv&tmdbId=123 - request status
  * POST /api/seerr { type, tmdbId }          - create a request
  */
@@ -11,6 +11,10 @@ import {
 } from "@remix-run/node";
 import { titleRequestStates } from "~/lib/integrations/request-state";
 import { requireUser } from "~/lib/auth/user.server";
+import { nativePlexClient } from "~/lib/native/catalog.server";
+import { NativeError, readJsonObject } from "~/lib/native/http.server";
+import { resolveRequestPrincipal } from "~/lib/native/principal.server";
+import { createNativeRequest, getRequestAvailability, nativeRequestsEnabled, requestOptions } from "~/lib/requests/service.server";
 import {
   createSeerrClient,
   seerrMediaStatus,
@@ -43,6 +47,16 @@ export async function loader({ request }: LoaderFunctionArgs) {
   if (!target)
     return json({ error: "Invalid type or tmdbId" }, { status: 400 });
 
+  if (nativeRequestsEnabled()) {
+    try {
+      const principal = await resolveRequestPrincipal(request, { allowCookie: true });
+      const { decisions, status, status4k, seasons } = await getRequestAvailability(principal, target, nativePlexClient(principal));
+      return json({ status, status4k, seasons, requests: decisions, native: true }, { headers: { "Cache-Control": "private, no-store" } });
+    } catch (error) {
+      return nativeRequestError(error);
+    }
+  }
+
   const seerr = await createSeerrClient();
   if (!seerr)
     return json({ error: "Seerr is not configured" }, { status: 404 });
@@ -66,13 +80,23 @@ export async function action({ request }: ActionFunctionArgs) {
     return json({ error: "Method not allowed" }, { status: 405 });
   }
   const user = await requireUser(request);
-  const body = (await request.json().catch(() => null)) as Record<
-    string,
-    unknown
-  > | null;
+  if (nativeRequestsEnabled()) {
+    try {
+      const body = await readJsonObject(request);
+      const target = parseTarget(body.type, body.tmdbId);
+      if (!target) throw new NativeError(400, "invalid_request", "Invalid type or tmdbId.");
+      const options = requestOptions(body);
+      const principal = await resolveRequestPrincipal(request, { allowCookie: true });
+      const { decisions, status, status4k, seasons } = await createNativeRequest(principal, { ...target, ...options }, nativePlexClient(principal));
+      return json({ ok: true, status, status4k, seasons, requests: decisions, native: true }, { headers: { "Cache-Control": "private, no-store" } });
+    } catch (error) {
+      return nativeRequestError(error);
+    }
+  }
+
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const target = parseTarget(body?.type, body?.tmdbId);
-  if (!target)
-    return json({ error: "Invalid type or tmdbId" }, { status: 400 });
+  if (!target) return json({ error: "Invalid type or tmdbId" }, { status: 400 });
 
   const seerr = await createSeerrClient();
   if (!seerr)
@@ -101,4 +125,11 @@ export async function action({ request }: ActionFunctionArgs) {
       { status: 502 }
     );
   }
+}
+
+function nativeRequestError(error: unknown) {
+  return json({ error: error instanceof NativeError ? error.message : "The request service is unavailable." }, {
+    status: error instanceof NativeError ? error.status : 500,
+    headers: { "Cache-Control": "private, no-store" },
+  });
 }

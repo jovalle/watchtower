@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Watchtower</string>
+    <string name="remote_shortcuts">Remote Shortcuts</string>
+    <string name="remote_shortcuts_description">Use the NVIDIA SHIELD remote’s Netflix button to open Watchtower.</string>
 </resources>

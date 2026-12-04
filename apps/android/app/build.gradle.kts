@@ -100,6 +100,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    sourceSets.getByName("main").java.srcDir("../remote/common")
+
     buildFeatures {
         compose = true
         buildConfig = true

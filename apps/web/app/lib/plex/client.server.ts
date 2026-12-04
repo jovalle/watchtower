@@ -149,13 +149,10 @@ export class PlexClient {
   ): Promise<PlexResult<T>> {
     const url = `${this.serverUrl}${path}`;
 
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(
-        () => controller.abort(),
-        PLEX_REQUEST_TIMEOUT
-      );
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), PLEX_REQUEST_TIMEOUT);
 
+    try {
       const response = await fetch(url, {
         ...options,
         headers: {
@@ -164,8 +161,6 @@ export class PlexClient {
         },
         signal: controller.signal,
       });
-
-      clearTimeout(timeoutId);
 
       if (!response.ok) {
         if (response.status === 401) await this.onUnauthorized?.();
@@ -210,6 +205,8 @@ export class PlexClient {
           message: "Unknown error occurred",
         },
       };
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 
@@ -540,7 +537,14 @@ export class PlexClient {
 
   async findByPlexGuid(type: "movie" | "show", guid: string): Promise<PlexResult<PlexMetadata[]>> {
     // Plex's guid filter matches primary Plex GUIDs, not the external Guid array.
-    // ponytail: scan once per type/client; add a scoped index if measured library size warrants it.
+    const result = await this.getTitlesWithExternalGuids(type);
+    if (!result.success) return result;
+    return { success: true, data: result.data.filter((item) =>
+      item.type === type && (item.guid === guid || item.Guid?.some((entry) => entry.id === guid))
+    ).sort((a, b) => (b.lastViewedAt || 0) - (a.lastViewedAt || 0) || a.ratingKey.localeCompare(b.ratingKey, undefined, { numeric: true })) };
+  }
+
+  async getTitlesWithExternalGuids(type: "movie" | "show") {
     let library = this.providerLibraries.get(type);
     if (!library) {
       library = this.getPages<PlexMetadata>("/library/all", new URLSearchParams({ type: type === "movie" ? "1" : "2", includeGuids: "1" }), 1000);
@@ -548,10 +552,7 @@ export class PlexClient {
     }
     const result = await library;
     if (!result.success) this.providerLibraries.delete(type);
-    if (!result.success) return result;
-    return { success: true, data: result.data.filter((item) =>
-      item.type === type && (item.guid === guid || item.Guid?.some((entry) => entry.id === guid))
-    ).sort((a, b) => (b.lastViewedAt || 0) - (a.lastViewedAt || 0) || a.ratingKey.localeCompare(b.ratingKey, undefined, { numeric: true })) };
+    return result;
   }
 
   /** Recommended hubs for one library, in the server's configured order. */
@@ -619,13 +620,18 @@ export class PlexClient {
   /**
    * Get items from a library section filtered by actor ID.
    */
-  async getLibraryItemsByActor(
+  async getLibraryItemsByActor(sectionKey: string, actorId: string) {
+    return this.getLibraryItemsByCredit(sectionKey, "actor", actorId);
+  }
+
+  async getLibraryItemsByCredit(
     sectionKey: string,
-    actorId: string
+    credit: "actor" | "director",
+    id: string,
   ): Promise<PlexResult<PlexMediaItem[]>> {
     return this.getPages<PlexMediaItem>(
       `/library/sections/${encodeURIComponent(sectionKey)}/all`,
-      new URLSearchParams({ actor: actorId, includeGuids: "1" }),
+      new URLSearchParams({ [credit]: id, includeGuids: "1" }),
       1000,
     );
   }
@@ -1659,10 +1665,12 @@ export class PlexClient {
       return result;
     }
 
-    return {
-      success: true,
-      data: result.data.MediaContainer.Metadata || [],
-    };
+    const container = result.data?.MediaContainer;
+    if (Array.isArray(container?.Metadata) && (container.size === undefined || container.Metadata.length === container.size)) {
+      return { success: true, data: container.Metadata };
+    }
+    if (container?.size === 0 && container.Metadata === undefined) return { success: true, data: [] };
+    return { success: false, error: { code: -1, message: "Invalid Plex sessions response" } };
   }
 
   /**

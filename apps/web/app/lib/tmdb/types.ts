@@ -36,6 +36,13 @@ export interface TMDBMovie {
   genre_ids: number[];
 }
 
+export interface TMDBCollection {
+  id: number;
+  name: string;
+  backdrop_path: string | null;
+  parts: Pick<TMDBMovie, "id" | "title" | "release_date" | "poster_path">[];
+}
+
 /**
  * TMDB TV show from API responses.
  */
@@ -144,8 +151,8 @@ export interface TMDBPerson {
 }
 
 export type TMDBPersonCredit =
-  | (TMDBMovie & { media_type: "movie"; character?: string })
-  | (TMDBShow & { media_type: "tv"; character?: string; adult?: boolean });
+  | (TMDBMovie & { media_type: "movie"; character?: string; job?: string })
+  | (TMDBShow & { media_type: "tv"; character?: string; job?: string; adult?: boolean });
 
 export interface TMDBPersonSearchResult {
   id: number;

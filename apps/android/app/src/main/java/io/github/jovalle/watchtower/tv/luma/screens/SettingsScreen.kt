@@ -1,6 +1,9 @@
 package io.github.jovalle.watchtower.tv.luma.screens
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,11 +45,14 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import coil3.ImageLoader
 import io.github.jovalle.watchtower.tv.BuildConfig
 import io.github.jovalle.watchtower.tv.R
@@ -66,6 +72,8 @@ import io.github.jovalle.watchtower.tv.luma.theme.LumaBrand
 import io.github.jovalle.watchtower.tv.luma.theme.LumaColors
 import io.github.jovalle.watchtower.tv.luma.theme.LumaDimens
 import io.github.jovalle.watchtower.tv.luma.theme.LumaType
+import io.github.jovalle.watchtower.tv.remote.shieldShortcutsEnabled
+import io.github.jovalle.watchtower.tv.remote.supportsShieldShortcuts
 import io.github.jovalle.watchtower.tv.settings.BITRATE_OPTIONS
 import io.github.jovalle.watchtower.tv.settings.LANGUAGE_OPTIONS
 import io.github.jovalle.watchtower.tv.settings.ProfilePlaybackPrefs
@@ -86,6 +94,7 @@ private enum class SettingsSection(val title: String) {
     PLAYER("Player Experience"),
     VIDEO_AUDIO("Video & Audio"),
     SUBTITLES("Subtitles"),
+    REMOTE_SHORTCUTS("Remote Shortcuts"),
     ABOUT("About"),
 }
 
@@ -107,6 +116,8 @@ fun LumaSettingsScreen(
     onToast: (String) -> Unit,
     onOpenSidebar: () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val remoteShortcutsAvailable = remember(context) { supportsShieldShortcuts(context) }
     val scope = rememberCoroutineScope()
     var section by remember { mutableStateOf(SettingsSection.EXPERIENCE) }
     var serverPrefs by remember { mutableStateOf<Preferences?>(null) }
@@ -239,6 +250,16 @@ fun LumaSettingsScreen(
 
                 LumaDivider(modifier = Modifier.padding(vertical = 10.dp))
                 SettingsGroupHeader("Advanced")
+                if (remoteShortcutsAvailable) {
+                    LumaSheetRow(
+                        label = SettingsSection.REMOTE_SHORTCUTS.title,
+                        selected = section == SettingsSection.REMOTE_SHORTCUTS,
+                        modifier = Modifier
+                            .padding(start = 10.dp)
+                            .onFocusChanged { if (it.isFocused) section = SettingsSection.REMOTE_SHORTCUTS },
+                        onClick = { section = SettingsSection.REMOTE_SHORTCUTS },
+                    )
+                }
                 LumaSheetRow(
                     label = SettingsSection.ABOUT.title,
                     selected = section == SettingsSection.ABOUT,
@@ -479,6 +500,8 @@ fun LumaSettingsScreen(
                         )
                     }
 
+                    SettingsSection.REMOTE_SHORTCUTS -> RemoteShortcutSettings(onToast)
+
                     SettingsSection.ABOUT -> {
                         val srv = liveMe?.server
                         val plexServerName = LumaBrand.displayServerName(srv?.name)
@@ -532,6 +555,31 @@ fun LumaSettingsScreen(
             }
         }
     }
+}
+
+@Composable
+private fun RemoteShortcutSettings(onToast: (String) -> Unit) {
+    val context = LocalContext.current
+    var enabled by remember(context) { mutableStateOf(shieldShortcutsEnabled(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        enabled = shieldShortcutsEnabled(context)
+    }
+
+    LumaSheetRow(
+        label = "Open Accessibility Settings",
+        subtitle = stringResource(R.string.remote_shortcuts_description),
+        trailing = if (enabled) "On" else "Off",
+        showChevron = true,
+        onClick = {
+            try {
+                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } catch (_: ActivityNotFoundException) {
+                onToast("Couldn’t open accessibility settings.")
+            } catch (_: SecurityException) {
+                onToast("Couldn’t open accessibility settings.")
+            }
+        },
+    )
 }
 
 @Composable

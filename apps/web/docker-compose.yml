@@ -11,13 +11,18 @@ services:
       # Optional: generated and saved to ./data/config/session-secret when unset
       SESSION_SECRET: ${SESSION_SECRET:-}
       PLEX_CLIENT_ID: ${PLEX_CLIENT_ID:-watchtower-001}
-      PORT: ${WATCHTOWER_PORT:-9001}
+      PORT: 9001
       NODE_ENV: production
       # Cookie security: false for LAN/HTTP, true for HTTPS (see .env.example)
       SECURE_COOKIES: ${SECURE_COOKIES:-false}
       # Optional integrations (leave empty to disable)
       OMDB_API_KEY: ${OMDB_API_KEY:-}
       TMDB_API_KEY: ${TMDB_API_KEY:-}
+      WATCHTOWER_REQUEST_BACKEND: ${WATCHTOWER_REQUEST_BACKEND:-seerr}
+      WATCHTOWER_IMPORT_STAGING: ${WATCHTOWER_IMPORT_STAGING:-}
+      WATCHTOWER_IMPORT_ROOTS: ${WATCHTOWER_IMPORT_ROOTS:-}
+      WATCHTOWER_FULFILLMENT_CONFIG: ${WATCHTOWER_FULFILLMENT_CONFIG:-}
+      WATCHTOWER_BOX_OFFICE_FILE: ${WATCHTOWER_BOX_OFFICE_FILE:-}
       # Artwork disk cache limit in MB (persisted under /data/images)
       IMAGE_CACHE_MAX_MB: ${IMAGE_CACHE_MAX_MB:-2048}
     healthcheck:

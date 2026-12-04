@@ -3,26 +3,20 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
 import { NativeError, nativeJson, readJsonObject, requireMethod, withNativeErrors } from "~/lib/native/http.server";
 import { nativePlexClient } from "~/lib/native/catalog.server";
 import { recheckPrincipal, requireNativePrincipal } from "~/lib/native/principal.server";
+import { createNativeRequest, nativeRequestInbox, nativeRequestsEnabled, requestOptions } from "~/lib/requests/service.server";
 import { REQUEST_FILTERS, requestInbox, parseRequestTarget, requestAvailability, requireSeerrUser, seerrOperation } from "~/lib/native/requests.server";
 
 export async function action({ request }: ActionFunctionArgs) {
   return withNativeErrors(request, async (requestId) => {
     requireMethod(request, "POST"); const principal = await requireNativePrincipal(request); const body = await readJsonObject(request);
     const target = parseRequestTarget(body.type, body.tmdbId);
-    const is4k = body.is4k === true;
-    if (body.is4k !== undefined && typeof body.is4k !== "boolean") {
-      throw new NativeError(400, "invalid_request", "is4k must be a boolean.");
-    }
-    let seasons: number[] | "all" | undefined;
-    // Older Android clients serialize omitted seasons as null.
-    if (body.seasons !== undefined && body.seasons !== null) {
-      if (body.seasons === "all") {
-        seasons = "all";
-      } else if (Array.isArray(body.seasons) && body.seasons.length > 0 && body.seasons.every((s) => Number.isSafeInteger(s) && Number(s) >= 0)) {
-        seasons = body.seasons.map(Number);
-      } else {
-        throw new NativeError(400, "invalid_request", "seasons must be 'all' or a non-empty array of season numbers.");
-      }
+    const { is4k, seasons } = requestOptions(body);
+    if (nativeRequestsEnabled()) {
+      const { decisions: _decisions, ...result } = await createNativeRequest(
+        principal, { ...target, is4k, seasons }, nativePlexClient(principal), () => recheckPrincipal(principal),
+      );
+      await recheckPrincipal(principal);
+      return nativeJson(result, requestId, { status: 201 });
     }
     const seerr = await requireSeerrUser(Number(principal.userId));
     const plex = nativePlexClient(principal);
@@ -54,7 +48,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
     requireMethod(request, "GET");
     const principal = await requireNativePrincipal(request);
     const { page, filter } = listParams(request, REQUEST_FILTERS);
-    const result = await requestInbox(Number(principal.userId), page, filter);
+    const result = nativeRequestsEnabled()
+      ? nativeRequestInbox(principal, page, filter)
+      : await requestInbox(Number(principal.userId), page, filter);
     await recheckPrincipal(principal);
     return nativeJson(result, requestId);
   });

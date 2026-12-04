@@ -23,6 +23,8 @@ import { Container, PageHeader } from "~/components/layout";
 import { buttonStyles } from "~/components/ui/Button";
 import { Typography, toast } from "~/components/ui";
 import { requireUser } from "~/lib/auth/user.server";
+import { env } from "~/lib/env.server";
+import { readLanStatus, type LanStatus } from "~/lib/lan/status.server";
 import { isServerOwner } from "~/lib/auth/session.server";
 import { getServerConfig } from "~/lib/config/server-config.server";
 import {
@@ -48,11 +50,12 @@ import { getTraktConnectionStatus } from "~/lib/trakt/oauth.server";
 import type { TraktConnectionStatus } from "~/lib/trakt/types";
 import type { DiskCacheStats } from "~/lib/cache/image-cache.server";
 import type { WarmPhase, WarmStatus } from "~/lib/cache/warmer.server";
+import { creditsChoices, type CreditsPreferences } from "~/lib/settings/credits";
 
 const PREFERENCE_GROUPS: Array<{
   title: string;
   items: Array<{
-    key: keyof UserPreferences;
+    key: Exclude<keyof UserPreferences, keyof CreditsPreferences>;
     label: string;
     description: string;
   }>;
@@ -88,9 +91,8 @@ const PREFERENCE_GROUPS: Array<{
       },
       {
         key: "showTrending",
-        label: "Trending Now",
-        description:
-          "This week's trending titles from TMDB, linked to the library when available.",
+        label: "Top 10 Trending Movies",
+        description: "This week's trending movies from TMDB that you can watch in Plex.",
       },
       {
         key: "showCollections",
@@ -116,25 +118,21 @@ function PreferencesSection({ initial }: { initial: UserPreferences }) {
   const [prefs, setPrefs] = useState(initial);
   const [error, setError] = useState("");
 
-  const toggle = async (key: keyof UserPreferences) => {
-    const previous = prefs;
-    const next = { ...prefs, [key]: !prefs[key] };
-    setPrefs(next);
+  const save = async <K extends keyof UserPreferences>(key: K, value: UserPreferences[K], label: string) => {
+    const previous = prefs[key];
+    setPrefs((current) => ({ ...current, [key]: value }));
     setError("");
     try {
       const response = await fetch("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ preferences: { [key]: next[key] } }),
+        body: JSON.stringify({ preferences: { [key]: value } }),
       });
       if (!response.ok)
         throw new Error((await response.json()).error || "Failed to save");
-      const label = PREFERENCE_GROUPS.flatMap((g) => g.items).find(
-        (item) => item.key === key
-      )?.label;
-      toast(`${label} ${next[key] ? "on" : "off"}`);
+      toast(`${label} ${typeof value === "boolean" ? (value ? "on" : "off") : "updated"}`);
     } catch (err) {
-      setPrefs(previous);
+      setPrefs((current) => ({ ...current, [key]: previous }));
       setError(err instanceof Error ? err.message : "Failed to save");
     }
   };
@@ -167,11 +165,27 @@ function PreferencesSection({ initial }: { initial: UserPreferences }) {
                   id={`pref-${item.key}`}
                   type="checkbox"
                   checked={prefs[item.key]}
-                  onChange={() => toggle(item.key)}
+                  onChange={() => save(item.key, !prefs[item.key], item.label)}
                   className="mt-1 h-5 w-5 flex-shrink-0 cursor-pointer accent-accent-primary"
                 />
               </div>
             ))}
+            {group.title === "Playback" && (
+              <div className="grid max-w-lg gap-4 sm:grid-cols-2">
+                {([
+                  ["creditsCountdownSeconds", "Countdown Duration", 10],
+                  ["creditsFallbackSeconds", "Credits Fallback Window", 0],
+                ] as const).map(([key, label, defaultValue]) => (
+                  <label key={key} className="flex flex-col gap-2 text-sm font-medium text-foreground-primary">
+                    {label}
+                    <select value={prefs[key] ?? defaultValue} onChange={(event) => void save(key, Number(event.target.value), label)}
+                      className="min-h-11 rounded-md border border-border-subtle bg-background-primary px-3 text-foreground-primary">
+                      {creditsChoices[key].map((value) => <option key={value} value={value}>{value ? `${value} Seconds` : "At Episode End"}</option>)}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
         </section>
       ))}
@@ -628,6 +642,7 @@ interface LoaderData {
   isOwner: boolean;
   plexServer: { name: string; url: string } | null;
   integrations: PublicIntegrationsConfig | null;
+  lanAccess: LanStatus | null;
   trakt: TraktConnectionStatus;
 }
 
@@ -646,6 +661,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     },
     validationCache: validationCache ?? getDefaultValidationCache(),
     isOwner: ownerStatus,
+    lanAccess: ownerStatus && config?.adminUserId === user.id ? await readLanStatus(env.SECURE_COOKIES) : null,
     plexServer:
       config?.adminUserId === user.id
         ? { name: config.serverName, url: config.serverUrl }
@@ -666,6 +682,37 @@ type ClearCacheStatus =
   | "success"
   | "error";
 
+const lanMessages: Record<LanStatus["code"], string> = {
+  active: "The host advertises the local address. Use the IP address if your network blocks multicast.",
+  disabled: "The Watchtower LAN publisher is off or stopped.",
+  port_unavailable: "The host could not start the HTTP port 80 listener. Use the published address below.",
+  name_conflict: "Another device is using watchtower.local. Use the LAN IP address below.",
+  discovery_unavailable: "The host could not advertise this address through DNS-SD. Open it directly.",
+  https_required: "This deployment requires HTTPS. Set the working HTTPS origin in the host publisher.",
+  https_active: "The host advertises the configured HTTPS address.",
+  https_unavailable: "The host could not verify the configured HTTPS address.",
+  upstream_unavailable: "The host could not reach the Watchtower listener.",
+  listener_unavailable: "The host has no reachable HTTP listener for this LAN address.",
+  interface_unavailable: "The host could not select a LAN interface. Set the interface in the host publisher.",
+};
+
+function LocalNetworkAccess({ status }: { status: LanStatus }) {
+  return (
+    <section className="mb-6 border-b border-border-emphasis pb-5" aria-labelledby="lan-access-title">
+      <h3 id="lan-access-title" className="font-medium">Local Network Access</h3>
+      <p className="mt-1 text-sm text-foreground-secondary">{lanMessages[status.code]}</p>
+      {status.origin && (
+        <a className="inline-flex min-h-11 max-w-full items-center break-all text-sm text-accent-primary underline underline-offset-4" href={status.origin}>{status.origin}</a>
+      )}
+      {status.fallback && status.fallback !== status.origin && (
+        <p className="text-sm text-foreground-muted">
+          LAN IP <a className="inline-flex min-h-11 max-w-full items-center break-all text-accent-primary underline underline-offset-4" href={status.fallback}>{status.fallback}</a>
+        </p>
+      )}
+    </section>
+  );
+}
+
 export default function SettingsPage() {
   const {
     settings,
@@ -673,6 +720,7 @@ export default function SettingsPage() {
     validationCache,
     isOwner,
     plexServer,
+    lanAccess,
     integrations,
     trakt,
   } = useLoaderData<typeof loader>();
@@ -1189,6 +1237,8 @@ export default function SettingsPage() {
               Server-level settings. These options affect all users.
             </Typography>
           </div>
+
+          {lanAccess && <LocalNetworkAccess status={lanAccess} />}
 
           {plexServer && (
             <div className="mb-6 flex flex-col items-start justify-between gap-4 sm:flex-row">

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "id": "balanced",
+  "revision": 3,
+  "name": "Balanced",
+  "tiers": [["web-720p"], ["web-1080p", "bluray-1080p"], ["web-2160p"]],
+  "minimumScore": 0,
+  "upgrade": { "allowed": true, "qualityCutoff": "web-1080p", "scoreCutoff": 7, "minimumGain": 2 },
+  "formats": [
+    { "id": "hevc", "name": "HEVC", "score": 3, "conditions": [{ "field": "codec", "values": ["hevc"] }] },
+    { "id": "english-hdr", "name": "English HDR", "score": 5, "conditions": [{ "field": "language", "values": ["english"] }, { "field": "hdr", "values": ["hdr10", "hdr10+"] }] },
+    { "id": "avc", "name": "AVC", "score": -2, "conditions": [{ "field": "codec", "values": ["avc"] }] }
+  ]
+}
