@@ -1,10 +1,12 @@
-import { json, type HeadersFunction, type LoaderFunctionArgs } from "@remix-run/node";
-import { Form, Link, useLoaderData, useNavigation, useRevalidator } from "@remix-run/react";
+import { json, type ActionFunctionArgs, type HeadersFunction, type LoaderFunctionArgs } from "@remix-run/node";
+import { Form, Link, useActionData, useLoaderData, useNavigation, useRevalidator } from "@remix-run/react";
 import { Container, PageHeader, SectionNavigation } from "~/components/layout";
 import { Button, buttonStyles } from "~/components/ui/Button";
-import { getSession, isServerOwner, requirePlexToken, requireServerToken } from "~/lib/auth/session.server";
-import { getPlexUserForToken } from "~/lib/auth/user.server";
-import { getServerConfig } from "~/lib/config/server-config.server";
+import { alertLimits, isAlertRuleId, type AlertRuleId } from "~/lib/operations/alerts";
+import { operationsPrivateHeaders as privateHeaders, requireOperationsOwner } from "~/lib/operations/owner.server";
+import { configureOperationsAlert, readOperationsAlerts } from "~/lib/operations/runtime.server";
+import { POLL_INTERVAL_MS } from "~/lib/operations/session.server";
+import { requireSameOrigin } from "~/lib/rooms/http.server";
 import {
   loadActivity,
   logsOf,
@@ -15,7 +17,6 @@ import {
   type ActivityView,
 } from "~/lib/operations/dashboard.server";
 
-const privateHeaders = { "Cache-Control": "private, no-store" };
 export const headers: HeadersFunction = () => privateHeaders;
 export const meta = () => [{ title: "Server Activity | Watchtower" }];
 
@@ -27,25 +28,19 @@ interface ActivityData {
   overview: ReturnType<typeof overviewOf> | null;
   sessions: ReturnType<typeof sessionsOf> | null;
   logs: ReturnType<typeof logsOf> | null;
+  alerts: ReturnType<typeof alertsOf> | null;
   error: string | null;
 }
 
 export async function loader({ request }: LoaderFunctionArgs) {
-  const plexToken = await requirePlexToken(request);
-  await requireServerToken(request);
-  const config = getServerConfig();
-  const session = await getSession(request);
-  if (!config || session.get("serverMachineId") !== config.machineIdentifier ||
-      !(await isServerOwner(request)) || (await getPlexUserForToken(plexToken))?.id !== config.adminUserId) {
-    throw new Response("Only the server owner can view server activity.", { status: 403, headers: privateHeaders });
-  }
-
+  const config = await requireOperationsOwner(request);
   const query = readActivityQuery(new URL(request.url));
   const { view, range } = query;
-  const data: ActivityData = { query, view, range, coverage: null, overview: null, sessions: null, logs: null, error: null };
+  const data: ActivityData = { query, view, range, coverage: null, overview: null, sessions: null, logs: null, alerts: null, error: null };
   try {
     if (view === "logs") return json({ ...data, logs: logsOf(query) }, { headers: privateHeaders });
     const now = Date.now();
+    if (view === "alerts") return json({ ...data, alerts: alertsOf(config.machineIdentifier, now) }, { headers: privateHeaders });
     const activity = loadActivity(config.machineIdentifier, range, now);
     data.coverage = activity.coverage;
     if (view === "overview") data.overview = overviewOf(activity, now);
@@ -56,11 +51,53 @@ export async function loader({ request }: LoaderFunctionArgs) {
   }
 }
 
+function alertsOf(serverId: string, now: number) {
+  const state = readOperationsAlerts(serverId);
+  return {
+    ...state,
+    rules: state.rules.map((rule) => {
+      const maxAge = rule.ruleId === "job_failures" ? 15 * 60_000 : 2 * POLL_INTERVAL_MS;
+      const stale = rule.observedAtMs === null || now - rule.observedAtMs > maxAge;
+      return { ...rule, observed: stale ? null : rule.observed };
+    }),
+  };
+}
+
+function boundedNumber(value: FormDataEntryValue | null, max: number): number | null {
+  if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number >= 1 && number <= max ? number : null;
+}
+
+export async function action({ request }: ActionFunctionArgs) {
+  const config = await requireOperationsOwner(request);
+  if (request.method !== "POST") {
+    return json({ message: "Use POST to change an alert rule.", ruleId: null, ok: false }, { status: 405, headers: privateHeaders });
+  }
+  if (requireSameOrigin(request)) {
+    return json({ message: "This request did not come from Watchtower.", ruleId: null, ok: false }, { status: 403, headers: privateHeaders });
+  }
+  const form = await request.formData().catch(() => null);
+  const ruleId = form?.get("ruleId") ?? null;
+  const threshold = boundedNumber(form?.get("threshold") ?? null, alertLimits.maxThreshold);
+  const cooldownMinutes = boundedNumber(form?.get("cooldownMinutes") ?? null, alertLimits.maxCooldownMinutes);
+  if (!isAlertRuleId(ruleId) || threshold === null || cooldownMinutes === null) {
+    return json({ message: "Enter a threshold from 1 to 100 and a cooldown from 1 to 1440 minutes.",
+      ruleId: isAlertRuleId(ruleId) ? ruleId : null, ok: false }, { status: 400, headers: privateHeaders });
+  }
+  try {
+    configureOperationsAlert(config.machineIdentifier, ruleId, { enabled: form?.get("enabled") === "on", threshold, cooldownMinutes }, config.adminUserId);
+    return json({ message: "Alert rule saved.", ruleId, ok: true }, { headers: privateHeaders });
+  } catch {
+    return json({ message: "Could not save the alert rule. Try again.", ruleId, ok: false }, { status: 503, headers: privateHeaders });
+  }
+}
+
 const ranges: Array<{ value: ActivityRange; label: string }> = [
   { value: "hour", label: "Last Hour" }, { value: "day", label: "Last 24 Hours" }, { value: "week", label: "Last 7 Days" },
 ];
 const sections: Array<{ label: string; value: ActivityView }> = [
-  { label: "Overview", value: "overview" }, { label: "Sessions", value: "sessions" }, { label: "Logs", value: "logs" },
+  { label: "Overview", value: "overview" }, { label: "Sessions", value: "sessions" }, { label: "Logs", value: "logs" }, { label: "Alerts", value: "alerts" },
 ];
 
 const controls = "min-h-11 min-w-0 rounded-md border border-border-emphasis bg-background-elevated px-3 py-2 text-sm text-foreground-primary focus:border-accent-primary focus:outline-none focus:ring-1 focus:ring-accent-primary";
@@ -233,7 +270,10 @@ function Sessions({ data, range }: { data: NonNullable<ActivityData["sessions"]>
     <section className={panelClass} aria-labelledby="session-history-title">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-5">
         <h2 className="text-lg font-semibold" id="session-history-title">Playback History</h2>
-        <p className="text-sm tabular-nums text-foreground-muted">{data.total} observed {data.total === 1 ? "play" : "plays"}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm tabular-nums text-foreground-muted">{data.total} observed {data.total === 1 ? "play" : "plays"}</p>
+          <a className={linkClass} href={`/api/operations/export?range=${range}`} download>Export CSV</a>
+        </div>
       </div>
       {data.rows.length === 0 ? <p className="px-4 pb-5 text-sm text-foreground-muted sm:px-5">No playback was observed in this range.</p> : (
         <ul className="divide-y divide-border-emphasis border-t border-border-emphasis">
@@ -357,8 +397,86 @@ function Logs({ data, query, busy }: { data: NonNullable<ActivityData["logs"]>; 
   );
 }
 
+const alertLabels: Record<AlertRuleId, { title: string; description: string }> = {
+  plex_health: { title: "Plex Health", description: "Consecutive failed polls." },
+  transcodes: { title: "Transcoding Load", description: "Simultaneous transcodes in a complete sample." },
+  concurrency: { title: "Concurrent Streams", description: "Simultaneous streams in a complete sample." },
+  job_failures: { title: "Repeated Job Failures", description: "Failed attempts in the last 15 minutes." },
+};
+
+const alertEventLabels = { configured: "Rule Updated", triggered: "Triggered", recovered: "Recovered" };
+
+function Alerts({ data, busy }: { data: NonNullable<ActivityData["alerts"]>; busy: boolean }) {
+  const result = useActionData<typeof action>();
+  return (
+    <>
+      {result && result.ruleId === null && <p role="alert" className="p-2 text-red-300">{result.message}</p>}
+      <section className={panelClass} aria-labelledby="alert-rules-title">
+        <h2 className="px-4 py-4 text-lg font-semibold sm:px-5" id="alert-rules-title">Alert Rules</h2>
+        <ul className="divide-y divide-border-emphasis border-t border-border-emphasis">
+          {data.rules.map((rule) => {
+            const label = alertLabels[rule.ruleId];
+            const status = !rule.enabled ? "Disabled" : rule.observed === null ? "Waiting for Signal"
+              : rule.active ? "Alerting" : rule.observed >= rule.threshold ? "Cooling Down" : "Clear";
+            const updated = result?.ruleId === rule.ruleId ? result : null;
+            return (
+              <li className="grid gap-3 px-4 py-4 sm:px-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]" key={rule.ruleId}>
+                <div className="min-w-0">
+                  <h3 className="font-medium">{label.title}</h3>
+                  <p className="mt-1 text-sm text-foreground-muted">{label.description}</p>
+                  <p className="mt-2 text-sm text-foreground-secondary">
+                    {status}{rule.observed !== null ? ` · Observed ${rule.observed}` : ""}
+                  </p>
+                </div>
+                <Form
+                  key={`${rule.ruleId}:${rule.threshold}:${rule.cooldownMinutes}:${rule.enabled}`}
+                  method="post"
+                  action={href("alerts")}
+                  className="flex min-w-0 flex-wrap items-end gap-3"
+                  aria-label={`${label.title} Rule`}
+                >
+                  <input type="hidden" name="ruleId" value={rule.ruleId} />
+                  <label className="inline-flex min-h-11 items-center gap-2 text-sm">
+                    <input type="checkbox" name="enabled" defaultChecked={rule.enabled} disabled={busy} className="size-4 accent-accent-primary" /> Enabled
+                  </label>
+                  <label className="flex min-w-0 flex-col gap-1 text-sm">
+                    Threshold<input className={`${controls} w-24`} type="number" name="threshold" min={1} max={alertLimits.maxThreshold} defaultValue={rule.threshold} required disabled={busy} />
+                  </label>
+                  <label className="flex min-w-0 flex-col gap-1 text-sm">
+                    Cooldown (Minutes)<input className={`${controls} w-28`} type="number" name="cooldownMinutes" min={1} max={alertLimits.maxCooldownMinutes} defaultValue={rule.cooldownMinutes} required disabled={busy} />
+                  </label>
+                  <Button type="submit" variant="secondary" size="sm" disabled={busy}>Save Rule</Button>
+                  {updated && <p className={`basis-full text-sm ${updated.ok ? "text-emerald-200" : "text-red-300"}`} role={updated.ok ? "status" : "alert"}>{updated.message}</p>}
+                </Form>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      <section className={panelClass} aria-labelledby="alert-audit-title">
+        <h2 className="px-4 py-4 text-lg font-semibold sm:px-5" id="alert-audit-title">Alert History</h2>
+        {data.audit.length === 0 ? <p className="px-4 pb-5 text-sm text-foreground-muted sm:px-5">No alerts or rule changes have been recorded.</p> : (
+          <ul className="divide-y divide-border-emphasis border-t border-border-emphasis">
+            {data.audit.map((event) => (
+              <li className="flex min-w-0 flex-wrap items-start justify-between gap-2 px-4 py-3 sm:px-5" key={event.id}>
+                <div className="min-w-0">
+                  <p className="break-words text-sm font-medium">{alertLabels[event.ruleId].title} · {alertEventLabels[event.kind]}</p>
+                  <p className="mt-1 text-xs text-foreground-muted">{event.observed === null
+                    ? `${event.enabled ? "Enabled" : "Disabled"} · Threshold ${event.threshold} · Cooldown ${event.cooldownMinutes} min`
+                    : `Observed ${event.observed} · Threshold ${event.threshold}`}</p>
+                </div>
+                <p className="text-xs text-foreground-muted"><Time ms={event.atMs} /></p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}
+
 export default function ServerActivityPage() {
-  const { view, range, query, coverage, overview, sessions, logs, error } = useLoaderData<typeof loader>();
+  const { view, range, query, coverage, overview, sessions, logs, alerts, error } = useLoaderData<typeof loader>();
   const navigation = useNavigation();
   const revalidator = useRevalidator();
   const busy = navigation.state !== "idle" || revalidator.state !== "idle";
@@ -371,11 +489,11 @@ export default function ServerActivityPage() {
           <Button type="button" variant="secondary" size="sm" onClick={() => revalidator.revalidate()} disabled={busy}>Refresh</Button>
         </>}
         navigation={<SectionNavigation label="Server Activity Sections" items={sections.map(({ label, value }) => ({
-          label, selected: value === view, to: href(value, value === "logs" ? {} : { range }),
+          label, selected: value === view, to: href(value, value === "logs" || value === "alerts" ? {} : { range }),
         }))} />}
       />
       <div className="mt-6 grid gap-4" aria-busy={busy}>
-        {view !== "logs" && (
+        {(view === "overview" || view === "sessions") && (
           <Form key={`${view}:${range}`} method="get" className="flex flex-wrap items-end gap-2">
             <input type="hidden" name="view" value={view} />
             <label className="flex min-w-0 flex-col gap-1 text-sm">
@@ -392,6 +510,7 @@ export default function ServerActivityPage() {
         {overview && coverage && <Overview data={overview} coverage={coverage} />}
         {sessions && <Sessions data={sessions} range={range} />}
         {logs && <Logs data={logs} query={query} busy={busy} />}
+        {alerts && <Alerts data={alerts} busy={busy} />}
       </div>
     </Container>
   );

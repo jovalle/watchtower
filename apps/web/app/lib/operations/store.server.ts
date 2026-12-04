@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { telemetryId, type PollSnapshot, type TimelineEvent } from "./session.server";
 import type { OperationsLog } from "./log.server";
+import { createAlertStore } from "./alerts.server";
 
 const MAX_LOGS = 20_000;
 
@@ -19,6 +20,7 @@ export function createOperationsStore(dataPath: string) {
   mkdirSync(directory, { mode: 0o700, recursive: true });
   const file = join(directory, "activity.sqlite");
   const db = new DatabaseSync(file);
+  let alerts: ReturnType<typeof createAlertStore>;
   try {
     chmodSync(file, 0o600);
     db.exec(`
@@ -51,6 +53,7 @@ export function createOperationsStore(dataPath: string) {
         DELETE FROM operations_logs WHERE id <= NEW.id - ${MAX_LOGS};
       END;
     `);
+    alerts = createAlertStore(db);
   } catch (error) {
     db.close();
     throw error;
@@ -66,9 +69,10 @@ export function createOperationsStore(dataPath: string) {
   const expireLogs = db.prepare("DELETE FROM operations_logs WHERE at_ms < ?");
 
   return {
+    alerts,
     close() { db.close(); },
     recordPoll(snapshot: PollSnapshot) {
-      addPoll.run(snapshot.serverId, snapshot.observedAtMs, JSON.stringify(snapshot));
+      return addPoll.run(snapshot.serverId, snapshot.observedAtMs, JSON.stringify(snapshot)).changes !== 0;
     },
     recordTimeline(event: TimelineEvent) {
       const eventId = telemetryId(
@@ -112,6 +116,7 @@ export function createOperationsStore(dataPath: string) {
       expirePolls.run(beforeMs);
       expireTimeline.run(beforeMs);
       expireLogs.run(beforeMs);
+      alerts.prune(beforeMs);
     },
   };
 }

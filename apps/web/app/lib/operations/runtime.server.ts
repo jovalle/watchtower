@@ -5,6 +5,7 @@ import { RETAIN_MS, startPlexCollector } from "./collector.server";
 import { httpLog, operationCorrelationId, writeOperationsLog, type OperationsLog } from "./log.server";
 import { deriveActivity, normalizeTimeline } from "./session.server";
 import { createOperationsStore, type OperationsStore } from "./store.server";
+import type { AlertPreferences, AlertRuleId, JobOutcome } from "./alerts";
 
 let store: OperationsStore | undefined;
 let stopCollector: (() => void) | undefined;
@@ -117,4 +118,24 @@ export function readOperationsActivity(serverMachineId: string, fromMs: number, 
 
 export function readOperationsLogs(query: Parameters<OperationsStore["readLogs"]>[0]) {
   return getStore().readLogs(query);
+}
+
+export function readOperationsAlerts(serverMachineId: string) {
+  return getStore().alerts.read(serverMachineId);
+}
+
+export function configureOperationsAlert(serverMachineId: string, ruleId: AlertRuleId, settings: AlertPreferences, actorId: number) {
+  getStore().alerts.configure(serverMachineId, ruleId, settings, actorId, Date.now());
+}
+
+export function recordOperationsJobOutcome({ serverMachineId, attemptId, result }: {
+  serverMachineId: string;
+  attemptId: string;
+  result: JobOutcome;
+}): void {
+  try {
+    getStore().alerts.recordJobOutcome(serverMachineId, attemptId, result, Date.now());
+  } catch {
+    reportStorageError();
+  }
 }

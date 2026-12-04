@@ -31,7 +31,7 @@ export function startPlexCollector(options: CollectorOptions): () => void {
       if (stopped) return;
       const snapshot = normalizePoll(server.serverId, startedAtMs, result?.success ? result.data : null);
       const store = options.store();
-      store?.recordPoll(snapshot);
+      if (store?.recordPoll(snapshot)) store.alerts.observePoll(server.serverId, snapshot);
       if (previousServerId !== server.serverId || snapshot.coverage !== previous) {
         options.onCoverage?.(snapshot.coverage, previousServerId === server.serverId ? previous : undefined);
       }

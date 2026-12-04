@@ -20,3 +20,11 @@ Owned playback updates from Watchtower's web and native routes contribute matchi
 Open `/app/activity` as the configured Plex server owner. Overview and Sessions support the last hour, 24 hours, or seven days. Open the coverage disclosure for recent missing intervals. The concurrency chart shows the largest observed stream count per interval. Only polls with a known bandwidth for every reported stream contribute to the observed bandwidth peak.
 
 Use Logs to search retained events by text and level. Opening a correlated event applies its correlation ID as a filter. Refresh loads the latest retained data.
+
+## Alerts and CSV Export
+
+The Alerts tab lets the owner enable rules and set thresholds and cooldowns. Defaults are three consecutive Plex poll failures, three simultaneous transcodes, six concurrent streams, or three failed job attempts in 15 minutes. Each rule starts with a 15-minute cooldown. Incomplete or stale data shows as waiting for a signal. An unknown observation leaves any existing alert open. The collector records triggers and observed recoveries with the rule settings, and rule edits include the configured owner's account ID. Cooldowns and rule state survive a server restart. Audit rows and attempt outcomes expire after 30 days and are capped at 5,000 and 20,000 respectively. The dashboard shows the newest 100 audit entries.
+
+Fulfillment producers can call `recordOperationsJobOutcome` after persisting a terminal outcome. Supply a stable ID per attempt so retries of the same report are deduplicated. The job rule waits for its first outcome before reporting a failure count. Alerts stay in Watchtower.
+
+Use **Export CSV** in Sessions to download the selected range. The download includes its time window, collection gaps, and playback rows with their sources and latest matching correlation IDs. Dates are UTC, playback time is in milliseconds, and bandwidth is in kbps. An unknown value is labeled `unknown`. An observed playback row can span unobserved intervals, which are listed separately as gap rows. Only the configured Plex owner can download the file.

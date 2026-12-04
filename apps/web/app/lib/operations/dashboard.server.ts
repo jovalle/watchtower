@@ -14,7 +14,7 @@ const CHART_BUCKETS = 12;
 const rangeHours = { hour: 1, day: 24, week: 168 };
 
 export type ActivityRange = keyof typeof rangeHours;
-export type ActivityView = "overview" | "sessions" | "logs";
+export type ActivityView = "overview" | "sessions" | "logs" | "alerts";
 
 export function readActivityQuery(url: URL) {
   const input = url.searchParams;
@@ -23,7 +23,7 @@ export function readActivityQuery(url: URL) {
   const level = input.get("level");
   const id = input.get("correlation");
   return {
-    view: (view === "logs" || view === "sessions" ? view : "overview") as ActivityView,
+    view: (view === "logs" || view === "sessions" || view === "alerts" ? view : "overview") as ActivityView,
     range: (range === "hour" || range === "week" ? range : "day") as ActivityRange,
     page: positiveInteger(input.get("page")) ?? 1,
     beforeId: positiveInteger(input.get("before")) ?? null,
