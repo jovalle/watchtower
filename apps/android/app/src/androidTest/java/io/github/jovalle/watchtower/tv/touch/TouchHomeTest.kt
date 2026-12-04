@@ -17,12 +17,15 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.jovalle.watchtower.tv.WatchtowerApp
 import io.github.jovalle.watchtower.tv.api.AccountInfo
@@ -108,8 +111,9 @@ class TouchHomeTest {
             }
             compose.onNodeWithText("Continue").performClick()
             waitForText("Enter only the server address, without a path.")
-            compose.onNode(hasSetTextAction()).performTextReplacement(fixture.session.baseUrl.toString())
-            compose.onNodeWithText("Continue").performClick()
+            val address = compose.onNode(hasSetTextAction())
+            address.performTextReplacement(fixture.session.baseUrl.toString())
+            address.performImeAction()
             compose.waitUntil(5_000) { fixture.graph.session.state.value is AuthState.ReadyToPair }
         }
     }
@@ -189,8 +193,9 @@ class TouchHomeTest {
         compose.onNodeWithText("4.2 Mbps").assertIsDisplayed()
         compose.onNodeWithText("Fixture Stream").performClick()
         waitForText("Fixture Notification")
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Request Updates"))
         waitForText("Fixture Request")
-        compose.onNodeWithText("Fixture Request").performClick()
+        compose.onNodeWithText("Fixture Request").performScrollTo().assertIsDisplayed().performClick()
         waitForText("Request Processing")
         compose.onNodeWithContentDescription("Close").performClick()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Load More"))
@@ -218,11 +223,12 @@ class TouchHomeTest {
         waitForText("Fixture Issue")
         compose.onNodeWithText("Fixture Issue").performClick()
         waitForText("Checking the source file.")
-        compose.onNode(hasSetTextAction()).performTextInput("The video still stutters.")
-        compose.onNodeWithText("Post Comment").performClick()
+        compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("The video still stutters.")
+        closeSoftKeyboard()
+        compose.onNodeWithText("Post Comment").performScrollTo().assertIsDisplayed().performClick()
         waitForText("Fixture User")
         compose.onNodeWithText("The video still stutters.").assertExists()
-        compose.onNodeWithText("Resolve Issue").performClick()
+        compose.onNodeWithText("Resolve Issue").performScrollTo().assertIsDisplayed().performClick()
         waitForText("Reopen Issue")
         compose.onNodeWithContentDescription("Close Issue Details").performClick()
         waitForText("No Open Issues")
@@ -230,7 +236,7 @@ class TouchHomeTest {
         waitForText("Fixture Issue")
         compose.onNodeWithText("Fixture Issue").performClick()
         waitForText("Reopen Issue")
-        compose.onNodeWithText("Reopen Issue").performClick()
+        compose.onNodeWithText("Reopen Issue").performScrollTo().assertIsDisplayed().performClick()
         waitForText("Resolve Issue")
         compose.onNodeWithContentDescription("Close Issue Details").performClick()
         waitForText("No Resolved Issues")
@@ -272,8 +278,8 @@ class TouchHomeTest {
             val openTop = compose.onNodeWithText("Open Showing").fetchSemanticsNode().boundsInRoot.top
             val streamTop = compose.onNodeWithText("Live Streams").fetchSemanticsNode().boundsInRoot.top
             assertTrue(inviteTop < openTop && openTop < streamTop)
-            compose.onAllNodes(hasScrollToIndexAction())[0].performScrollToIndex(1)
-            compose.onAllNodes(androidx.compose.ui.test.hasText("Join"))[0].performClick()
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Invited Showing"))
+            compose.onAllNodes(hasText("Join") and hasClickAction())[0].assertIsDisplayed().performClick()
             compose.runOnIdle { assertEquals("invite-secret" to "invite", joined) }
         }
     }
