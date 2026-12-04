@@ -1,8 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { createMemoryRouter, redirect, RouterProvider } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import Notifications from "~/routes/app.notifications";
 import LinkDevicePage from "~/routes/app.link";
+import DeviceLinkedPage from "~/routes/app.link_.success";
 
 vi.mock("@remix-run/react", async () => await import("react-router-dom"));
 afterEach(cleanup);
@@ -77,9 +78,9 @@ it("prevents repeat device link submissions and announces invalid codes as error
 });
 
 it.each([
-  { button: "Link Device", intent: "approve", message: "Device linked. You can return to the device." },
-  { button: "Deny", intent: "deny", message: "Link request denied." },
-])("reviews the matched device inline and submits $intent", async ({ button, intent, message }) => {
+  { button: "Link Device", intent: "approve" },
+  { button: "Deny", intent: "deny" },
+])("reviews the matched device inline and submits $intent", async ({ button, intent }) => {
   const code = "BCDF-GHJK";
   const action = vi.fn(async ({ request }: { request: Request }) => {
     const form = await request.formData();
@@ -92,12 +93,20 @@ it.each([
     expect(form.get("intent")).toBe(intent);
     expect(form.get("code")).toBe("BCDFGHJK");
     expect(form.get("csrf")).toBe("fixture");
-    return { ok: true, message, authorization: null };
+    return intent === "approve"
+      ? redirect("/app/link/success", 303)
+      : { ok: true, message: "Link request denied.", authorization: null };
   });
-  const router = createMemoryRouter([{
-    path: "/", element: <LinkDevicePage />,
-    loader: () => ({ code: "", csrf: "fixture", devices: [] }), action,
-  }]);
+  const router = createMemoryRouter([
+    {
+      path: "/app/link", element: <LinkDevicePage />,
+      loader: () => ({ code: "", csrf: "fixture", devices: [] }), action,
+    },
+    {
+      path: "/app/link/success", element: <DeviceLinkedPage />,
+      loader: () => ({ deviceName: "Living Room TV", platform: "android-tv", model: "SHIELD" }),
+    },
+  ], { initialEntries: ["/app/link"] });
   render(<RouterProvider router={router} />);
 
   fireEvent.change(await screen.findByRole("textbox", { name: "Device Link Code" }), { target: { value: code } });
@@ -109,14 +118,15 @@ it.each([
   expect(screen.getByRole("heading", { name: "Linked Devices" })).toBeVisible();
 
   fireEvent.click(screen.getByRole("button", { name: button }));
-  expect(await screen.findByText(message)).toHaveAttribute("role", "status");
   if (intent === "approve") {
-    expect(screen.getByRole("heading", { name: "Device Linked" })).toHaveFocus();
+    expect(await screen.findByRole("heading", { name: "Device Linked" })).toBeVisible();
+    expect(router.state.location.pathname).toBe("/app/link/success");
     expect(screen.getByRole("link", { name: "Go Home" })).toHaveAttribute("href", "/app");
-    fireEvent.click(screen.getByRole("button", { name: "Link Another Device" }));
+    fireEvent.click(screen.getByRole("link", { name: "Link Another Device" }));
     const input = await screen.findByRole("textbox", { name: "Device Link Code" });
     expect(input).toHaveValue("");
   } else {
+    expect(await screen.findByText("Link request denied.")).toHaveAttribute("role", "status");
     const input = screen.getByRole("textbox", { name: "Device Link Code" });
     expect(input).toHaveValue(code);
     expect(input).toHaveFocus();

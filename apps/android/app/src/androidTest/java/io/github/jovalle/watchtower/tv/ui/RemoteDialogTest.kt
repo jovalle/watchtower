@@ -13,7 +13,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
@@ -53,15 +52,18 @@ class RemoteDialogTest {
             }
         }
 
-        compose.onNodeWithText("Open Options").performClick()
+        val opener = compose.onNodeWithText("Open Options").assertIsDisplayed()
+        val remote = InstrumentationRegistry.getInstrumentation()
+        remote.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+        opener.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
         compose.waitUntil(5_000) {
             compose.onAllNodes(hasText("First Action") and isFocused()).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("First Action").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
         compose.onNodeWithText("Second Action").assertIsFocused()
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        remote.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         compose.onNodeWithText("Second Action").assertDoesNotExist()
-        compose.onNodeWithText("Open Options").assertIsDisplayed()
+        opener.assertIsFocused()
         compose.runOnIdle {
             assertEquals(0, selections)
             assertEquals(1, dismissals)

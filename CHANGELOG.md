@@ -2,6 +2,63 @@
 
 All notable changes to Watchtower are documented here. Versions follow [Semantic Versioning](https://semver.org) and notes are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.3.1](https://github.com/jovalle/watchtower/compare/v2.3.0...v2.3.1) (2026-12-04)
+
+### 🐛 Bug Fixes
+
+- **android:** Keep remote focus inside floating sheets ([`3dbc53c`](https://github.com/jovalle/watchtower/commit/3dbc53cc0d422ee0f238b606fb9e32ef5d675fb7))
+- **web:** Show a dedicated device link confirmation ([`39cf073`](https://github.com/jovalle/watchtower/commit/39cf07330197d4a9ec13bafeb341617732b43b9d))
+
+### 🐳 Upgrade
+
+```sh
+docker pull ghcr.io/jovalle/watchtower:2.3.1
+```
+
+**Full Changelog**: [`v2.3.0...v2.3.1`](https://github.com/jovalle/watchtower/compare/v2.3.0...v2.3.1)
+
+<sub>2 commits · 3 days since v2.3.0</sub>
+
+## [2.3.0](https://github.com/jovalle/watchtower/compare/v2.2.0...v2.3.0) (2026-12-01)
+
+### 🚀 Features
+
+- Resize and transcode proxied artwork to webp via plex ([`a8d18dc`](https://github.com/jovalle/watchtower/commit/a8d18dcc0ad268fce8862bef7d24f5d4d8a73be6))
+- Persist image cache in data volume with lru cap and deduplication ([`68839a7`](https://github.com/jovalle/watchtower/commit/68839a78ae8ec6528f757b73146e275bcfea0b4f))
+- Cache discover and tmdb artwork locally and prefer plex clearlogos ([`c3497db`](https://github.com/jovalle/watchtower/commit/c3497db6d6c0d3f392ce727e34a5dbc3de8f74f8))
+- Add throttled background library artwork warmer ([`b426507`](https://github.com/jovalle/watchtower/commit/b42650715711e2e1c9a8012972379ffd5049fd21))
+- Add artwork cache stats, warmer controls, and larger android disk cache ([`1e14e08`](https://github.com/jovalle/watchtower/commit/1e14e08aad9e4a54ff77b8a78d0098bb37a2b81e))
+
+### 🐛 Bug Fixes
+
+- **deps:** Update dependency dotenv to v18 ([`2ee6144`](https://github.com/jovalle/watchtower/commit/2ee61446beb55f03db53808234032feb7b1c796c)) by @renovate[bot]
+- **deps:** Update dependency lucide-react to v1 ([`282fb5a`](https://github.com/jovalle/watchtower/commit/282fb5a5812ee40acfaeee25ce6c5c8f1573f4d6)) by @renovate[bot]
+- Harden image proxy dot-segment traversal and token param checks ([`673041a`](https://github.com/jovalle/watchtower/commit/673041a9ae34d3ce7c155486d6c5270b1a95fe3d))
+- Normalize coalesced image fetch errors and test immutability classification ([`0d315f7`](https://github.com/jovalle/watchtower/commit/0d315f70ea44d51f86728c0e4fb6767c3545e8ce))
+- Block artwork cache clear while warmer is running ([`e291f23`](https://github.com/jovalle/watchtower/commit/e291f23c2fb272ebb1a4092a935cd3bb714f49aa))
+- Harden image proxy params, timeout, warmer polling, and test timing ([`33d7b1e`](https://github.com/jovalle/watchtower/commit/33d7b1eb711aa30ed75e6bfa70b6964a910fa5a5))
+
+### 📚 Documentation
+
+- **plan:** Add artwork caching and library warmer plan ([`a3944e5`](https://github.com/jovalle/watchtower/commit/a3944e53d98a64aa738ca04857150d894e4a63bc))
+
+<details>
+<summary><strong>🔧 Maintenance</strong> (1)</summary>
+
+- **renovate:** Cap react to Remix 2 supported v18 range and hooks plugin to v5-v6 ([`ffdd627`](https://github.com/jovalle/watchtower/commit/ffdd627ee05a0314acb8c68fda93979ccd0918fb))
+
+</details>
+
+### 🐳 Upgrade
+
+```sh
+docker pull ghcr.io/jovalle/watchtower:2.3.0
+```
+
+**Full Changelog**: [`v2.2.0...v2.3.0`](https://github.com/jovalle/watchtower/compare/v2.2.0...v2.3.0)
+
+<sub>13 commits</sub>
+
 ## [2.2.0](https://github.com/jovalle/watchtower/compare/v2.1.2...v2.2.0) (2026-12-01)
 
 ### 🚀 Features
