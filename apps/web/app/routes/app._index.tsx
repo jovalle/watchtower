@@ -17,6 +17,7 @@ import {
 import { Plus, ListX, X, Users } from "lucide-react";
 import { Billboard, MediaCard, MediaRow } from "~/components/media";
 import { FranchiseRail } from "~/components/media/FranchiseRail";
+import { TrendingRail } from "~/components/media/TrendingRail";
 import { Container } from "~/components/layout";
 import { buttonStyles, ContextMenu, MediaRowSkeleton, type ContextMenuItem } from "~/components/ui";
 import { listActiveRooms, type ActiveRoomSummaryClient } from "~/lib/rooms/client";
@@ -39,7 +40,8 @@ import {
 } from "~/lib/settings/storage.server";
 import {
   personalRecommendations,
-  resolveTrendingLibraryMatches,
+  loadTrendingMovies,
+  type TrendingMovie,
   splitContinueWatching,
 } from "~/lib/home.server";
 
@@ -93,6 +95,7 @@ interface LoaderData {
   nextRows: ExtraRow[];
   extraRows: Promise<ExtraRow[]>;
   franchiseCards: Promise<FranchiseCard[]>;
+  trendingMovies: Promise<TrendingMovie[]>;
   logos: Promise<Record<string, string>>;
   feedErrors: string[];
 }
@@ -104,7 +107,6 @@ interface RowItem {
   imageUrl: string;
   href: string;
   ratingKey?: string; // Set when the title is in the library
-  tmdb?: { id: number; type: "movie" | "show"; posterUrl: string | null }; // Set for titles not in the library
 }
 
 interface ExtraRow {
@@ -116,7 +118,6 @@ interface ExtraRow {
 import {
   buildBackdropUrl,
   buildPlexImageUrl,
-  buildProxiedExternalImageUrl,
 } from "~/lib/plex/images";
 import { resolveImageUrl } from "~/lib/plex/image-proxy.server";
 
@@ -202,57 +203,6 @@ function libraryRowItem(item: PlexMediaItem): RowItem {
   };
 }
 
-/** TMDB trending titles, linked to the library when a matching title exists. */
-async function getTrendingRow(
-  client: PlexClient,
-  token: string
-): Promise<RowItem[]> {
-  const cacheKey = getUserCacheKey("home-trending-guid-v2", token);
-  const cached = await getCache<RowItem[]>(cacheKey);
-  if (cached) {
-    return cached.data.map((item) => ({
-      ...item,
-      imageUrl: item.imageUrl.startsWith("https://image.tmdb.org/")
-        ? buildProxiedExternalImageUrl(item.imageUrl) || ""
-        : item.imageUrl,
-      tmdb: item.tmdb
-        ? {
-            ...item.tmdb,
-            posterUrl: item.tmdb.posterUrl?.startsWith("https://image.tmdb.org/")
-              ? buildProxiedExternalImageUrl(item.tmdb.posterUrl)
-              : item.tmdb.posterUrl,
-          }
-        : undefined,
-    }));
-  }
-
-  const tmdb = createTMDBClient();
-  const trending = tmdb ? await tmdb.getTrending() : null;
-  if (!trending?.success) return [];
-
-  const resolved = await resolveTrendingLibraryMatches(
-    client,
-    trending.data.slice(0, 20)
-  );
-  const items = resolved.map(({ recommendation: rec, match }): RowItem => {
-    if (match) return libraryRowItem(match);
-    return {
-      key: `tmdb-${rec.type}-${rec.id}`,
-      title: rec.title,
-      year: rec.releaseDate?.slice(0, 4),
-      imageUrl: buildProxiedExternalImageUrl(rec.backdropUrl) || "",
-      href: `/app/media/${rec.type}/tmdb-${rec.id}`,
-      tmdb: {
-        id: rec.id,
-        type: rec.type,
-        posterUrl: buildProxiedExternalImageUrl(rec.posterUrl),
-      },
-    };
-  });
-  if (items.length > 0) await setCache(cacheKey, items);
-  return items;
-}
-
 async function getCollectionRows(
   client: PlexClient,
   token: string
@@ -315,11 +265,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
           },
         ]
       : [];
+    const trendingMovies = prefs.showTrending && !prefs.discoveryDisabled
+      ? loadTrendingMovies(extrasClient).catch(() => [])
+      : Promise.resolve([]);
     const extraRows = (async () => {
-      const [trending, collections, recommendations] = await Promise.all([
-        prefs.showTrending && !prefs.discoveryDisabled
-          ? getTrendingRow(extrasClient, token).catch(() => [])
-          : [],
+      const [collections, recommendations] = await Promise.all([
         prefs.showCollections
           ? getCollectionRows(extrasClient, token).catch(() => [])
           : [],
@@ -333,9 +283,6 @@ export async function loader({ request }: LoaderFunctionArgs) {
                 items: recommendations.items.map(libraryRowItem),
               },
             ]
-          : []),
-        ...(trending.length
-          ? [{ title: "Trending Now", items: trending }]
           : []),
         ...collections,
       ];
@@ -400,6 +347,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
       nextRows,
       extraRows,
       franchiseCards,
+      trendingMovies,
       logos,
       feedErrors: data.feedErrors ?? [],
     } satisfies LoaderData);
@@ -556,6 +504,7 @@ export default function AppIndex() {
     nextRows,
     extraRows,
     franchiseCards,
+    trendingMovies,
     logos,
     feedErrors,
   } = useLoaderData<LoaderData>();
@@ -866,6 +815,17 @@ export default function AppIndex() {
                 </MediaRow>
               ))
             }
+          </Await>
+        </Suspense>
+        <Suspense fallback={null}>
+          <Await resolve={trendingMovies} errorElement={<></>}>
+            {(items: TrendingMovie[] | undefined) => items && (
+              <TrendingRail
+                items={items}
+                onDetails={(item) => navigate(`/app/media/movie/${encodeURIComponent(item.ratingKey)}`)}
+                onPlay={(item) => handlePlay(item.ratingKey, item.viewOffset)}
+              />
+            )}
           </Await>
         </Suspense>
         <Suspense fallback={null}>

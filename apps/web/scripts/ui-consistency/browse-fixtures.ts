@@ -21,6 +21,18 @@ function franchise(request: Request) {
 const blankHome = {billboardCandidates:[],continueWatching:[],recentlyAdded:[],nextRows:[],feedErrors:[]};
 function delayed<T>(value:T,failed=false){return new Promise<T>((resolve,reject)=>setTimeout(()=>failed?reject(new Error("Fixture unavailable")):resolve(value),550));}
 const home=(full:boolean,failed=false)=>()=>defer({...blankHome,...(full?{billboardCandidates:[{...item,logoUrl:poster},show],continueWatching:[item],recentlyAdded:[item,show],nextRows:[row]}:{}),logos:Promise.resolve({}),extraRows:delayed(full?[row]:[],failed),franchiseCards:Promise.resolve(full?[{key:starWars.key,name:starWars.name,backdropUrl:poster,inLibrary:starWars.inLibrary,total:starWars.films.length}]:[]),feedErrors:failed?["One feed could not be loaded."]:[]});
+const rankedMovies = Array.from({ length: 10 }, (_, index) => ({
+  ratingKey: String(42 + index),
+  title: index === 9 ? title : `Trending Movie ${index + 1}`,
+  posterUrl: poster,
+  year: "2024",
+}));
+const rankedHome = (count: number) => () => defer({
+  ...blankHome,
+  logos: Promise.resolve({}),
+  extraRows: Promise.resolve([]),
+  trendingMovies: Promise.resolve(rankedMovies.slice(0, count)),
+});
 const lib={libraryKey:"1",currentFilters:{filter:"all",sort:"titleSort",sortDirection:"asc"},availableFilters:{genres:["Drama","Very Long Genre Name"],years:[2024]},page:1,pages:1,total:1,letters:{T:{page:1,ratingKey:"42"}},keys:["42"]};
 const rows=[{title:"Trending",items:[{id:17,mediaType:"movie",title,releaseDate:"2024-01-01",mediaInfo:{status:5}}]}];
 const search={q:"example",library:[item],discover:[{id:18,type:"show",title:"External series",releaseDate:"2024-01-01",posterUrl:poster}]};
@@ -72,6 +84,8 @@ const c=(route:string,path:string,id:string,data:unknown):Case=>({id,path,routeI
 export const cases:Case[]=[
   c("app.discover_.releases", "/app/discover/releases?region=CA", "releases", releases),
   ...[["full",true,false],["fallback",false,false],["error",false,true]].map(([n,f,e])=>c("app._index","/app","home-"+n,home(!!f,!!e))),
+  c("app._index", "/app", "home-trending-ranked", rankedHome(10)),
+  c("app._index", "/app", "home-trending-short", rankedHome(2)),
   ...["movies","series"].flatMap(family=>[
     ["populated",{...lib,items:[family==="movies"?item:show]}],
     ["empty",{...lib,items:[],total:0,keys:[],letters:{}}],

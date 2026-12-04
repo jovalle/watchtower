@@ -89,9 +89,8 @@ const PREFERENCE_GROUPS: Array<{
       },
       {
         key: "showTrending",
-        label: "Trending Now",
-        description:
-          "This week's trending titles from TMDB, linked to the library when available.",
+        label: "Top 10 Trending Movies",
+        description: "This week's trending movies from TMDB that you can watch in Plex.",
       },
       {
         key: "showCollections",

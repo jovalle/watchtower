@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   logo: Promise.resolve<string | null>(null),
+  getTrending: vi.fn(),
   getCachedMovieLogoUrl: vi.fn<(...args: unknown[]) => Promise<string | null>>(),
   getCachedTVLogoUrl: vi.fn<(...args: unknown[]) => Promise<string | null>>(),
 }));
@@ -11,6 +12,7 @@ vi.mock("~/lib/plex/cache.server", () => ({ getCache: async () => null, setCache
 vi.mock("~/lib/settings/storage.server", () => ({ getUserSettings: async () => ({ preferences: { discoveryDisabled: false, showTrending: false, showContinueWatching: true, showRecentlyAdded: true, showCollections: false } }), DEFAULT_PREFERENCES: {} }));
 vi.mock("~/lib/tmdb/client.server", () => ({
   createTMDBClient: () => ({
+    getTrending: state.getTrending,
     getCachedMovieLogoUrl: (...args: unknown[]) => state.getCachedMovieLogoUrl(...args),
     getCachedTVLogoUrl: (...args: unknown[]) => state.getCachedTVLogoUrl(...args),
   }),
@@ -43,6 +45,8 @@ it("streams the home feed before a slow logo finishes and supplies it later", as
     expect(result && "data" in result && result.data.recentlyAdded).toHaveLength(1);
     release("/logo.png");
     expect(result && "data" in result && await result.data.logos).toEqual({ "1": "/logo.png" });
+    expect(result && "data" in result && await result.data.trendingMovies).toEqual([]);
+    expect(state.getTrending).not.toHaveBeenCalled();
   } finally { release("/logo.png"); }
 });
 
