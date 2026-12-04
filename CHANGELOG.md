@@ -2,6 +2,62 @@
 
 All notable changes to Watchtower are documented here. Versions follow [Semantic Versioning](https://semver.org) and notes are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.4.0](https://github.com/jovalle/watchtower/compare/v2.3.2...v2.4.0) (2026-12-04)
+
+### 🚀 Features
+
+- **android:** Add configurable TV remote shortcuts ([`dec63ec`](https://github.com/jovalle/watchtower/commit/dec63ec16a10f32b873c14b712851f8b40316043))
+- **discover:** Add weekend box office and quick requests ([`bc7a4c8`](https://github.com/jovalle/watchtower/commit/bc7a4c86d845174dff20caff8fc9516e905a6c90))
+- **discover:** Link configured box office charts ([`a83e4b2`](https://github.com/jovalle/watchtower/commit/a83e4b248780fb1e01c933a8169078f77594d7dd))
+- **discovery:** Add regional streaming offers ([`0d3b7e9`](https://github.com/jovalle/watchtower/commit/0d3b7e9d9a65f630de7a7f960dedf02ca4f3785d))
+- **discovery:** Add the regional releases explorer ([`094ea1f`](https://github.com/jovalle/watchtower/commit/094ea1f98b84a3e96531130bba6a569adad23b46))
+- **lan:** Publish Watchtower access and phone discovery ([`ac94824`](https://github.com/jovalle/watchtower/commit/ac9482462a36deab1a77611d8cfcc926b1952291))
+- **operations:** Surface owner server activity ([`d170d42`](https://github.com/jovalle/watchtower/commit/d170d421ad32292af8a356fc60b1a065784915c2))
+- **operations:** Add owner alerts and history export ([`fc18442`](https://github.com/jovalle/watchtower/commit/fc1844272538e6ab921f433c85f41e052e009596))
+- **player:** Center web playback transport ([`aa2bc43`](https://github.com/jovalle/watchtower/commit/aa2bc43bcd4dff2fc7835fe875970ea433d10604))
+- **player:** Add audio and subtitle picker ([`cd34081`](https://github.com/jovalle/watchtower/commit/cd3408107de3747e0187102962a1b0448a184b32))
+- **player:** Add mobile seek and credits controls ([`43458d7`](https://github.com/jovalle/watchtower/commit/43458d7f375ba2cb792d83d8dbbeb46db2ca7bfb))
+- **player:** Serve scoped scrub previews ([`8fd397f`](https://github.com/jovalle/watchtower/commit/8fd397f69e661f879a54e1a36ddd838e807fc4d6))
+- **requests:** Add native request queue ([`c72fe7e`](https://github.com/jovalle/watchtower/commit/c72fe7e21ea130136efebafccd0276468f98500f))
+- **requests:** Preview versioned quality profiles ([`aca4374`](https://github.com/jovalle/watchtower/commit/aca437482ed671f1190d72228e83638f81c2c5a8))
+- **requests:** Import approved files into Plex libraries ([`73be2ce`](https://github.com/jovalle/watchtower/commit/73be2ceeaa16c210000fa1b15fdcbb79c771857a))
+- **requests:** Run independent fulfillment worker ([`a82b907`](https://github.com/jovalle/watchtower/commit/a82b90742a43ae2f937eb64ce46d6be9bf4ecff3))
+- **web:** Add slash shortcut for search ([`9658f35`](https://github.com/jovalle/watchtower/commit/9658f353935f817764debbb52bc3e53b88badffa))
+- **web:** Add shared primary navigation ([`3d89415`](https://github.com/jovalle/watchtower/commit/3d89415fd6d2bd0e8b9eb233bc06197f4f101f43))
+- **web:** Add mood-based shuffle ([`2f39c94`](https://github.com/jovalle/watchtower/commit/2f39c94911e973935a611dd01a0d862f9d6e3be8))
+- **web:** Refine the featured carousel ([`1345f22`](https://github.com/jovalle/watchtower/commit/1345f2248e42429d92b1abf29baaae9f0c12a3f7))
+- **web:** Add franchise timeline data ([`825cdee`](https://github.com/jovalle/watchtower/commit/825cdee5e96c514544b067b2b66919cd328fa988))
+- **web:** Show franchise rails and timelines ([`04e1796`](https://github.com/jovalle/watchtower/commit/04e1796bde59e09f9d4503a90bb75f2dedd61b67))
+- **web:** Rank weekly trending movies ([`c7ee09b`](https://github.com/jovalle/watchtower/commit/c7ee09b10ae6685c882d52c336ffdbd1ba3d55c7))
+- **web:** Show verified source rating badges ([`4e73eef`](https://github.com/jovalle/watchtower/commit/4e73eefd2fc61e5a8596637291e95c5c85169024))
+- **web:** Add private viewing stats ([`ee27569`](https://github.com/jovalle/watchtower/commit/ee275696538b8e3a5cd1266dc37fa52ce218759e))
+- **web:** Show actor and director filmographies ([`9a59d96`](https://github.com/jovalle/watchtower/commit/9a59d960cb79104939fd9641bb549cf5309f3ff1))
+- Collect and retain Plex playback activity ([`b06a8b5`](https://github.com/jovalle/watchtower/commit/b06a8b59a4ab08b259f6679090a4da68aeb9878e))
+
+### 🐛 Bug Fixes
+
+- **deps:** Update dependency androidx.compose:compose-bom to v2026.12.00 ([`20fb56c`](https://github.com/jovalle/watchtower/commit/20fb56c262fad085755d7f67521ecc4072b16e5c)) by @renovate[bot]
+- **player:** Keep skip intro clear of the scrubber ([`86fd6ef`](https://github.com/jovalle/watchtower/commit/86fd6ef4d13b7303017905c7bdcb89ccabec03e8))
+- **web:** Honor carousel motion preference ([`468f0b8`](https://github.com/jovalle/watchtower/commit/468f0b85d17b870e8bca7c0ad5dfa9c28212e452))
+
+<details>
+<summary><strong>🔧 Maintenance</strong> (2)</summary>
+
+- **deps:** Update kotlin to v2.5.0 ([`0498856`](https://github.com/jovalle/watchtower/commit/04988568b757ad3dc4759fc7c1fc0e5591f7cd6c)) by @renovate[bot]
+- **deps:** Update react hooks linting to v6 ([`83e28ee`](https://github.com/jovalle/watchtower/commit/83e28eeff5265dc3f0b80ac4bf3847a07fab397e))
+
+</details>
+
+### 🐳 Upgrade
+
+```sh
+docker pull ghcr.io/jovalle/watchtower:2.4.0
+```
+
+**Full Changelog**: [`v2.3.2...v2.4.0`](https://github.com/jovalle/watchtower/compare/v2.3.2...v2.4.0)
+
+<sub>32 commits</sub>
+
 ## [2.3.2](https://github.com/jovalle/watchtower/compare/v2.3.1...v2.3.2) (2026-12-04)
 
 ### 🐛 Bug Fixes
