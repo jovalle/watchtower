@@ -5,9 +5,10 @@ import { getServerConfig } from "~/lib/config/server-config.server";
 import { NativeError } from "~/lib/native/http.server";
 import { recordOperationsFulfillmentUnavailable, recordOperationsJobOutcome } from "~/lib/operations/runtime.server";
 import { PlexClient } from "~/lib/plex/client.server";
-import { evaluateQuality, object, readQualityProfile, type QualityCandidate } from "~/lib/quality/profile";
+import { evaluateQuality, object, readQualityProfile } from "~/lib/quality/profile";
 import { directory, fingerprint, matchingFile, publishFile, sourceSegments, within } from "./files.server";
 import { inspectFulfillmentScope, resumeImport, startImport, type ImportPlex } from "./import.server";
+import { createHttpsAcquirer } from "./network.server";
 import { nativeRequestsEnabled } from "./service.server";
 import {
   assertFulfillment, bindFulfillmentInput, bindFulfillmentPolicy, claimFulfillment, confirmVerifiedJob, finishFulfillment, fulfillmentInputs, importJobs, markFulfillmentReported, pendingFulfillmentOutcomes, renewFulfillment,
@@ -20,7 +21,7 @@ export interface ReleaseTarget extends FulfillmentScope {
   episode: number;
 }
 
-export type FulfillmentCandidate = QualityCandidate & { path: string };
+export type FulfillmentCandidate = FulfillmentBinding["candidate"];
 
 export interface FulfillmentAdapters {
   candidates(target: ReleaseTarget): Promise<FulfillmentCandidate[]>;
@@ -183,20 +184,30 @@ function releaseCandidate(value: unknown): FulfillmentCandidate {
     }
     return values as string[];
   };
-  return { id: release.id, path: release.path, quality: release.quality, codec: validateFacts("codec"), hdr: validateFacts("hdr"), language: validateFacts("language") };
+  let transfer: FulfillmentCandidate["transfer"];
+  if (release.size !== undefined || release.sha256 !== undefined) {
+    if (typeof release.size !== "number" || !Number.isSafeInteger(release.size) || release.size < 8
+      || typeof release.sha256 !== "string" || !/^[a-fA-F0-9]{64}$/.test(release.sha256)) throw new Error("Invalid release integrity metadata.");
+    transfer = { size: release.size, digest: release.sha256.toLowerCase() };
+  }
+  return { id: release.id, path: release.path, quality: release.quality, codec: validateFacts("codec"), hdr: validateFacts("hdr"), language: validateFacts("language"), transfer };
+}
+
+function catalogCandidates(manifest: string): FulfillmentAdapters["candidates"] {
+  return async (target) => {
+    const catalog = object(await readBoundedJson(manifest, 4 * 1024 * 1024));
+    if (!Array.isArray(catalog?.releases) || catalog.releases.length > 20_000) throw new Error("Invalid fulfillment catalog.");
+    return catalog.releases.filter((value) => {
+      const release = object(value);
+      return release?.type === target.type && release.tmdbId === target.tmdbId && release.is4k === target.is4k
+        && (target.type === "movie" || (release.season === target.season && release.episode === target.episode));
+    }).map(releaseCandidate);
+  };
 }
 
 export function createDirectoryAdapters(config: { manifest: string; inbox: string; staging: string }): FulfillmentAdapters {
   return {
-    async candidates(target) {
-      const catalog = object(await readBoundedJson(config.manifest, 4 * 1024 * 1024));
-      if (!Array.isArray(catalog?.releases) || catalog.releases.length > 20_000) throw new Error("Invalid fulfillment catalog.");
-      return catalog.releases.filter((value) => {
-        const release = object(value);
-        return release?.type === target.type && release.tmdbId === target.tmdbId && release.is4k === target.is4k
-          && (target.type === "movie" || (release.season === target.season && release.episode === target.episode));
-      }).map(releaseCandidate);
-    },
+    candidates: catalogCandidates(config.manifest),
     async acquire(binding, assertLease) {
       const [sourceRoot, stagingRoot] = await Promise.all([directory(config.inbox), directory(config.staging)]);
       if (within(sourceRoot, stagingRoot) || within(stagingRoot, sourceRoot)) {
@@ -206,15 +217,17 @@ export function createDirectoryAdapters(config: { manifest: string; inbox: strin
       const target = join(stagingRoot, ...sourceSegments(binding.stagedSource));
       assertLease();
       const expected = await fingerprint(source);
+      if (binding.candidate.transfer && (binding.candidate.transfer.size !== expected.size || binding.candidate.transfer.digest !== expected.digest)) {
+        throw new Error("The inbox file failed its catalog integrity check.");
+      }
       if (!await matchingFile(target, expected)) await publishFile(source, target, stagingRoot, expected, assertLease);
     },
   };
 }
 
-async function loadWorker(path: string, staging: string) {
+export async function loadWorker(path: string, staging: string) {
   const config = object(await readBoundedJson(path, 1024 * 1024));
   if (!config || typeof config.manifest !== "string" || !isAbsolute(config.manifest)
-    || typeof config.inbox !== "string" || !isAbsolute(config.inbox)
     || !Array.isArray(config.scopes) || config.scopes.length < 1 || config.scopes.length > 4 || !isAbsolute(staging)) {
     throw new Error("Invalid fulfillment configuration.");
   }
@@ -227,6 +240,21 @@ async function loadWorker(path: string, staging: string) {
   if (new Set(scopes.map(({ type, is4k }) => `${type}:${is4k}`)).size !== scopes.length) {
     throw new Error("Configure at most one fulfillment scope per type and quality variant.");
   }
+  if (config.network !== undefined) {
+    const network = object(config.network);
+    if (!network || typeof network.baseUrl !== "string"
+      || (network.bearerTokenEnv !== undefined && typeof network.bearerTokenEnv !== "string")
+      || (network.maximumBytes !== undefined && typeof network.maximumBytes !== "number")
+      || (network.timeoutMinutes !== undefined && typeof network.timeoutMinutes !== "number")) {
+      throw new Error("Invalid network acquisition configuration.");
+    }
+    return { scopes, adapters: {
+      candidates: catalogCandidates(config.manifest),
+      acquire: createHttpsAcquirer({ baseUrl: network.baseUrl, bearerTokenEnv: network.bearerTokenEnv,
+        maximumBytes: network.maximumBytes, timeoutMinutes: network.timeoutMinutes, staging }),
+    } };
+  }
+  if (typeof config.inbox !== "string" || !isAbsolute(config.inbox)) throw new Error("Configure an acquisition inbox or HTTPS base.");
   return { scopes, adapters: createDirectoryAdapters({ manifest: config.manifest, inbox: config.inbox, staging }) };
 }
 

@@ -105,7 +105,7 @@ export interface FulfillmentBinding {
   rootId: string;
   episode: number;
   stagedSource: string;
-  candidate: QualityCandidate & { path: string };
+  candidate: QualityCandidate & { path: string; transfer?: { size: number; digest: string } };
   profile: { id: string; revision: number; localRevision: number | null };
   decision: unknown;
 }
