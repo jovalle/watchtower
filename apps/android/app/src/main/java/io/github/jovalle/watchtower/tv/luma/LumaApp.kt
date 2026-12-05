@@ -604,6 +604,7 @@ private fun LumaSignedInShell(
                                 api = graph.api,
                                 localPrefs = localPrefs,
                                 imageLoader = imageLoader,
+                                navigationBlocked = anyOverlayOpen,
                                 onUpdateLocalPrefs = { updated ->
                                     val current = graph.localPlaybackPrefs.get(serverMachineId, profileUserId)
                                     val merged = updated.copy(

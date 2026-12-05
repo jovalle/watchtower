@@ -5,6 +5,8 @@ import android.content.Intent
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -84,7 +87,6 @@ import io.github.jovalle.watchtower.tv.settings.SubtitleMode
 import io.github.jovalle.watchtower.tv.settings.SubtitleSize
 import io.github.jovalle.watchtower.tv.settings.VideoDisplayMode
 import io.github.jovalle.watchtower.tv.update.UpdateRow
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -116,6 +118,7 @@ fun LumaSettingsScreen(
     onSignOut: () -> Unit,
     onToast: (String) -> Unit,
     onOpenSidebar: () -> Unit = {},
+    navigationBlocked: Boolean = false,
 ) {
     val context = LocalContext.current
     val remoteShortcutsAvailable = remember(context) { supportsShieldShortcuts(context) }
@@ -126,10 +129,21 @@ fun LumaSettingsScreen(
     var hostLatencyMs by remember { mutableStateOf<Long?>(null) }
     var hostVersion by remember { mutableStateOf<String?>(null) }
     var pingTick by remember { mutableIntStateOf(0) }
-    val initialNavFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        delay(60L)
-        runCatching { initialNavFocus.requestFocus() }
+    val categoryFocus = remember { SettingsSection.entries.associateWith { FocusRequester() } }
+    val detailFocus = remember { FocusRequester() }
+    val detailEntry = Modifier.focusRequester(detailFocus)
+    val detailScroll = remember(section) { ScrollState(0) }
+
+    fun Modifier.categoryNavigation(target: SettingsSection): Modifier =
+        focusRequester(categoryFocus.getValue(target))
+            .focusProperties { right = detailFocus }
+            .onFocusChanged { if (it.isFocused && !navigationBlocked) section = target }
+
+    fun selectCategory(target: SettingsSection) {
+        if (section == target) detailFocus.requestFocus() else section = target
+    }
+    LaunchedEffect(navigationBlocked) {
+        if (!navigationBlocked) categoryFocus.getValue(section).requestFocus()
     }
 
     LaunchedEffect(session.identityVersion) {
@@ -200,7 +214,8 @@ fun LumaSettingsScreen(
                         }
                     }
                     .padding(horizontal = 16.dp, vertical = 18.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .focusGroup(),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 SettingsGroupHeader("Account")
@@ -209,8 +224,8 @@ fun LumaSettingsScreen(
                     selected = section == SettingsSection.ACCOUNT,
                     modifier = Modifier
                         .padding(start = 10.dp)
-                        .onFocusChanged { if (it.isFocused) section = SettingsSection.ACCOUNT },
-                    onClick = { section = SettingsSection.ACCOUNT },
+                        .categoryNavigation(SettingsSection.ACCOUNT),
+                    onClick = { selectCategory(SettingsSection.ACCOUNT) },
                 )
 
                 LumaDivider(modifier = Modifier.padding(vertical = 10.dp))
@@ -220,33 +235,32 @@ fun LumaSettingsScreen(
                     selected = section == SettingsSection.EXPERIENCE,
                     modifier = Modifier
                         .padding(start = 10.dp)
-                        .focusRequester(initialNavFocus)
-                        .onFocusChanged { if (it.isFocused) section = SettingsSection.EXPERIENCE },
-                    onClick = { section = SettingsSection.EXPERIENCE },
+                        .categoryNavigation(SettingsSection.EXPERIENCE),
+                    onClick = { selectCategory(SettingsSection.EXPERIENCE) },
                 )
                 LumaSheetRow(
                     label = SettingsSection.PLAYER.title,
                     selected = section == SettingsSection.PLAYER,
                     modifier = Modifier
                         .padding(start = 10.dp)
-                        .onFocusChanged { if (it.isFocused) section = SettingsSection.PLAYER },
-                    onClick = { section = SettingsSection.PLAYER },
+                        .categoryNavigation(SettingsSection.PLAYER),
+                    onClick = { selectCategory(SettingsSection.PLAYER) },
                 )
                 LumaSheetRow(
                     label = SettingsSection.VIDEO_AUDIO.title,
                     selected = section == SettingsSection.VIDEO_AUDIO,
                     modifier = Modifier
                         .padding(start = 10.dp)
-                        .onFocusChanged { if (it.isFocused) section = SettingsSection.VIDEO_AUDIO },
-                    onClick = { section = SettingsSection.VIDEO_AUDIO },
+                        .categoryNavigation(SettingsSection.VIDEO_AUDIO),
+                    onClick = { selectCategory(SettingsSection.VIDEO_AUDIO) },
                 )
                 LumaSheetRow(
                     label = SettingsSection.SUBTITLES.title,
                     selected = section == SettingsSection.SUBTITLES,
                     modifier = Modifier
                         .padding(start = 10.dp)
-                        .onFocusChanged { if (it.isFocused) section = SettingsSection.SUBTITLES },
-                    onClick = { section = SettingsSection.SUBTITLES },
+                        .categoryNavigation(SettingsSection.SUBTITLES),
+                    onClick = { selectCategory(SettingsSection.SUBTITLES) },
                 )
 
                 LumaDivider(modifier = Modifier.padding(vertical = 10.dp))
@@ -257,8 +271,8 @@ fun LumaSettingsScreen(
                         selected = section == SettingsSection.REMOTE_SHORTCUTS,
                         modifier = Modifier
                             .padding(start = 10.dp)
-                            .onFocusChanged { if (it.isFocused) section = SettingsSection.REMOTE_SHORTCUTS },
-                        onClick = { section = SettingsSection.REMOTE_SHORTCUTS },
+                            .categoryNavigation(SettingsSection.REMOTE_SHORTCUTS),
+                        onClick = { selectCategory(SettingsSection.REMOTE_SHORTCUTS) },
                     )
                 }
                 LumaSheetRow(
@@ -266,8 +280,8 @@ fun LumaSettingsScreen(
                     selected = section == SettingsSection.ABOUT,
                     modifier = Modifier
                         .padding(start = 10.dp)
-                        .onFocusChanged { if (it.isFocused) section = SettingsSection.ABOUT },
-                    onClick = { section = SettingsSection.ABOUT },
+                        .categoryNavigation(SettingsSection.ABOUT),
+                    onClick = { selectCategory(SettingsSection.ABOUT) },
                 )
             }
 
@@ -279,8 +293,16 @@ fun LumaSettingsScreen(
                     .clip(RoundedCornerShape(LumaDimens.PanelRadius))
                     .background(LumaColors.PanelBlack)
                     .border(1.dp, LumaColors.BorderHairline, RoundedCornerShape(LumaDimens.PanelRadius))
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionLeft) {
+                            categoryFocus.getValue(section).requestFocus()
+                        } else {
+                            false
+                        }
+                    }
                     .padding(horizontal = 24.dp, vertical = 22.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(detailScroll)
+                    .focusGroup(),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(section.title, style = LumaType.ShelfTitle.copy(fontSize = 18.sp), modifier = Modifier.padding(start = 12.dp, bottom = 10.dp))
@@ -320,6 +342,7 @@ fun LumaSettingsScreen(
                         }
                         LumaSheetRow(
                             label = "Change Server",
+                            modifier = detailEntry,
                             iconRes = R.drawable.symbol_link,
                             showChevron = true,
                             onClick = onChangeServer,
@@ -334,6 +357,7 @@ fun LumaSettingsScreen(
                     SettingsSection.EXPERIENCE -> {
                         LumaSwitchRow(
                             label = "AMOLED Black Canvas",
+                            modifier = detailEntry,
                             subtitle = "Use pure #000000 everywhere without artwork ambient washes.",
                             checked = localPrefs.amoledBlack,
                             onToggle = { onUpdateLocalPrefs(localPrefs.copy(amoledBlack = !localPrefs.amoledBlack)) },
@@ -385,6 +409,7 @@ fun LumaSettingsScreen(
                         val modes = VideoDisplayMode.entries
                         LumaSheetRow(
                             label = "Display Mode",
+                            modifier = detailEntry,
                             trailing = localPrefs.videoDisplayMode.name.lowercase().replaceFirstChar { it.uppercase() },
                             onClick = {
                                 val next = modes[(modes.indexOf(localPrefs.videoDisplayMode) + 1) % modes.size]
@@ -406,6 +431,7 @@ fun LumaSettingsScreen(
                         val curQualityIdx = QUALITY_OPTIONS.indexOfFirst { it.value == localPrefs.defaultQuality }.coerceAtLeast(0)
                         LumaSheetRow(
                             label = "Local Quality",
+                            modifier = detailEntry,
                             trailing = stringResource(QUALITY_OPTIONS[curQualityIdx].label),
                             onClick = {
                                 val next = QUALITY_OPTIONS[(curQualityIdx + 1) % QUALITY_OPTIONS.size]
@@ -447,6 +473,7 @@ fun LumaSettingsScreen(
                         val subModes = SubtitleMode.entries
                         LumaSheetRow(
                             label = "Subtitle Mode",
+                            modifier = detailEntry,
                             trailing = when (localPrefs.subtitleMode) {
                                 SubtitleMode.AUTO -> "Auto"
                                 SubtitleMode.ALWAYS -> "Always"
@@ -501,7 +528,7 @@ fun LumaSettingsScreen(
                         )
                     }
 
-                    SettingsSection.REMOTE_SHORTCUTS -> RemoteShortcutSettings(onToast)
+                    SettingsSection.REMOTE_SHORTCUTS -> RemoteShortcutSettings(onToast, detailEntry)
 
                     SettingsSection.ABOUT -> {
                         val srv = liveMe?.server
@@ -525,6 +552,13 @@ fun LumaSettingsScreen(
 
                         Spacer(Modifier.height(10.dp))
 
+                        LumaFilterPill(
+                            label = "Refresh Live Latency",
+                            modifier = detailEntry.padding(start = 4.dp),
+                            iconRes = R.drawable.symbol_refresh,
+                            onClick = { pingTick++ },
+                        )
+
                         if (LumaBrand.isOfficialRelease) {
                             UpdateRow()
                             Spacer(Modifier.height(10.dp))
@@ -545,17 +579,7 @@ fun LumaSettingsScreen(
                             ),
                         )
 
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            LumaFilterPill(
-                                label = "Refresh Live Latency",
-                                iconRes = R.drawable.symbol_refresh,
-                                onClick = { pingTick++ },
-                            )
-                        }
+
                     }
                 }
             }
@@ -564,7 +588,7 @@ fun LumaSettingsScreen(
 }
 
 @Composable
-private fun RemoteShortcutSettings(onToast: (String) -> Unit) {
+private fun RemoteShortcutSettings(onToast: (String) -> Unit, modifier: Modifier) {
     val context = LocalContext.current
     var enabled by remember(context) { mutableStateOf(shieldShortcutsEnabled(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -573,6 +597,7 @@ private fun RemoteShortcutSettings(onToast: (String) -> Unit) {
 
     LumaSheetRow(
         label = "Open Accessibility Settings",
+        modifier = modifier,
         subtitle = stringResource(R.string.remote_shortcuts_description),
         trailing = if (enabled) "On" else "Off",
         showChevron = true,
