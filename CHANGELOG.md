@@ -2,6 +2,24 @@
 
 All notable changes to Watchtower are documented here. Versions follow [Semantic Versioning](https://semver.org) and notes are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.6.1](https://github.com/jovalle/watchtower/compare/v2.6.0...v2.6.1) (2026-12-05)
+
+### 🐛 Bug Fixes
+
+- **android:** Restore D-pad focus in TV settings ([`87b3010`](https://github.com/jovalle/watchtower/commit/87b3010ec183bf4ea201379210ed3e695ce469a5)) in [#73](https://github.com/jovalle/watchtower/pull/73)
+
+  Give Settings predictable pane navigation, restore focus after dismissing overlays, and keep About actions reachable from the D-pad.
+
+### 🐳 Upgrade
+
+```sh
+docker pull ghcr.io/jovalle/watchtower:2.6.1
+```
+
+**Full Changelog**: [`v2.6.0...v2.6.1`](https://github.com/jovalle/watchtower/compare/v2.6.0...v2.6.1)
+
+<sub>1 commit</sub>
+
 ## [2.6.0](https://github.com/jovalle/watchtower/compare/v2.5.1...v2.6.0) (2026-12-05)
 
 ### 🚀 Features
