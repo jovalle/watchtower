@@ -2,6 +2,24 @@
 
 All notable changes to Watchtower are documented here. Versions follow [Semantic Versioning](https://semver.org) and notes are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.6.0](https://github.com/jovalle/watchtower/compare/v2.5.1...v2.6.0) (2026-12-05)
+
+### 🚀 Features
+
+- **android:** Add GitHub release updater ([`744e4fa`](https://github.com/jovalle/watchtower/commit/744e4fa7bc05fcaf3d980f6306ddd84f737a0284)) in [#72](https://github.com/jovalle/watchtower/pull/72)
+
+  Check stable GitHub releases from Settings and install signed APK updates through the Android package installer.
+
+### 🐳 Upgrade
+
+```sh
+docker pull ghcr.io/jovalle/watchtower:2.6.0
+```
+
+**Full Changelog**: [`v2.5.1...v2.6.0`](https://github.com/jovalle/watchtower/compare/v2.5.1...v2.6.0)
+
+<sub>1 commit · 1 day since v2.5.1</sub>
+
 ## [2.5.1](https://github.com/jovalle/watchtower/compare/v2.5.0...v2.5.1) (2026-12-04)
 
 ### 🐛 Bug Fixes
