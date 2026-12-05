@@ -83,6 +83,7 @@ import io.github.jovalle.watchtower.tv.settings.SubtitleBrightness
 import io.github.jovalle.watchtower.tv.settings.SubtitleMode
 import io.github.jovalle.watchtower.tv.settings.SubtitleSize
 import io.github.jovalle.watchtower.tv.settings.VideoDisplayMode
+import io.github.jovalle.watchtower.tv.update.UpdateRow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
@@ -523,6 +524,11 @@ fun LumaSettingsScreen(
                         )
 
                         Spacer(Modifier.height(10.dp))
+
+                        if (LumaBrand.isOfficialRelease) {
+                            UpdateRow()
+                            Spacer(Modifier.height(10.dp))
+                        }
 
                         // Card 2: Plex Media Server Card
                         AboutTelemetryCard(
