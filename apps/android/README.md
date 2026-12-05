@@ -183,6 +183,12 @@ in the SDK, and create a Google TV AVD first if needed. Set `WATCHTOWER_TV_AVD` 
 use a different installed Google TV AVD. The debug build defaults to discovering
 `https://watchtower.zip`. Set `WATCHTOWER_TV_SERVER_URL` to use a different origin.
 
+### Update from the TV
+
+In the release app, go to **Settings → About → Check for Updates**. Watchtower checks the latest stable GitHub release for a newer signed TV APK. Select **Install Update** when offered. On first use, allow Watchtower to install unknown apps in Android settings, then return and select the update again. Watchtower verifies the download and opens Android’s installer. Confirm the in-place update with the remote.
+
+The installed release must already include the updater. Older builds need one installation of a signed release that includes it.
+
 ### NVIDIA Shield
 
 With the Shield authorized in ADB, run these commands from the repository root.
