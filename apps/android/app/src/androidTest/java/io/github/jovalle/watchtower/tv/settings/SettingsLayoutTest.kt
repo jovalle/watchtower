@@ -1,15 +1,18 @@
 package io.github.jovalle.watchtower.tv.settings
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getBoundsInRoot
@@ -33,6 +36,8 @@ import io.github.jovalle.watchtower.tv.fixtures.fixtureUnavailable
 import io.github.jovalle.watchtower.tv.fixtures.jsonResponse
 import io.github.jovalle.watchtower.tv.luma.screens.LumaSettingsScreen
 import io.github.jovalle.watchtower.tv.luma.theme.LumaTheme
+import io.github.jovalle.watchtower.tv.remote.supportsShieldShortcuts
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -166,6 +171,68 @@ class SettingsLayoutTest {
         }
     }
 
+    @Test fun dpadEntersAndReturnsFromEverySettingsPane() {
+        TvServer().use { fixture ->
+            showSettings(fixture)
+            val routes = mapOf(
+                "My Account" to "Change Server",
+                "General Experience" to "AMOLED Black Canvas",
+                "Player Experience" to "Display Mode",
+                "Video & Audio" to "Local Quality",
+                "Subtitles" to "Subtitle Mode",
+                "About" to "Refresh Live Latency",
+            ) + if (supportsShieldShortcuts(InstrumentationRegistry.getInstrumentation().targetContext)) {
+                mapOf("Remote Shortcuts" to "Open Accessibility Settings")
+            } else {
+                emptyMap()
+            }
+            routes.forEach { (category, entry) ->
+                val categoryRow = action(category).performScrollTo()
+                categoryRow.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+                categoryRow.performKeyInput { pressKey(Key.DirectionRight) }
+                val control = action(entry).assertIsFocused().assertIsDisplayed()
+                control.performKeyInput { pressKey(Key.DirectionLeft) }
+                categoryRow.assertIsFocused().assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test fun aboutRetainsFocusWhenRefreshingWithTheRemote() {
+        val checks = AtomicInteger()
+        TvServer(respond = { request ->
+            if (request.url.encodedPath == "/api/v1/instance") checks.incrementAndGet()
+            null
+        }).use { fixture ->
+            showSettings(fixture, fontScale = 1.3f)
+            val about = action("About").performScrollTo()
+            about.performSemanticsAction(SemanticsActions.RequestFocus)
+            about.performKeyInput { pressKey(Key.DirectionCenter) }
+            val refresh = action("Refresh Live Latency").assertIsFocused().assertIsDisplayed()
+            compose.waitUntil(5_000) { checks.get() == 1 }
+            refresh.performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.waitUntil(5_000) { checks.get() == 2 }
+            refresh.assertIsFocused().assertIsDisplayed()
+            refresh.performKeyInput { pressKey(Key.DirectionLeft) }
+            about.assertIsFocused().assertIsDisplayed()
+        }
+    }
+
+    @Test fun dismissingTheSidebarRestoresTheSelectedCategory() {
+        val sidebarOpen = mutableStateOf(false)
+        TvServer().use { fixture ->
+            showSettings(fixture, onSidebar = { sidebarOpen.value = true }, blocked = { sidebarOpen.value })
+            val about = action("About").performScrollTo()
+            about.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            about.performKeyInput { pressKey(Key.DirectionLeft) }
+            compose.runOnIdle { assertTrue(sidebarOpen.value) }
+            about.assertIsNotFocused()
+            compose.runOnIdle { sidebarOpen.value = false }
+            about.assertIsFocused()
+            about.performKeyInput { pressKey(Key.DirectionRight) }
+            action("Refresh Live Latency").assertIsFocused()
+        }
+    }
+
     private fun showSettings(
         fixture: TvServer,
         fontScale: Float = 1f,
@@ -175,9 +242,15 @@ class SettingsLayoutTest {
         onSignOut: () -> Unit = {},
         onToast: (String) -> Unit = {},
         onSidebar: () -> Unit = {},
+        blocked: () -> Boolean = { false },
     ) {
         compose.setContent {
             var local by remember { mutableStateOf(ProfilePlaybackPrefs()) }
+            val navigationBlocked = blocked()
+            val focusManager = LocalFocusManager.current
+            LaunchedEffect(navigationBlocked) {
+                if (navigationBlocked) focusManager.clearFocus(force = true)
+            }
             DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(fontScale)) {
                 LumaTheme {
                     LumaSettingsScreen(
@@ -188,7 +261,7 @@ class SettingsLayoutTest {
                             onUpdate(it)
                         },
                         onSwitchProfile = onSwitch, onChangeServer = onChangeServer, onSignOut = onSignOut,
-                        onToast = onToast, onOpenSidebar = onSidebar,
+                        onToast = onToast, onOpenSidebar = onSidebar, navigationBlocked = navigationBlocked,
                     )
                 }
             }
