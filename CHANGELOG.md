@@ -2,6 +2,22 @@
 
 All notable changes to Watchtower are documented here. Versions follow [Semantic Versioning](https://semver.org) and notes are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.6.2](https://github.com/jovalle/watchtower/compare/v2.6.1...v2.6.2) (2026-12-06)
+
+### 🐛 Bug Fixes
+
+- **web:** Group hero carousel controls ([`c0079bc`](https://github.com/jovalle/watchtower/commit/c0079bc66b5c2eb6974274dc0f4871d0386caec5))
+
+### 🐳 Upgrade
+
+```sh
+docker pull ghcr.io/jovalle/watchtower:2.6.2
+```
+
+**Full Changelog**: [`v2.6.1...v2.6.2`](https://github.com/jovalle/watchtower/compare/v2.6.1...v2.6.2)
+
+<sub>1 commit · 1 day since v2.6.1</sub>
+
 ## [2.6.1](https://github.com/jovalle/watchtower/compare/v2.6.0...v2.6.1) (2026-12-05)
 
 ### 🐛 Bug Fixes
