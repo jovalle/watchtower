@@ -114,7 +114,7 @@ export function Billboard({
       <div className="z-10 w-full pb-20 pt-[calc(var(--app-header-offset)+1.5rem)] sm:pb-24">
         <Container size="wide">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-            <div className="max-w-xl">
+            <div className="max-w-xl lg:min-w-0">
               <div key={title} className="motion-safe:animate-[billboard-reveal_500ms_ease-out]">
                 {/* Logo or title (fixed min-height prevents slide transitions from shifting metadata/CTAs) */}
                 <div className="mb-3 flex min-h-[3.5rem] items-end sm:mb-4 sm:min-h-[4.5rem]">
@@ -188,7 +188,7 @@ export function Billboard({
 
             {/* Carousel Controls: Prev/Next + Pagination Pills */}
             {hasCarousel && (
-              <div className="flex flex-wrap items-center justify-between gap-3 lg:justify-end">
+              <div className="flex flex-wrap items-center justify-between gap-3 lg:shrink-0 lg:justify-end">
                 <div
                   role="group"
                   aria-label="Featured Slides"
@@ -222,12 +222,12 @@ export function Billboard({
                     );
                   })}
                 </div>
-                <div className="flex shrink-0 items-center gap-2 lg:pointer-events-none lg:absolute lg:inset-x-4 lg:top-1/2 lg:-translate-y-1/2 lg:justify-between">
+                <div className="flex shrink-0 items-center gap-2">
                   <button
                     type="button"
                     onClick={onPreviousSlide}
                     aria-label="Previous Featured Title"
-                    className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white/90 backdrop-blur-sm transition-colors hover:border-white/35 hover:bg-black/70 hover:text-white"
+                    className="flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white/90 backdrop-blur-sm transition-colors hover:border-white/35 hover:bg-black/70 hover:text-white"
                   >
                     <ChevronLeft className="h-5 w-5" aria-hidden="true" />
                   </button>
@@ -235,7 +235,7 @@ export function Billboard({
                     type="button"
                     onClick={onNextSlide}
                     aria-label="Next Featured Title"
-                    className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white/90 backdrop-blur-sm transition-colors hover:border-white/35 hover:bg-black/70 hover:text-white"
+                    className="flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white/90 backdrop-blur-sm transition-colors hover:border-white/35 hover:bg-black/70 hover:text-white"
                   >
                     <ChevronRight className="h-5 w-5" aria-hidden="true" />
                   </button>
