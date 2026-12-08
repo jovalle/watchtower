@@ -2,6 +2,22 @@
 
 All notable changes to Watchtower are documented here. Versions follow [Semantic Versioning](https://semver.org) and notes are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.6.3](https://github.com/jovalle/watchtower/compare/v2.6.2...v2.6.3) (2026-12-08)
+
+### 🐛 Bug Fixes
+
+- **ui:** Use sentence case for questions and statuses ([`03f5ccf`](https://github.com/jovalle/watchtower/commit/03f5ccf29411e419557d632e0fd00f26c20e6c4a))
+
+### 🐳 Upgrade
+
+```sh
+docker pull ghcr.io/jovalle/watchtower:2.6.3
+```
+
+**Full Changelog**: [`v2.6.2...v2.6.3`](https://github.com/jovalle/watchtower/compare/v2.6.2...v2.6.3)
+
+<sub>1 commit · 2 days since v2.6.2</sub>
+
 ## [2.6.2](https://github.com/jovalle/watchtower/compare/v2.6.1...v2.6.2) (2026-12-06)
 
 ### 🐛 Bug Fixes
