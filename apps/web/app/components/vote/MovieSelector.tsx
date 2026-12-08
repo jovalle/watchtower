@@ -322,7 +322,7 @@ export function MovieSelector({
         <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-5 [@media(max-height:480px)]:py-2">
           {(error || searchFetcher.data?.error) && <p role="alert" className="mb-4 text-sm text-red-300">{error || searchFetcher.data?.error}</p>}
           {isLoading ? (
-            <div role="status" aria-label="Loading Movies" className="flex justify-center py-12">
+            <div role="status" aria-label="Loading movies" className="flex justify-center py-12">
               <div className="h-6 w-6 animate-spin rounded-full border-2 border-accent-primary border-t-transparent" />
             </div>
           ) : displayResults.length > 0 ? (
@@ -370,7 +370,7 @@ export function MovieSelector({
             <p className="py-12 text-center text-sm text-foreground-muted">
               {query.length >= 1 && query.length < 2
                 ? "Type at least 2 characters to search"
-                : "No Movies Found"}
+                : "No movies found"}
             </p>
           )}
           {/* Infinite scroll sentinel */}

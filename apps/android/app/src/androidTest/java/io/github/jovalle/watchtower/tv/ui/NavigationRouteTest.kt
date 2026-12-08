@@ -43,21 +43,21 @@ class NavigationRouteTest {
             },
         ).use { fixture ->
             compose.setContent { LumaApp(fixture.graph) }
-            awaitText("Your Library Is Ready")
+            awaitText("Your library is ready")
             action("Open Menu").performClick()
             awaitText("Movies")
             action("Movies").performClick()
             action("Collections").performClick()
-            compose.onNodeWithText("No Collections in Movies").assertIsDisplayed()
+            compose.onNodeWithText("No collections in Movies").assertIsDisplayed()
 
             openSidebarFrom("Recommended")
             action("Requests").performScrollTo().performClick()
-            awaitText("No Requests Here")
+            awaitText("No requests here")
             openSidebarFrom("All")
             action("Series").performScrollTo().performClick()
-            compose.onNodeWithText("No Collections in Movies").assertDoesNotExist()
+            compose.onNodeWithText("No collections in Movies").assertDoesNotExist()
             action("Collections").performClick()
-            compose.onNodeWithText("No Collections in Series").assertIsDisplayed()
+            compose.onNodeWithText("No collections in Series").assertIsDisplayed()
         }
     }
 

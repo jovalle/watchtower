@@ -68,7 +68,7 @@ class RequestTest {
             compose.onNodeWithText("Submit 4K Request").performClick()
             compose.waitUntil(10_000) { toast.get() != null }
 
-            assertEquals("Request Submitted", toast.get())
+            assertEquals("Request submitted", toast.get())
             compose.onNodeWithText("Submit 4K Request").assertDoesNotExist()
             val lookup = server.takeRequest(1, TimeUnit.SECONDS)
             assertEquals("/api/v1/requests/availability", lookup?.url?.encodedPath)

@@ -57,7 +57,7 @@
     <string name="settings_video">Video</string>
     <string name="settings_audio">Audio</string>
     <string name="settings_subtitle_mode">Subtitle Mode</string>
-    <string name="settings_no_devices">No Linked Devices</string>
+    <string name="settings_no_devices">No linked devices</string>
     <string name="settings_speed_05">0.5x</string>
     <string name="settings_speed_075">0.75x</string>
     <string name="settings_speed_125">1.25x</string>

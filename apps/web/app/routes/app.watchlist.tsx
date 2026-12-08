@@ -773,13 +773,13 @@ function WatchlistContent({
         </div>
       </fieldset>
 
-      {pending ? <PosterGridSkeleton label="Loading Your Watchlist" /> : filteredAndSortedItems.length === 0 ? (
+      {pending ? <PosterGridSkeleton label="Loading your watchlist" /> : filteredAndSortedItems.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 text-center">
           <ListVideo className="mb-4 h-16 w-16 text-foreground-muted" />
           <Typography variant="subtitle" className="mb-2">
             {effectiveItems.length === 0
-              ? "Your Watchlist Is Empty"
-              : "No Items Match Your Filters"}
+              ? "Your watchlist is empty"
+              : "No items match your filters"}
           </Typography>
           <Typography
             variant="body"
@@ -805,7 +805,7 @@ function WatchlistContent({
                 className="flex min-h-11 items-center gap-1 rounded-full bg-mango/10 px-2 py-0.5 text-xs text-mango transition-colors hover:bg-mango/20"
               >
                 <RefreshCw className="h-3 w-3" />
-                Update Available
+                Update available
               </button>
             )}
           </div>
@@ -837,7 +837,7 @@ function WatchlistContent({
             >
               <div className="h-6 w-6 animate-spin rounded-full border-2 border-accent-primary border-t-transparent" />
               <span className="ml-3 text-sm text-foreground-muted">
-                Loading More ({filteredAndSortedItems.length - displayedCount}{" "}
+                Loading more ({filteredAndSortedItems.length - displayedCount}{" "}
                 remaining)
               </span>
             </div>

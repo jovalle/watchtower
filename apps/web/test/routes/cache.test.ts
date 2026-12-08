@@ -563,7 +563,7 @@ describe("SettingsPage Artwork Cache panel", () => {
     });
 
     expect(screen.getByRole("button", { name: "Stop Warming" })).toBeInTheDocument();
-    expect(screen.getByText("Warming Catalog Artwork...")).toBeInTheDocument();
+    expect(screen.getByText("Warming catalog artwork...")).toBeInTheDocument();
     expect(screen.getByText("Artwork warming started")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Confirm Clear" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Clear Artwork Cache" })).toBeDisabled();
@@ -588,7 +588,7 @@ describe("SettingsPage Artwork Cache panel", () => {
       await flushAsync();
     });
     expect(screen.getByRole("button", { name: "Warm Artwork Cache" })).toBeInTheDocument();
-    expect(screen.getByText("Warming Complete")).toBeInTheDocument();
+    expect(screen.getByText("Warming complete")).toBeInTheDocument();
 
     const callsAfterDone = fetchMock.mock.calls.length;
     await act(async () => {
@@ -609,7 +609,7 @@ describe("SettingsPage Artwork Cache panel", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Warm Artwork Cache" })).toBeInTheDocument();
     });
-    expect(screen.getByText("Warming Stopped")).toBeInTheDocument();
+    expect(screen.getByText("Warming stopped")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Clear Artwork Cache" })).toBeEnabled();
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/cache",
@@ -629,7 +629,7 @@ describe("SettingsPage Artwork Cache panel", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/cache?scope=images", { method: "DELETE" });
   });
 
-  it("renders title-cased phase headings for seasons/cast, episodes, and failed runs", async () => {
+  it("renders sentence-case phase headings for seasons/cast, episodes, and failed runs", async () => {
     let phase: WarmStatus["phase"] = "seasons_and_cast";
     let running = true;
 
@@ -668,14 +668,14 @@ describe("SettingsPage Artwork Cache panel", () => {
     await act(async () => {
       await flushAsync();
     });
-    expect(screen.getByText("Warming Seasons and Cast...")).toBeInTheDocument();
+    expect(screen.getByText("Warming seasons and cast...")).toBeInTheDocument();
 
     phase = "episodes";
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
       await flushAsync();
     });
-    expect(screen.getByText("Warming Episode Stills...")).toBeInTheDocument();
+    expect(screen.getByText("Warming episode stills...")).toBeInTheDocument();
 
     phase = "error";
     running = false;
@@ -683,7 +683,7 @@ describe("SettingsPage Artwork Cache panel", () => {
       await vi.advanceTimersByTimeAsync(2000);
       await flushAsync();
     });
-    expect(screen.getByText("Warming Failed")).toBeInTheDocument();
+    expect(screen.getByText("Warming failed")).toBeInTheDocument();
     expect(screen.getByText("Upstream failure")).toBeInTheDocument();
   });
 
@@ -794,7 +794,7 @@ describe("SettingsPage Artwork Cache panel", () => {
     await act(async () => {
       await flushAsync();
     });
-    expect(screen.getByText("Warming Catalog Artwork...")).toBeInTheDocument();
+    expect(screen.getByText("Warming catalog artwork...")).toBeInTheDocument();
 
     // Advance 2000ms -> first poll starts and stays pending
     await act(async () => {
@@ -838,13 +838,13 @@ describe("SettingsPage Artwork Cache panel", () => {
     await act(async () => {
       await flushAsync();
     });
-    expect(screen.getByText("Warming Stopped")).toBeInTheDocument();
+    expect(screen.getByText("Warming stopped")).toBeInTheDocument();
 
     await act(async () => {
       resolveStalePoll?.(makeStatsResponse({ running: true, phase: "catalog", completed: 99 }));
       await flushAsync();
     });
-    expect(screen.getByText("Warming Stopped")).toBeInTheDocument();
+    expect(screen.getByText("Warming stopped")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Warm Artwork Cache" })).toBeInTheDocument();
 
     // Verify 403 during active polling stops polling cleanly and surfaces error
@@ -986,7 +986,7 @@ describe("SettingsPage Artwork Cache panel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Warm Artwork Cache" }));
     await waitFor(() => {
-      expect(screen.getByText("Warming Failed")).toBeInTheDocument();
+      expect(screen.getByText("Warming failed")).toBeInTheDocument();
     });
     expect(screen.getByRole("alert")).toHaveTextContent("Plex server is not configured");
     expect(screen.queryByText("Artwork warming started")).not.toBeInTheDocument();

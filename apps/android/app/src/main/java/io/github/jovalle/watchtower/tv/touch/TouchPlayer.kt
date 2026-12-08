@@ -466,7 +466,7 @@ internal fun TouchPlayer(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text(
-                            "Playback Error",
+                            "Playback error",
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -640,7 +640,7 @@ internal fun TouchPlayer(
                 ) {
                     val status = when {
                         state.terminalRoom -> state.roomMessage ?: "This room has ended."
-                        room?.status == RoomConnectionStatus.RECONNECTING -> "Reconnecting to Room…"
+                        room?.status == RoomConnectionStatus.RECONNECTING -> "Reconnecting to room…"
                         activeRoom?.isHost == false && activeRoom.snapshot?.policy?.controlMode == "host_only" ->
                             "The host controls playback."
                         else -> state.roomMessage

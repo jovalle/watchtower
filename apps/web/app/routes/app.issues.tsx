@@ -241,7 +241,7 @@ export default function IssuesPage() {
           {!items.length && (
             <div className="rounded-xl border border-border-subtle bg-background-secondary px-5 py-10 text-center">
               <MessageSquare aria-hidden="true" className="mx-auto mb-3 size-6 text-foreground-muted" />
-              <h3 className="text-lg font-semibold">{filter === "all" ? "No Issues Reported" : "No Matching Issues"}</h3>
+              <h3 className="text-lg font-semibold">{filter === "all" ? "No issues reported" : "No matching issues"}</h3>
               <p className="mt-1 text-sm text-foreground-secondary">{filter === "all" ? "Issues you report will appear here." : "Choose another status to see more issues."}</p>
             </div>
           )}

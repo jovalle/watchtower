@@ -97,9 +97,9 @@ internal fun LumaRoomChat(room: RoomUiState, qrUrl: String?, onMarkRead: () -> U
         ) {
             if (qrUrl != null) item(key = "invite") {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LumaQrCode(value = qrUrl, contentDescription = "Scan to Chat on Phone", size = 64.dp)
+                    LumaQrCode(value = qrUrl, contentDescription = "Scan to chat on phone", size = 64.dp)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Scan to Chat & Join", style = LumaType.NavLabel)
+                        Text("Scan to chat & join", style = LumaType.NavLabel)
                         room.invitation?.shortCode?.let { code ->
                             Text(RoomProtocol.formatRoomCode(code), style = LumaType.ShelfTitle.copy(color = LumaColors.Gold))
                         }

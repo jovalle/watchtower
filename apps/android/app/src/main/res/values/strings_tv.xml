@@ -1,5 +1,5 @@
 <resources>
-    <string name="tv_exit_confirmation">Exit App?</string>
+    <string name="tv_exit_confirmation">Exit app?</string>
     <string name="tv_keep_watching">Keep Watching</string>
     <string name="tv_exit_confirm">Exit App</string>
     <string name="tv_requests">Requests</string>
@@ -11,11 +11,11 @@
     <string name="discover_movies">Movies</string>
     <string name="discover_series">Series</string>
     <string name="discover_upcoming">Upcoming</string>
-    <string name="discover_empty">No Discover Titles Available</string>
+    <string name="discover_empty">No Discover titles available</string>
     <string name="discover_disabled">Discovery is disabled in Settings.</string>
     <string name="discover_in_library">In Library</string>
     <string name="discover_requestable">Requestable</string>
-    <string name="notifications_empty">No Notifications Yet</string>
+    <string name="notifications_empty">No notifications yet</string>
     <string name="notifications_empty_description">Updates to your requests will appear here.</string>
     <string name="notifications_mark_all_read">Mark All Read</string>
     <string name="issue_add_comment">Add Comment</string>
@@ -28,7 +28,7 @@
     <string name="request_select_seasons">Select Seasons</string>
     <string name="lists_tab">Lists</string>
     <string name="lists_new">New List</string>
-    <string name="lists_empty">No Lists Yet</string>
+    <string name="lists_empty">No lists yet</string>
     <string name="lists_empty_description">Create a List to organize movies and series across your server.</string>
     <string name="lists_title_hint">List Name…</string>
     <string name="lists_visibility_private">Private</string>
@@ -64,7 +64,7 @@
     <string name="tv_avatar_plum">Plum</string>
     <string name="tv_avatar_gold">Gold</string>
     <string name="tv_save_profile">Save Profile</string>
-    <string name="tv_back_to_top_hint">Press Back for Top</string>
+    <string name="tv_back_to_top_hint">Press Back for top</string>
     <string name="tv_quick_actions">Quick Actions</string>
     <string name="tv_next_up">Next Up</string>
     <string name="tv_in_sync">In Sync</string>

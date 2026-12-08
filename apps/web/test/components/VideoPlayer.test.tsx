@@ -440,12 +440,12 @@ it("stops the session on document exit even when React does not unmount", async 
 
 it("covers the browser's native buffering indicator with one opaque loading status", () => {
   render(<VideoPlayer src="/api/plex/hls/42/start.m3u8" title="Example" ratingKey="42" />);
-  const loading = screen.getByRole("status", { name: "Loading Video" });
+  const loading = screen.getByRole("status", { name: "Loading video" });
   expect(loading).toHaveClass("bg-black");
   fireEvent.playing(screen.getByLabelText("Video player: Example"));
-  expect(screen.queryByRole("status", { name: "Loading Video" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("status", { name: "Loading video" })).not.toBeInTheDocument();
   fireEvent.waiting(screen.getByLabelText("Video player: Example"));
-  expect(screen.getAllByRole("status", { name: "Loading Video" })).toHaveLength(1);
+  expect(screen.getAllByRole("status", { name: "Loading video" })).toHaveLength(1);
 });
 
 it("retries a rejected watched report on the next completion event and stops after success", async () => {

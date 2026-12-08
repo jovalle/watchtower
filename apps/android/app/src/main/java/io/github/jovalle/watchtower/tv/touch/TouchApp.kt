@@ -534,7 +534,7 @@ private fun TouchPairingScreen(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
-                        Text("Requesting Link Code…", style = MaterialTheme.typography.titleMedium)
+                        Text("Requesting link code…", style = MaterialTheme.typography.titleMedium)
                     }
                 }
                 is PairingState.Waiting -> {
@@ -584,7 +584,7 @@ private fun TouchPairingScreen(
                                 maxLines = 1,
                             )
                             Text(
-                                if (copied) "Copied to Clipboard" else "Tap to Copy Code",
+                                if (copied) "Copied to clipboard" else "Tap to copy code",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (copied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -620,7 +620,7 @@ private fun TouchPairingScreen(
                             ) {
                                 LumaQrCode(
                                     value = current.verificationUriComplete,
-                                    contentDescription = "Scan to Link This Device",
+                                    contentDescription = "Scan to link this device",
                                     size = 196.dp,
                                 )
                                 Text(
@@ -644,7 +644,7 @@ private fun TouchPairingScreen(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
-                        Text("Signing In…", style = MaterialTheme.typography.titleMedium)
+                        Text("Signing in…", style = MaterialTheme.typography.titleMedium)
                     }
                 }
                 PairingState.Denied -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -945,7 +945,7 @@ private fun TouchSignedIn(
     pendingSwitch?.let { accept ->
         AlertDialog(
             onDismissRequest = { pendingSwitch = null },
-            title = { Text("Switch Watch Together Rooms?") },
+            title = { Text("Switch Watch Together rooms?") },
             text = { Text("You can be in one room at a time. Joining will leave your current room.") },
             confirmButton = { TextButton(onClick = { pendingSwitch = null; accept() }) { Text("Leave and Join") } },
             dismissButton = { TextButton(onClick = { pendingSwitch = null }) { Text("Stay in Current Room") } },

@@ -47,12 +47,12 @@ class SeerrInboxScreenTest {
             if (request.url.encodedPath == "/api/v1/requests") requests() else null
         }).use { fixture ->
             showRequests(fixture)
-            awaitText("No Requests Here")
+            awaitText("No requests here")
             val all = tab("All")
             all.assertIsDisplayed().performSemanticsAction(SemanticsActions.RequestFocus)
                 .performKeyInput { pressKey(Key.DirectionRight) }
             tab("Pending").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
-            compose.onNodeWithText("No Requests Here").assertIsDisplayed()
+            compose.onNodeWithText("No requests here").assertIsDisplayed()
             assertEquals("all", fixture.server.takeRequest(5, TimeUnit.SECONDS)?.url?.queryParameter("filter"))
             assertEquals("pending", fixture.server.takeRequest(5, TimeUnit.SECONDS)?.url?.queryParameter("filter"))
         }
@@ -161,7 +161,7 @@ class SeerrInboxScreenTest {
     @Test fun unconfiguredIntegrationHidesItsDestinationsAndKeepsSettingsAvailable() {
         TvServer().use { fixture ->
             compose.setContent { LumaApp(fixture.graph) }
-            awaitText("Your Library Is Ready")
+            awaitText("Your library is ready")
             action("Open Menu").performClick()
             action("Requests").assertDoesNotExist()
             action("Issues").assertDoesNotExist()

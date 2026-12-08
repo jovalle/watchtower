@@ -42,7 +42,7 @@ export default function WatchTogetherHistoryPage() {
         <div className="max-w-xl rounded-xl border border-border-subtle bg-background-secondary p-8 text-center">
           <MessageSquare className="mx-auto h-8 w-8 text-foreground-muted" />
           <h2 className="mt-3 text-lg font-semibold text-foreground-primary">
-            No Archived Showings Yet
+            No archived showings yet
           </h2>
           <p className="mt-1.5 text-sm text-foreground-muted">
             When a Watch Together session ends, its chat transcript is saved here for participants and the server owner.

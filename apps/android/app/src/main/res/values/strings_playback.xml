@@ -69,8 +69,8 @@
     <string name="player_episode_number">S%1$d E%2$d</string>
     <string name="player_video_surface">Video Playback</string>
     <string name="player_seek">Playback Position</string>
-    <string name="player_no_audio_tracks">No Audio Tracks</string>
-    <string name="player_no_quality_options">No Quality Options</string>
+    <string name="player_no_audio_tracks">No audio tracks</string>
+    <string name="player_no_quality_options">No quality options</string>
     <string name="player_advanced">Advanced</string>
     <string name="player_auto_play">Auto Play</string>
     <string name="player_playback_speed">Playback Speed</string>
@@ -102,7 +102,7 @@
     <string name="player_skip_credits">Skip Credits</string>
     <string name="player_watch_credits">Watch Credits</string>
     <string name="player_chapters">Chapters</string>
-    <string name="player_no_chapters">No Chapters Available</string>
+    <string name="player_no_chapters">No chapters available</string>
     <string name="player_subtitle_offset">Subtitle Offset</string>
     <string name="player_subtitle_offset_value">%1$s ms</string>
     <string name="player_subtitle_offset_reset">Reset Offset</string>

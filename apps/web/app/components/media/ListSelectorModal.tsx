@@ -181,7 +181,7 @@ export function ListSelectorModal({
       {/* Content */}
       <div className="max-h-[300px] overflow-y-auto">
         {isLoading && (
-          <div role="status" aria-label="Loading Playlists" className="flex items-center justify-center py-8">
+          <div role="status" aria-label="Loading playlists" className="flex items-center justify-center py-8">
             <Loader2 className="h-6 w-6 animate-spin text-mango" />
           </div>
         )}

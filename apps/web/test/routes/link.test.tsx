@@ -80,7 +80,7 @@ it("opens a dedicated confirmation page that remains available on reload", async
     { path: "/app/link/success", element: <DeviceLinkedPage />, loader: loadConfirmation },
   ], { initialEntries: ["/app/link/success"] });
   render(<RouterProvider router={router} />);
-  expect(await screen.findByRole("heading", { name: "Device Linked" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Device linked" })).toBeVisible();
   expect(screen.getByText("Living Room SHIELD")).toBeVisible();
   expect(screen.queryByRole("textbox", { name: "Device Link Code" })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Link Another Device" })).toHaveAttribute("href", linkPath);

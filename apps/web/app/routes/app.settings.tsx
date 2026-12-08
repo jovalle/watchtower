@@ -210,17 +210,17 @@ function formatMegabytes(bytes: number): string {
 function formatWarmPhase(phase: WarmPhase): string {
   switch (phase) {
     case "catalog":
-      return "Warming Catalog Artwork...";
+      return "Warming catalog artwork...";
     case "seasons_and_cast":
-      return "Warming Seasons and Cast...";
+      return "Warming seasons and cast...";
     case "episodes":
-      return "Warming Episode Stills...";
+      return "Warming episode stills...";
     case "done":
-      return "Warming Complete";
+      return "Warming complete";
     case "stopped":
-      return "Warming Stopped";
+      return "Warming stopped";
     case "error":
-      return "Warming Failed";
+      return "Warming failed";
     case "idle":
     default:
       return "Idle";

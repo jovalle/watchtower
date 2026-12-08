@@ -359,7 +359,7 @@ internal fun TouchRooms(
                                                 )
                                             }
                                             Text(
-                                                if (copiedCode) "Copied" else "Tap to Copy",
+                                                if (copiedCode) "Copied" else "Tap to copy",
                                                 style = MaterialTheme.typography.labelLarge,
                                                 color = if (copiedCode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
@@ -483,7 +483,7 @@ internal fun TouchRooms(
 
     if (confirmEnd) AlertDialog(
         onDismissRequest = { confirmEnd = false },
-        title = { Text("End Room for Everyone?") },
+        title = { Text("End room for everyone?") },
         text = { Text("Everyone will leave the room and shared playback will stop.") },
         confirmButton = { TextButton(onClick = { confirmEnd = false; onEnd() }) { Text("End Room for Everyone") } },
         dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("Keep Room") } },
@@ -574,8 +574,8 @@ private fun TouchParticipants(snapshot: RoomSnapshot, imageLoader: ImageLoader) 
 @Composable
 private fun RoomFeedback(room: RoomUiState, message: String? = null) {
     val status = when (room.status) {
-        RoomConnectionStatus.CONNECTING -> "Connecting to Room…"
-        RoomConnectionStatus.RECONNECTING -> "Reconnecting to Room…"
+        RoomConnectionStatus.CONNECTING -> "Connecting to room…"
+        RoomConnectionStatus.RECONNECTING -> "Reconnecting to room…"
         else -> null
     }
     status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }

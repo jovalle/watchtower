@@ -1210,7 +1210,7 @@ private fun LumaPlayerContent(
             LumaFloatingSheet(
                 title = "Room Options",
                 subtitle = "${snap.participants.size} watching",
-                badges = listOf((if (snap.policy.controlMode == "host_only") "Host-Only" else "Everyone Controls") to LumaColors.Gold),
+                badges = listOf((if (snap.policy.controlMode == "host_only") "Host-Only" else "Everyone controls") to LumaColors.Gold),
                 width = 430.dp,
                 onDismiss = { controller.toggleRoomPanel() },
             ) {
@@ -1424,7 +1424,7 @@ private fun LumaPlayerContent(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("Playback Error", style = LumaType.ScreenTitle)
+                    Text("Playback error", style = LumaType.ScreenTitle)
                     Text(err, style = LumaType.Meta)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         LumaPillButton(

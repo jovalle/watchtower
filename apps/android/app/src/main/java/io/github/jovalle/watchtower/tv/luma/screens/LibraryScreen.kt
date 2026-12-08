@@ -490,7 +490,7 @@ fun LumaLibraryScreen(
                         }
                     } else if (collections.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("No Collections in $sectionTitle", style = LumaType.Meta)
+                            Text("No collections in $sectionTitle", style = LumaType.Meta)
                         }
                     } else {
                         LazyVerticalGrid(
@@ -534,7 +534,7 @@ fun LumaLibraryScreen(
                         }
                     } else if (playlists.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("No Playlists Yet", style = LumaType.Meta)
+                            Text("No playlists yet", style = LumaType.Meta)
                         }
                     } else {
                         LazyVerticalGrid(
@@ -591,7 +591,7 @@ fun LumaLibraryScreen(
                         }
                     } else if (genres.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("No Categories Available", style = LumaType.Meta)
+                            Text("No categories available", style = LumaType.Meta)
                         }
                     } else {
                         LazyVerticalGrid(

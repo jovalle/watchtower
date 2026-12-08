@@ -68,9 +68,9 @@ import io.github.jovalle.watchtower.tv.api.WatchtowerApi
 import kotlinx.coroutines.launch
 
 private enum class IssueFilter(val value: String, val label: String, val emptyLabel: String) {
-    ALL("all", "All", "No Issues Reported"),
-    OPEN("open", "Open", "No Open Issues"),
-    RESOLVED("resolved", "Resolved", "No Resolved Issues"),
+    ALL("all", "All", "No issues reported"),
+    OPEN("open", "Open", "No open issues"),
+    RESOLVED("resolved", "Resolved", "No resolved issues"),
 }
 
 private fun issueTypeLabel(type: Int): String = when (type) {
@@ -148,7 +148,7 @@ internal fun TouchIssues(api: WatchtowerApi, session: SessionSnapshot, imageLoad
                         IssueMessage("Seerr Profile Needed", "This Plex profile isn’t linked to Seerr.")
                     }
                     code == "feature_unavailable" -> item {
-                        IssueMessage("Issues Unavailable", "Seerr isn’t configured on this server.")
+                        IssueMessage("Issues unavailable", "Seerr isn’t configured on this server.")
                     }
                     failure != null && requestedPage == 1 -> item {
                         IssueMessage("Unable to Load Issues", "Try again to refresh the issue list.") { refresh++ }

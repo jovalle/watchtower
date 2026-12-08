@@ -12,11 +12,11 @@
     <string name="services_issue_details">Issue Details</string>
     <string name="services_requests_description">Track the movies and series you have requested.</string>
     <string name="services_issues_description">Review reported playback and library issues.</string>
-    <string name="services_unavailable">Seerr Is Not Configured</string>
+    <string name="services_unavailable">Seerr is not configured</string>
     <string name="services_unavailable_description">Ask the server owner to configure Seerr in Watchtower’s web settings, then reconnect this TV.</string>
-    <string name="services_no_requests">No Requests Here</string>
+    <string name="services_no_requests">No requests here</string>
     <string name="services_no_requests_description">Requested titles will appear here. Try another filter or request a missing title from Search.</string>
-    <string name="services_no_issues">No Issues Here</string>
+    <string name="services_no_issues">No issues here</string>
     <string name="services_no_issues_description">Reports matching this filter will appear here. You can report an issue from a title’s details.</string>
     <string name="services_loading">Loading</string>
     <string name="services_retry">Try Again</string>

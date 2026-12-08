@@ -125,11 +125,11 @@ export function PlayerWatchTogetherSidebar({
               <QrCode
                 value={chatUrl}
                 size={84}
-                label="Scan to Join Watch Together Chat"
+                label="Scan to join Watch Together chat"
               />
               <div className="min-w-0 flex-1 space-y-1">
                 <p className="text-[11px] font-medium text-foreground-muted">
-                  Scan to Chat on Phone
+                  Scan to chat on phone
                 </p>
                 {formattedCode && (
                   <p className="font-mono text-base font-bold tracking-widest text-accent-primary">
@@ -159,7 +159,7 @@ export function PlayerWatchTogetherSidebar({
                 ) : (
                   <Copy className="h-3.5 w-3.5" />
                 )}
-                {copiedLink ? "Copied Link" : "Copy Invite Link"}
+                {copiedLink ? "Copied link" : "Copy Invite Link"}
               </button>
             )}
 
@@ -200,8 +200,8 @@ export function PlayerWatchTogetherSidebar({
               >
                 <Shield className="h-3.5 w-3.5 text-accent-primary" />
                 {snapshot.policy.controlMode === "host_only"
-                  ? "Host-Only Controls"
-                  : "Everyone Can Control"}
+                  ? "Host-only controls"
+                  : "Everyone can control"}
               </button>
             )}
 
@@ -238,13 +238,13 @@ export function WatchTogetherPlaybackStatus({ room }: { room: ReturnType<typeof 
   const actionClass = "min-h-11 rounded-full bg-mango px-3 font-semibold text-black hover:bg-mango-hover";
   let status: string;
   if (phase === "playing") status = "Playback has drifted.";
-  else if (sync?.stage === "capturing") status = "Confirming Where Everyone Paused…";
+  else if (sync?.stage === "capturing") status = "Confirming where everyone paused…";
   else if (sync?.needsPosition) status = "No playback position could be confirmed. The host can choose where to resume.";
   else if (decision) status = "Playback is paused after a failed restart.";
   else if (unreadyNames.length) status = `Waiting for ${unreadyNames.join(", ")} to sync…`;
-  else if (preparing) status = "Syncing Playback…";
-  else if (canControlPlayback) status = "Everyone Is Ready";
-  else status = "Waiting for Host to Start…";
+  else if (preparing) status = "Syncing playback…";
+  else if (canControlPlayback) status = "Everyone is ready";
+  else status = "Waiting for host to start…";
 
   return (
     <div className="absolute left-1/2 top-16 z-[51] flex w-max max-w-[calc(100%_-_2rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-xl bg-black/90 px-4 py-2 text-center text-xs font-medium text-white shadow-xl ring-1 ring-white/15 backdrop-blur-md">

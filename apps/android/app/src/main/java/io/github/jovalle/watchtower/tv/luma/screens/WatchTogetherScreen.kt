@@ -221,7 +221,7 @@ fun LumaWatchTogetherScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Text("No Active Rooms Right Now", style = LumaType.ShelfTitle)
+                                    Text("No active rooms right now", style = LumaType.ShelfTitle)
                                     Text(
                                         text = "Open any movie or episode and select Watch Together to invite friends on $serverName.",
                                         style = LumaType.Meta,
@@ -456,7 +456,7 @@ fun LumaWatchTogetherScreen(
                     scope.launch {
                         if (rooms.endRoom()) {
                             onRefreshRooms()
-                            onToast("Watch Together Ended")
+                            onToast("Watch Together ended")
                         } else onToast("Unable to end Watch Together.")
                     }
                 })
@@ -594,7 +594,7 @@ fun LumaWatchTogetherFriendPicker(
 
             LumaDivider(color = LumaColors.BorderHairline, modifier = Modifier.padding(vertical = 6.dp))
             LumaSwitchRow(
-                label = "Everyone Can Control Playback",
+                label = "Everyone can control playback",
                 subtitle = "Turn off to limit controls to the host.",
                 checked = anyoneCanControl,
                 onToggle = { anyoneCanControl = !anyoneCanControl },
@@ -609,7 +609,7 @@ fun LumaWatchTogetherFriendPicker(
 
         Spacer(Modifier.height(10.dp))
         LumaPillButton(
-            label = if (creating) "Starting Lobby…" else if (selectedFriendIds.isEmpty()) "Start Lobby" else "Invite ${selectedFriendIds.size} & Start Lobby",
+            label = if (creating) "Starting lobby…" else if (selectedFriendIds.isEmpty()) "Start Lobby" else "Invite ${selectedFriendIds.size} & Start Lobby",
             iconRes = R.drawable.symbol_play,
             primary = true,
             enabled = !creating,

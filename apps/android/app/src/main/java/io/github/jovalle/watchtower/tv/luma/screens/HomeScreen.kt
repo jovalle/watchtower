@@ -171,7 +171,7 @@ fun LumaHomeScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("Your Library Is Ready", style = LumaType.ScreenTitle)
+                    Text("Your library is ready", style = LumaType.ScreenTitle)
                     Text("Browse Movies, Series, or Discover from the sidebar.", style = LumaType.Meta)
                     LumaPillButton("Open Menu", onClick = onOpenSidebar, primary = true)
                 }

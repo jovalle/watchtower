@@ -79,7 +79,7 @@ internal fun TouchCastButton(
 
 @Composable
 internal fun TouchCastBar(caster: WatchtowerCast, state: CastUiState, imageLoader: ImageLoader) {
-    val title = state.item?.title ?: if (state.isLoading) "Connecting to Playback…" else return
+    val title = state.item?.title ?: if (state.isLoading) "Connecting to playback…" else return
     var expanded by remember { mutableStateOf(false) }
     var scrub by remember(state.item?.ratingKey) { mutableStateOf<Float?>(null) }
     val chevronRotation by animateFloatAsState(if (expanded) 180f else 0f, label = "Cast Expand")

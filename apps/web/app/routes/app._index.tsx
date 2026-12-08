@@ -791,7 +791,7 @@ export default function AppIndex() {
             ))}
           </MediaRow>
         ))}
-        <Suspense fallback={<MediaRowSkeleton label="Loading Recommendations" />}>
+        <Suspense fallback={<MediaRowSkeleton label="Loading recommendations" />}>
           <Await
             resolve={extraRows}
             errorElement={<p role="alert">Could not load recommendations.</p>}

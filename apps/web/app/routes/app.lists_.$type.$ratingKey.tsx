@@ -270,7 +270,7 @@ export default function ListDetailPage() {
       {items.length === 0 && !partial ? (
         <div className="flex flex-col items-center justify-center py-20 text-center">
           <Typography variant="subtitle" className="mb-2">
-            This {listType === "playlist" ? "Playlist" : "Collection"} Is Empty
+            This {listType === "playlist" ? "playlist" : "collection"} is empty
           </Typography>
           <Typography variant="body" className="text-foreground-secondary">
             Add items to this {listType} in Plex to see them here.

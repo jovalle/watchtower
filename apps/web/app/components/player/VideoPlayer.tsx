@@ -2069,7 +2069,7 @@ export function VideoPlayer({
             onClick={() => void wt.resumeAfterAutoplayBlock()}
             className="rounded-lg bg-mango px-6 py-3 text-base font-semibold text-black shadow-xl hover:bg-mango-hover"
           >
-            Click to Join Sync
+            Click to join sync
           </button>
         </div>
       )}
@@ -2125,7 +2125,7 @@ export function VideoPlayer({
         <div
           className="absolute inset-0 z-40 bg-black"
           role="status"
-          aria-label="Loading Video"
+          aria-label="Loading video"
         >
           {/* Back button always accessible during loading */}
           <div className="absolute left-0 top-0 p-4 pt-safe pl-safe">

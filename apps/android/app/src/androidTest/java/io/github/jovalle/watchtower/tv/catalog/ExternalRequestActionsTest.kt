@@ -62,7 +62,7 @@ class ExternalRequestActionsTest {
             compose.waitFor(action("Season 3"))
             compose.onNode(action("Season 1")).assertTextContains("Available")
             compose.onNode(action("Submit Request")).performScrollTo().performClick()
-            compose.waitUntil(10_000) { toast.get() == "Request Submitted" }
+            compose.waitUntil(10_000) { toast.get() == "Request submitted" }
 
             val availabilityRequest = fixture.awaitRequest("requests/availability")
             assertEquals("tv", availabilityRequest.url.queryParameter("type"))

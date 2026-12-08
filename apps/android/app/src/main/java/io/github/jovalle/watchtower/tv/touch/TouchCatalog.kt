@@ -879,7 +879,7 @@ internal fun TouchWatchlist(
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }
-                        Text("Your Watchlist Is Empty", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                        Text("Your watchlist is empty", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                         Text(
                             "Save movies and series from any title page to find them here.",
                             style = MaterialTheme.typography.bodyMedium,
@@ -1112,7 +1112,7 @@ internal fun TouchLibrary(
                                             if (cursor != null) item(span = { GridItemSpan(maxLineSpan) }, key = "paging") {
                                                 val message = error
                                                 if (message == null) Text(
-                                                    "Loading More Titles…",
+                                                    "Loading more titles…",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
@@ -1318,7 +1318,7 @@ internal fun TouchSearch(
                     val external = results.external.mapNotNull(MediaSummary::toTouchDiscovery).distinctBy { it.type to it.tmdbId }
                     if (movies.isEmpty() && series.isEmpty() && external.isEmpty()) {
                         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("No Results", style = MaterialTheme.typography.titleMedium)
+                            Text("No results", style = MaterialTheme.typography.titleMedium)
                             Text("No titles match “$term”.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     } else LazyVerticalGrid(
@@ -1346,7 +1346,7 @@ internal fun TouchSearch(
                         }
                         if (external.isNotEmpty()) {
                             item("discover", span = { GridItemSpan(maxLineSpan) }) {
-                                Text("Outside Your Library", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+                                Text("Outside your library", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
                             }
                             items(external, key = { "discover:${it.type}:${it.tmdbId}" }) { media ->
                                 val note = listOfNotNull(media.year?.toString(), if (media.type == "show") "Series" else "Movie")
@@ -2108,7 +2108,7 @@ private fun TouchDetailsContent(
                                 val request = WatchlistMutationRequest(ratingKey = mediaKey, plexGuid = null)
                                 if (inWatchlist) api.removeFromWatchlist(session, request) else api.addToWatchlist(session, request)
                                 watchlist = !inWatchlist
-                                if (inWatchlist) "Removed from Watchlist." else "Added to Watchlist."
+                                if (inWatchlist) "Removed from watchlist." else "Added to watchlist."
                             }
                         },
                     )
@@ -2306,7 +2306,7 @@ private fun TouchDetailsContent(
             when {
                 loadingEpisodes -> item("episodes-loading") {
                     Text(
-                        "Loading Episodes…",
+                        "Loading episodes…",
                         Modifier.padding(horizontal = 20.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

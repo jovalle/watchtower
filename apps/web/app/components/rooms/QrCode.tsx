@@ -15,7 +15,7 @@ export interface QrCodeProps {
 export function QrCode({
   value,
   size = 160,
-  label = "Scan QR Code",
+  label = "Scan QR code",
   className = "",
 }: QrCodeProps) {
   const pathData = useMemo(() => {

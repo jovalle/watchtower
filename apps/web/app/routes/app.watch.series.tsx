@@ -588,7 +588,7 @@ export default function TVShowsPage() {
             onYearFilter={handleYearFilter}
           />
 
-          {isLoading && <p role="status" className="sr-only">Loading Series</p>}
+          {isLoading && <p role="status" className="sr-only">Loading series</p>}
 
           {(watchlist.error || actionError) && <p role="alert" className="my-4 text-red-400">{watchlist.error || actionError}</p>}
           {/* Empty State */}
@@ -596,7 +596,7 @@ export default function TVShowsPage() {
             <div className="mt-8 flex flex-col items-center justify-center py-16 text-center">
               <Tv className="mb-4 h-16 w-16 text-foreground-muted" />
               <p className="mb-2 text-lg font-medium text-foreground-primary">
-                No Series Found
+                No series found
               </p>
               <p className="text-foreground-secondary">
                 {!libraryKey

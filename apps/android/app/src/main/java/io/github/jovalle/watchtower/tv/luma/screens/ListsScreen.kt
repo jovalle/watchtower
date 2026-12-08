@@ -204,7 +204,7 @@ fun LumaListsScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Text("This List Is Empty", style = LumaType.ShelfTitle)
+                        Text("This list is empty", style = LumaType.ShelfTitle)
                         Spacer(Modifier.height(6.dp))
                         Text("Add titles from any details page.", style = LumaType.Meta)
                     }
@@ -295,7 +295,7 @@ fun LumaListsScreen(
                     }
                 } else if (playlistItems.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("This Playlist Is Empty", style = LumaType.ShelfTitle)
+                        Text("This playlist is empty", style = LumaType.ShelfTitle)
                     }
                 } else {
                     LazyVerticalGrid(
@@ -385,7 +385,7 @@ fun LumaListsScreen(
                         }
                     } else if (watchlist?.items.isNullOrEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Your Watchlist Is Empty", style = LumaType.ShelfTitle)
+                            Text("Your watchlist is empty", style = LumaType.ShelfTitle)
                         }
                     } else {
                         LazyVerticalGrid(
@@ -449,7 +449,7 @@ fun LumaListsScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
-                            Text("No Watchtower Lists Yet", style = LumaType.ShelfTitle)
+                            Text("No Watchtower lists yet", style = LumaType.ShelfTitle)
                             Spacer(Modifier.height(10.dp))
                             LumaPillButton("Create List", iconRes = R.drawable.symbol_plus, primary = true, onClick = { showCreateListSheet = true })
                         }
@@ -497,7 +497,7 @@ fun LumaListsScreen(
                         }
                     } else if (playlists.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("No Playlists Yet", style = LumaType.ShelfTitle)
+                            Text("No playlists yet", style = LumaType.ShelfTitle)
                         }
                     } else {
                         LazyVerticalGrid(
@@ -551,7 +551,7 @@ fun LumaListsScreen(
                                     .onSuccess {
                                         openedList = null
                                         lists = lists.filterNot { it.listId == targetList.listId }
-                                        onToast("List Deleted")
+                                        onToast("List deleted")
                                     }
                                     .onFailure { onToast("Couldn't delete list.") }
                             }

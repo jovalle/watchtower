@@ -243,7 +243,7 @@ export default function WatchTogetherLobbyPage() {
               <div className="min-w-0 flex-1 space-y-3">
                 <div>
                   <span className="inline-flex items-center rounded-full bg-accent-primary/15 px-2.5 py-0.5 text-xs font-semibold text-accent-primary">
-                    {snapshot.phase === "lobby" ? "Waiting to Start" : "Watch Together Is Active"}
+                    {snapshot.phase === "lobby" ? "Waiting to start" : "Watch Together is active"}
                   </span>
                   <h2 className="mt-1.5 truncate text-xl font-bold text-foreground-primary">
                     {nowPlaying?.title ?? "Watch Together"}
@@ -272,7 +272,7 @@ export default function WatchTogetherLobbyPage() {
                       ) : (
                         <Copy className="h-4 w-4" />
                       )}
-                      {copiedLink ? "Copied Invite Link" : "Copy Invite Link"}
+                      {copiedLink ? "Copied invite link" : "Copy Invite Link"}
                     </button>
                   )}
                   {chatUrl && (
@@ -290,7 +290,7 @@ export default function WatchTogetherLobbyPage() {
                       ) : (
                         <Copy className="h-4 w-4" />
                       )}
-                      {copiedChat ? "Copied Chat Link" : "Copy Chat Link"}
+                      {copiedChat ? "Copied chat link" : "Copy Chat Link"}
                     </button>
                   )}
                 </div>
@@ -312,8 +312,8 @@ export default function WatchTogetherLobbyPage() {
                   >
                     <Shield className="h-3.5 w-3.5" />
                     {snapshot.policy.controlMode === "host_only"
-                      ? "Host-Only Controls"
-                      : "Everyone Can Control Playback"}
+                      ? "Host-only controls"
+                      : "Everyone can control playback"}
                   </button>
                   {wt.isHost && (
                     <>
@@ -346,10 +346,10 @@ export default function WatchTogetherLobbyPage() {
                   <QrCode
                     value={chatUrl}
                     size={132}
-                    label="Scan to Join Watch Together Chat"
+                    label="Scan to join Watch Together chat"
                   />
                   <p className="mt-2 text-[11px] font-semibold uppercase tracking-wider text-foreground-muted">
-                    Scan to Chat
+                    Scan to chat
                   </p>
                   {formattedCode && (
                     <p className="mt-0.5 font-mono text-base font-bold tracking-widest text-accent-primary">
@@ -399,7 +399,7 @@ export default function WatchTogetherLobbyPage() {
                           ? "Reconnecting"
                           : p.ready
                             ? "Ready"
-                            : p.inLobby ? "In Lobby" : p.buffering ? "Buffering" : "Joined"}
+                            : p.inLobby ? "In lobby" : p.buffering ? "Buffering" : "Joined"}
                       </span>
                     </li>
                   );

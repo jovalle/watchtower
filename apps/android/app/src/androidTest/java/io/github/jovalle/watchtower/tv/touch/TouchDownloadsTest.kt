@@ -109,7 +109,7 @@ class TouchDownloadsTest {
 
                 compose.onNodeWithText("Delete Download").performClick()
                 compose.onNode(hasText("Delete Download") and hasAnyAncestor(isDialog())).performClick()
-                waitForDownloadText("No Downloads")
+                waitForDownloadText("No downloads")
                 assertFalse(file.exists())
                 assertNull(runBlocking { downloads.playback(key) })
             } finally {

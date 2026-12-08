@@ -8,7 +8,7 @@ import { getPlexToken } from "~/lib/auth/session.server";
 import { devicePlatformLabel } from "~/lib/native/contract";
 import { getLinkReceipt } from "~/lib/native/link.server";
 
-export const meta: MetaFunction = () => [{ title: "Device Linked | Watchtower" }];
+export const meta: MetaFunction = () => [{ title: "Device linked | Watchtower" }];
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const token = await getPlexToken(request);
@@ -25,7 +25,7 @@ export default function DeviceLinkedPage() {
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/40">
           <CheckCircle2 aria-hidden="true" className="h-9 w-9" />
         </div>
-        <h1 className="mt-4 text-2xl font-bold tracking-tight text-foreground-primary">Device Linked</h1>
+        <h1 className="mt-4 text-2xl font-bold tracking-tight text-foreground-primary">Device linked</h1>
         <div className="mt-3 rounded-lg border border-border-subtle bg-background-elevated/70 px-4 py-3">
           <p className="break-words font-semibold text-foreground-primary">{deviceName}</p>
           <p className="mt-0.5 break-words text-sm text-foreground-muted">

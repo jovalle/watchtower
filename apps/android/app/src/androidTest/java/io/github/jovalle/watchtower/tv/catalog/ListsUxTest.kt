@@ -50,7 +50,7 @@ class ListsUxTest {
             assertEquals("all", fixture.awaitRequest("watchlist").url.queryParameter("source"))
 
             compose.onNode(action("IMDb")).performClick()
-            compose.waitFor(hasText("Your Watchlist Is Empty"))
+            compose.waitFor(hasText("Your watchlist is empty"))
             compose.onNode(action(movie.title)).assertDoesNotExist()
             assertEquals("imdb", fixture.awaitRequest("watchlist").url.queryParameter("source"))
         }

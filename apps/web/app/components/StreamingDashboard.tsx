@@ -740,7 +740,7 @@ export function StreamingDashboard({ isOpen, onOpenChange: setIsOpen, triggerCla
             isLoading ? (
               <div role="status" className="flex items-center justify-center py-8">
                 <Loader2 className="h-6 w-6 animate-spin text-foreground-muted" />
-                <span className="sr-only">Loading Sessions…</span>
+                <span className="sr-only">Loading sessions…</span>
               </div>
             ) : error ? (
               <div className="px-4 py-8 text-center">
@@ -765,7 +765,7 @@ export function StreamingDashboard({ isOpen, onOpenChange: setIsOpen, triggerCla
               <div className="px-4 py-8 text-center">
                 <Activity className="mx-auto h-8 w-8 text-foreground-muted" />
                 <p className="mt-2 text-sm text-foreground-secondary">
-                  No Active Streams
+                  No active streams
                 </p>
                 <p className="mt-1 text-xs text-foreground-muted">
                   Start watching something on Plex to see it here
@@ -777,7 +777,7 @@ export function StreamingDashboard({ isOpen, onOpenChange: setIsOpen, triggerCla
             historyLoading ? (
               <div role="status" className="flex items-center justify-center py-8">
                 <Loader2 className="h-6 w-6 animate-spin text-foreground-muted" />
-                <span className="sr-only">Loading History…</span>
+                <span className="sr-only">Loading history…</span>
               </div>
             ) : historyError ? (
               <div className="px-4 py-8 text-center">
@@ -823,7 +823,7 @@ export function StreamingDashboard({ isOpen, onOpenChange: setIsOpen, triggerCla
               <div className="px-4 py-8 text-center">
                 <History className="mx-auto h-8 w-8 text-foreground-muted" />
                 <p className="mt-2 text-sm text-foreground-secondary">
-                  No Recent Activity
+                  No recent activity
                 </p>
                 <p className="mt-1 text-xs text-foreground-muted">
                   Watch history will appear here

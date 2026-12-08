@@ -196,7 +196,7 @@ export default function LinkDevicePage() {
           {authorization && (
             <>
               <h2 ref={confirmationHeading} tabIndex={-1} className="text-lg font-semibold text-foreground-primary">
-                Confirm Your Device
+                Confirm your device
               </h2>
               <p className="mt-2 break-words font-medium text-foreground-primary">{authorization.deviceName}</p>
               <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 break-words text-sm text-foreground-muted [&>div]:min-w-0">

@@ -85,7 +85,7 @@ import kotlinx.coroutines.sync.withLock
 
 internal fun formatActivityStatus(raw: String): String = when (raw.trim().lowercase(Locale.ROOT)) {
     "available" -> "Available"
-    "partially_available", "partially available" -> "Partially Available"
+    "partially_available", "partially available" -> "Partially available"
     "pending" -> "Pending"
     "processing" -> "Processing"
     "approved" -> "Approved"
@@ -94,12 +94,10 @@ internal fun formatActivityStatus(raw: String): String = when (raw.trim().lowerc
     "completed" -> "Completed"
     "ready" -> "Ready"
     "added" -> "Added"
-    else -> raw.trim().replace('_', ' ').replace('-', ' ')
-        .split(Regex("\\s+"))
-        .filter(String::isNotBlank)
-        .joinToString(" ") { word ->
-            word.lowercase(Locale.ROOT).replaceFirstChar { it.titlecase(Locale.ROOT) }
-        }
+    else -> raw.lowercase(Locale.ROOT)
+        .replace(Regex("[\\s_-]+"), " ")
+        .trim()
+        .replaceFirstChar { it.titlecase(Locale.ROOT) }
         .ifBlank { "Update" }
 }
 

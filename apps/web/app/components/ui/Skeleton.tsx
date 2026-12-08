@@ -3,7 +3,7 @@
  */
 
 export function MediaRowSkeleton({
-  label = "Loading Recommendations",
+  label = "Loading recommendations",
   count = 4,
 }: {
   label?: string;
@@ -30,7 +30,7 @@ export function MediaRowSkeleton({
 }
 
 export function PosterGridSkeleton({
-  label = "Loading Content",
+  label = "Loading content",
   count = 12,
   gridClassName = "grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6",
 }: {

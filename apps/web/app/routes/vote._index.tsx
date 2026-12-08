@@ -147,7 +147,7 @@ export default function VoteDashboard() {
       <div className="flex flex-col items-center justify-center py-32 text-center">
         <div className="text-5xl mb-4">🎟️</div>
         <h1 className="text-2xl font-bold text-amber-100 tracking-wide">
-          No Showings Yet
+          No showings yet
         </h1>
         <p className="mt-3 max-w-sm text-amber-200/60">
           Ask for a showing link to start voting on movies.
@@ -219,7 +219,7 @@ export default function VoteDashboard() {
         <div className="flex flex-col items-center justify-center py-20 text-center">
           <div className="text-5xl mb-4">🎬</div>
           <h2 className="text-xl font-bold text-amber-100 tracking-wide">
-            No Showings Yet
+            No showings yet
           </h2>
           <p className="mt-2 max-w-sm text-amber-200/50">
             Create your first showing to start picking and voting on movies with

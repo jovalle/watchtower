@@ -152,7 +152,7 @@ fun LumaDiscoverScreen(
                 }
                 filteredRows.isEmpty() -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Nothing in Discover Yet", style = LumaType.Meta)
+                        Text("Nothing in Discover yet", style = LumaType.Meta)
                     }
                 }
                 else -> {

@@ -343,7 +343,7 @@ fun LumaSearchScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text("Search Failed", style = LumaType.ShelfTitle)
+                            Text("Search failed", style = LumaType.ShelfTitle)
                             Text(searchError.orEmpty(), style = LumaType.Meta)
                             LumaPillButton("Retry", primary = true, onClick = { searchReloadTick++ })
                         }
@@ -364,7 +364,7 @@ fun LumaSearchScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text("No Results for \"$query\"", style = LumaType.ShelfTitle)
+                            Text("No results for \"$query\"", style = LumaType.ShelfTitle)
                             Text("Try another title or check the spelling.", style = LumaType.Meta)
                         }
                     }

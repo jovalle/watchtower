@@ -12,7 +12,7 @@ it("shows a notification load error without claiming the inbox is empty", async 
   const router = createMemoryRouter([{ path: "/", element: <Notifications />, loader: () => ({ asOf: 0, notifications: [], limited: false, error: "Seerr unavailable" }) }]);
   render(<RouterProvider router={router} />);
   expect(await screen.findByRole("alert")).toHaveTextContent("Seerr unavailable");
-  expect(screen.queryByRole("heading", { name: "No Updates Yet" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "No updates yet" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Mark All Read" })).toBeDisabled();
 });
 
@@ -55,7 +55,7 @@ it("filters to unread notifications and marks an individual poster row read in p
   expect(title.closest("a")?.querySelector("img")).toHaveAttribute("src", "/arrival.jpg");
   expect(screen.queryByRole("heading", { name: "Alien" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Mark as Read" }));
-  expect(await screen.findByRole("heading", { name: "You’re All Caught Up" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "You’re all caught up" })).toBeInTheDocument();
   expect(router.state.location.search).toBe("?filter=unread");
   fireEvent.click(screen.getByRole("link", { name: "All" }));
   expect(await screen.findByRole("heading", { name: "Alien" })).toBeInTheDocument();
@@ -111,7 +111,7 @@ it.each([
 
   fireEvent.change(await screen.findByRole("textbox", { name: "Device Link Code" }), { target: { value: code } });
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-  expect(await screen.findByRole("heading", { name: "Confirm Your Device" })).toHaveFocus();
+  expect(await screen.findByRole("heading", { name: "Confirm your device" })).toHaveFocus();
   expect(screen.getByText("Living Room TV")).toBeVisible();
   expect(screen.getByText("SHIELD")).toBeVisible();
   expect(screen.queryByRole("textbox", { name: "Device Link Code" })).not.toBeInTheDocument();
@@ -119,7 +119,7 @@ it.each([
 
   fireEvent.click(screen.getByRole("button", { name: button }));
   if (intent === "approve") {
-    expect(await screen.findByRole("heading", { name: "Device Linked" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Device linked" })).toBeVisible();
     expect(router.state.location.pathname).toBe("/app/link/success");
     expect(screen.getByRole("link", { name: "Go Home" })).toHaveAttribute("href", "/app");
     fireEvent.click(screen.getByRole("link", { name: "Link Another Device" }));

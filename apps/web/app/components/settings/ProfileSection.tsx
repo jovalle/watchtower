@@ -396,7 +396,7 @@ export function ProfileSection({
         <div className="min-w-0 rounded-lg border border-border-subtle bg-background-secondary p-4">
           <fieldset className="m-0 min-w-0 border-0 p-0">
             <legend className="mb-3 block w-full border-b border-border-subtle pb-2.5 text-sm font-semibold text-foreground-primary">
-              Choose a Profile Picture
+              Choose a profile picture
             </legend>
 
             <div className="grid grid-cols-4 gap-2.5 sm:gap-3">

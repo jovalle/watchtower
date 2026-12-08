@@ -14,10 +14,10 @@ internal val RoomUiState.lobbyActionLabel: String
 internal val RoomParticipant.lobbyStatusLabel: String
     get() = when {
         !connected -> "Reconnecting"
-        error != null -> "Playback Unavailable"
+        error != null -> "Playback unavailable"
         buffering -> "Buffering"
         ready -> "Ready"
-        inLobby -> "In Lobby"
+        inLobby -> "In lobby"
         else -> "Joined"
     }
 

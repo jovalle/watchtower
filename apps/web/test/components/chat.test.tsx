@@ -222,5 +222,5 @@ it("lets signed-in viewers retry joining chat after a temporary failure", async 
   expect(await screen.findByRole("alert")).toHaveTextContent("Try again shortly.");
   fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
 
-  expect(await screen.findByRole("heading", { name: "Session Ended" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Session ended" })).toBeVisible();
 });

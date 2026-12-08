@@ -1623,7 +1623,7 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                           className={secondaryHeroActionClass}
                         >
                           <Users className="mr-2 h-5 w-5" />
-                          {startingWatchTogether ? "Starting Lobby…" : "Watch Together"}
+                          {startingWatchTogether ? "Starting lobby…" : "Watch Together"}
                         </Button>
                       )}
                       {watchlistButton}
@@ -1679,7 +1679,7 @@ function LibraryDetail({ data }: { data: LoaderData }) {
 
               {isLoadingEpisodes ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4" aria-busy="true">
-                  <p role="status" className="sr-only">Loading Episodes</p>
+                  <p role="status" className="sr-only">Loading episodes</p>
                   {Array.from({ length: 4 }, (_, index) => (
                     <div key={index} className="flex gap-3 sm:flex-col sm:gap-2">
                       <div className="aspect-video w-28 flex-shrink-0 animate-pulse rounded-lg bg-background-elevated sm:w-full" />
@@ -2090,7 +2090,7 @@ function LibraryDetail({ data }: { data: LoaderData }) {
                           className={secondaryHeroActionClass}
                         >
                           <Users className="mr-2 h-5 w-5" />
-                          {startingWatchTogether ? "Starting Lobby…" : "Watch Together"}
+                          {startingWatchTogether ? "Starting lobby…" : "Watch Together"}
                         </Button>
                         {viewOffset && (
                           <Button

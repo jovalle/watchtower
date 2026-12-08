@@ -106,8 +106,10 @@ class TouchCatalogTest {
         assertEquals("4.5 / 5", formatStarRating(9.0))
         assertEquals("18m left", formatRemainingShort(18 * 60_000L))
         assertEquals("1h 12m left", formatRemainingShort(72 * 60_000L))
-        assertEquals("Partially Available", formatActivityStatus("partially_available"))
+        assertEquals("Partially available", formatActivityStatus("partially_available"))
         assertEquals("Available", formatActivityStatus("available"))
+        assertEquals("Needs review again", formatActivityStatus("  NEEDS_review--again  "))
+        assertEquals("Update", formatActivityStatus(" _- "))
     }
 
     private fun title(

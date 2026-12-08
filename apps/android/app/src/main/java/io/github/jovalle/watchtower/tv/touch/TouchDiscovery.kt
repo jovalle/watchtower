@@ -222,7 +222,7 @@ internal fun TouchLists(
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }
-                        Text("No Lists Yet", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                        Text("No lists yet", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                         Text(
                             "Create a list to organize and save movies and series for later.",
                             style = MaterialTheme.typography.bodyMedium,
@@ -323,7 +323,7 @@ internal fun TouchLists(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("This List Is Empty", style = MaterialTheme.typography.titleMedium)
+                    Text("This list is empty", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "Add titles to this list from any movie or series page.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -456,10 +456,10 @@ internal fun TouchDiscoveryDetails(
     val rawStatus = availability?.status ?: media.status
     val statusLabel = when (rawStatus) {
         "available" -> "Available"
-        "partially_available" -> "Partially Available"
-        "pending" -> "Request Pending"
-        "processing" -> "Request Processing"
-        else -> if (requestsEnabled && loaded == null) "Checking Availability…" else "Outside Your Library"
+        "partially_available" -> "Partially available"
+        "pending" -> "Request pending"
+        "processing" -> "Request processing"
+        else -> if (requestsEnabled && loaded == null) "Checking availability…" else "Outside your library"
     }
     val statusAccent = when (rawStatus) {
         "available" -> Color(0xFF6EE7B7)
@@ -555,7 +555,7 @@ internal fun TouchDiscoveryDetails(
                                 }
                             },
                         ) {
-                            Text(if (busy) "Submitting Request…" else if (type == "tv") "Request Series" else "Request Movie")
+                            Text(if (busy) "Submitting request…" else if (type == "tv") "Request Series" else "Request Movie")
                         }
                         if (local != null) {
                             OutlinedButton(

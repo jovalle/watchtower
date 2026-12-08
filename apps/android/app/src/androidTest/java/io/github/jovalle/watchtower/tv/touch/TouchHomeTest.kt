@@ -174,7 +174,7 @@ class TouchHomeTest {
         compose.onNode(hasSetTextAction()).performTextInput("Weekend Movies")
         compose.onNode(hasText("Create List") and hasClickAction()).performClick()
         waitForText("Weekend Movies")
-        waitForText("This List Is Empty")
+        waitForText("This list is empty")
     }
 
     @Test fun theLibraryLoadsTheNextPageAtTheEndOfTheGrid() = withCatalog {
@@ -196,14 +196,14 @@ class TouchHomeTest {
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Request Updates"))
         waitForText("Fixture Request")
         compose.onNodeWithText("Fixture Request").performScrollTo().assertIsDisplayed().performClick()
-        waitForText("Request Processing")
+        waitForText("Request processing")
         compose.onNodeWithContentDescription("Close").performClick()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Load More"))
         compose.onNodeWithText("Load More").performClick()
         waitForText("Fixture Older Request")
         compose.onNodeWithText("Library").performClick()
         compose.onNodeWithText("Watchlist").performClick()
-        waitForText("Your Watchlist Is Empty")
+        waitForText("Your watchlist is empty")
         compose.onNodeWithText("Lists").performClick()
         waitForText("Fixture List")
     }
@@ -218,7 +218,7 @@ class TouchHomeTest {
         compose.onNodeWithText("Load More").performClick()
         waitForText("Older Fixture Issue")
         compose.onNodeWithText("Resolved").performClick()
-        waitForText("No Resolved Issues")
+        waitForText("No resolved issues")
         compose.onNodeWithText("Open").performClick()
         waitForText("Fixture Issue")
         compose.onNodeWithText("Fixture Issue").performClick()
@@ -231,7 +231,7 @@ class TouchHomeTest {
         compose.onNodeWithText("Resolve Issue").performScrollTo().assertIsDisplayed().performClick()
         waitForText("Reopen Issue")
         compose.onNodeWithContentDescription("Close Issue Details").performClick()
-        waitForText("No Open Issues")
+        waitForText("No open issues")
         compose.onNodeWithText("Resolved").performClick()
         waitForText("Fixture Issue")
         compose.onNodeWithText("Fixture Issue").performClick()
@@ -239,7 +239,7 @@ class TouchHomeTest {
         compose.onNodeWithText("Reopen Issue").performScrollTo().assertIsDisplayed().performClick()
         waitForText("Resolve Issue")
         compose.onNodeWithContentDescription("Close Issue Details").performClick()
-        waitForText("No Resolved Issues")
+        waitForText("No resolved issues")
         compose.onNodeWithContentDescription("Back").performClick()
         waitForText("Fixture Notification")
     }

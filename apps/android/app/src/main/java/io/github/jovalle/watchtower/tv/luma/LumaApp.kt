@@ -307,7 +307,7 @@ private fun LumaSignedInShell(
                     )
                 }.onSuccess {
                     showRoomLobby()
-                    showToast("Watch Together Lobby Ready")
+                    showToast("Watch Together lobby ready")
                 }.onFailure { err ->
                     showToast(err.message ?: "Unable to start Watch Together for $title")
                 }
@@ -727,7 +727,7 @@ private fun LumaSignedInShell(
                                 quickActionItem = null
                                 scope.launch {
                                     runCatching { graph.api.addToWatchlist(session, WatchlistMutationRequest(item.ratingKey, null)) }
-                                        .onSuccess { showToast("Added to Watchlist") }
+                                        .onSuccess { showToast("Added to watchlist") }
                                 }
                             },
                         )
@@ -752,7 +752,7 @@ private fun LumaSignedInShell(
 
             pendingRoomSwitch?.let { accept ->
                 LumaFloatingSheet(
-                    title = "Switch Watch Together Rooms?",
+                    title = "Switch Watch Together rooms?",
                     subtitle = "You can be in one room at a time. Continuing will leave your current room.",
                     onDismiss = { pendingRoomSwitch = null },
                     alignment = Alignment.Center,

@@ -37,7 +37,7 @@ class FiveStarRatingTest {
 
             compose.onNodeWithContentDescription("Rate").performClick()
             compose.onNode(action("Clear Rating")).performScrollTo().performClick()
-            compose.waitUntil(10_000) { toast.get() == "Rating Cleared" }
+            compose.waitUntil(10_000) { toast.get() == "Rating cleared" }
             val clear = fixture.awaitRequest("media/101/rating")
             assertEquals("PUT", clear.method)
             assertEquals(null, WatchtowerJson.decodeFromString<RatingBody>(clear.body!!.utf8()).rating)

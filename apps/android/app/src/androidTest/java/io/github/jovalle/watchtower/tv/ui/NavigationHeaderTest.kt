@@ -53,7 +53,7 @@ class NavigationHeaderTest {
             }
             assertTrue(controls.zipWithNext().all { (previous, next) -> previous.bottom <= next.top })
             assertTrue(controls.all { it.left == controls.first().left && it.right == controls.first().right })
-            assertTrue(controls.first().right < compose.onNodeWithText("Your Library Is Ready").getBoundsInRoot().left)
+            assertTrue(controls.first().right < compose.onNodeWithText("Your library is ready").getBoundsInRoot().left)
             listOf("Requests", "Issues", "Settings").forEach { destination(it).performScrollTo().assertIsDisplayed() }
         }
     }
@@ -81,7 +81,7 @@ class NavigationHeaderTest {
             }
             destination("Home").assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
             destination("Home").assertDoesNotExist()
-            compose.onNodeWithText("Your Library Is Ready").assertIsDisplayed()
+            compose.onNodeWithText("Your library is ready").assertIsDisplayed()
         }
     }
 
@@ -105,7 +105,7 @@ class NavigationHeaderTest {
 
     private fun showHome(fixture: TvServer) {
         compose.setContent { LumaApp(fixture.graph) }
-        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Your Library Is Ready")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Your library is ready")).fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun destination(label: String) = compose.onNode(hasText(label) and hasClickAction())

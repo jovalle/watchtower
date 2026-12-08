@@ -170,7 +170,7 @@ internal fun LumaRoomStage(
                     ) {
                         LumaQrCode(
                             value = qrUrl!!,
-                            contentDescription = "Scan to Join Watch Together",
+                            contentDescription = "Scan to join Watch Together",
                             size = 156.dp,
                         )
                         room.invitation?.shortCode?.let { code ->
@@ -239,7 +239,7 @@ internal fun LumaRoomStage(
                         Text(RoomProtocol.formatRoomCode(code), style = LumaType.NavLabel.copy(color = LumaColors.Gold, letterSpacing = 1.5.sp))
                     }
                     Text(
-                        if (snapshot.policy.controlMode == "host_only") "Host-Only Controls" else "Everyone Can Control Playback",
+                        if (snapshot.policy.controlMode == "host_only") "Host-only controls" else "Everyone can control playback",
                         style = LumaType.Meta,
                     )
                 }

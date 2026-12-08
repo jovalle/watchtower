@@ -16,7 +16,7 @@ import { completeLogin } from "~/lib/auth/plex.server";
 
 export const meta: MetaFunction = () => {
   return [
-    { title: "Signing In | Watchtower" },
+    { title: "Signing in | Watchtower" },
     { name: "description", content: "Completing your Plex sign-in" },
   ];
 };
@@ -53,7 +53,7 @@ export default function AuthCallback() {
   return (
     <main className="flex min-h-screen items-center justify-center px-6 py-12">
       <div className="w-full max-w-md text-center">
-        <h1 className="text-2xl font-bold">Sign-In Was Cancelled or Expired</h1>
+        <h1 className="text-2xl font-bold">Sign-in was cancelled or expired</h1>
         <p className="mt-3 text-foreground-secondary">Try signing in again, or return to the home page.</p>
         <Form method="post" action={`/auth/redirect?redirectTo=${encodeURIComponent(redirectTo)}`}>
           <Button type="submit" className="mt-6">Try Again</Button>

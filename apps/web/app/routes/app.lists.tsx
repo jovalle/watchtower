@@ -177,7 +177,7 @@ export default function ListsPage() {
         <div className="flex flex-col items-center justify-center py-20 text-center">
           <FolderOpen className="mb-4 h-16 w-16 text-foreground-muted" />
           <Typography variant="subtitle" className="mb-2">
-            No Lists Found
+            No lists found
           </Typography>
           <Typography
             variant="body"

@@ -330,7 +330,7 @@ internal fun LumaPairingPanel(
                     when (state) {
                         PairingState.Requesting -> {
                             LumaSpinner(color = LumaColors.Gold, strokeWidth = 2.5.dp)
-                            Text("Requesting Link Code…", style = LumaType.Meta, textAlign = textAlign)
+                            Text("Requesting link code…", style = LumaType.Meta, textAlign = textAlign)
                             Text(serverHost, style = LumaType.Meta, textAlign = textAlign)
                         }
                         is PairingState.Waiting -> {
@@ -378,7 +378,7 @@ internal fun LumaPairingPanel(
                         }
                         PairingState.Approved -> {
                             LumaSpinner(color = LumaColors.Gold, strokeWidth = 2.5.dp)
-                            Text("Signing In…", style = LumaType.ShelfTitle)
+                            Text("Signing in…", style = LumaType.ShelfTitle)
                         }
                         PairingState.Denied -> {
                             Text("Sign-in request was declined.", style = LumaType.Meta.copy(color = LumaColors.Danger), textAlign = textAlign)

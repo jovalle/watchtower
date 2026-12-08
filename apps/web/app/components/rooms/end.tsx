@@ -17,10 +17,10 @@ export function RoomEndAction({
       </Button>
       <dialog
         ref={dialog}
-        aria-label="End Room for Everyone?"
+        aria-label="End room for everyone?"
         className="m-auto max-w-sm rounded-xl border border-border-subtle bg-background-secondary p-5 text-foreground-primary backdrop:bg-black/65"
       >
-        <h2 className="text-lg font-semibold">End Room for Everyone?</h2>
+        <h2 className="text-lg font-semibold">End room for everyone?</h2>
         <p className="mt-2 text-sm text-foreground-secondary">
           Everyone will leave the room and shared playback will stop.
         </p>

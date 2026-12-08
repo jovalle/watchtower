@@ -32,7 +32,7 @@ const GUEST_COLOR_KEY = "watchtower-chat-guest-color";
 function phaseBadge(phase: ChatNowPlaying["phase"]): string {
   switch (phase) {
     case "lobby":
-      return "In Lobby";
+      return "In lobby";
     case "preparing":
       return "Syncing";
     case "playing":
@@ -326,7 +326,7 @@ export default function ChatRoomPage() {
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center px-4 py-12 text-center">
         <div className="w-full rounded-xl border border-border-subtle bg-background-secondary p-6 shadow-xl">
           <h1 className="text-xl font-semibold text-foreground-primary">
-            Session Ended
+            Session ended
           </h1>
           <p className="mt-2 text-sm text-foreground-secondary">{endedMessage}</p>
           <p className="mt-2 text-xs text-foreground-muted">
@@ -363,7 +363,7 @@ export default function ChatRoomPage() {
             Room {normalizedCode.slice(0, 3)}-{normalizedCode.slice(3)}
           </p>
           <h1 className="mt-1 text-xl font-semibold text-foreground-primary">
-            Pick Your Chat Name
+            Pick your chat name
           </h1>
           <p className="mt-1 text-sm text-foreground-muted">
             Choose a name and color to chat with everyone watching this showing.
@@ -431,7 +431,7 @@ export default function ChatRoomPage() {
               disabled={loading || !guestName.trim()}
               className={buttonStyles({ variant: "primary", size: "lg", className: "w-full" })}
             >
-              {loading ? "Joining Chat…" : "Join Chat"}
+              {loading ? "Joining chat…" : "Join Chat"}
             </button>
           </form>
         </div>
@@ -448,7 +448,7 @@ export default function ChatRoomPage() {
             <p className="mt-2 text-sm text-foreground-secondary" role="alert">{joinError}</p>
             <div className="mt-5 flex flex-wrap justify-center gap-2">
               <Button size="sm" disabled={loading} onClick={() => void joinChat()}>
-                {loading ? "Joining Chat…" : "Try Again"}
+                {loading ? "Joining chat…" : "Try Again"}
               </Button>
               <Link to="/chat" className={buttonStyles({ variant: "secondary", size: "sm" })}>
                 Enter Another Code
@@ -456,7 +456,7 @@ export default function ChatRoomPage() {
             </div>
           </>
         ) : (
-          <p className="mt-2 text-sm text-foreground-secondary" role="status">Connecting to Watch Together Chat…</p>
+          <p className="mt-2 text-sm text-foreground-secondary" role="status">Connecting to Watch Together chat…</p>
         )}
       </div>
     );

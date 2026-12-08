@@ -166,7 +166,7 @@ export function TraktConnectSection({
           </a>
           <p role="status" className="flex items-center gap-2 text-sm text-foreground-muted">
             <Loader2 className="h-4 w-4 animate-spin" />
-            Waiting for Approval…
+            Waiting for approval…
           </p>
         </div>
       ) : (

@@ -8,27 +8,27 @@ import { Button, Logo } from "~/components/ui";
 
 const FAQ_ITEMS = [
   {
-    question: "What Is Watchtower?",
+    question: "What is Watchtower?",
     answer:
       "Watchtower is a private streaming interface for our household media library. It provides a modern, Netflix-style experience for browsing and enjoying movies and TV shows.",
   },
   {
-    question: "Who Can Use Watchtower?",
+    question: "Who can use Watchtower?",
     answer:
       "Watchtower is for friends and family with access to this Plex library. Ask the server owner if you need an invitation.",
   },
   {
-    question: "How Do I Sign In?",
+    question: "How do I sign in?",
     answer:
       "Sign in using your Plex account. If you need help getting set up with Plex, just ask and we'll get you sorted.",
   },
   {
-    question: "What Devices Can I Watch On?",
+    question: "What devices can I watch on?",
     answer:
       "Stream with Watchtower in your web browser on laptops, tablets, and phones, or use the native Watchtower app on Android phones, Android TV, and Google TV.",
   },
   {
-    question: "How Do I Request Something to Watch?",
+    question: "How do I request something to watch?",
     answer:
       "Search for a movie or show and open its details to request it when requests are enabled. You can check your requests from your profile menu.",
   },
@@ -257,7 +257,7 @@ export default function Index() {
       <section className="border-t-8 border-background-elevated bg-background-primary py-16">
         <div className="mx-auto max-w-2xl px-6 text-center">
           <h2 className="mb-4 text-2xl font-bold text-foreground-primary md:text-3xl">
-            Ready to Watch?
+            Ready to watch?
           </h2>
           <p className="mb-6 text-foreground-secondary">
             Sign in with your Plex account to get started.

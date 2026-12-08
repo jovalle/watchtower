@@ -396,7 +396,7 @@ internal fun TouchDownloads(
                         tint = MaterialTheme.colorScheme.primary,
                     )
                 }
-                Text("No Downloads", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                Text("No downloads", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                 Text(
                     "Download a movie, episode, or season from its title page to watch offline.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -434,7 +434,7 @@ internal fun TouchDownloads(
     pendingRemoval?.let { download ->
         AlertDialog(
             onDismissRequest = { pendingRemoval = null },
-            title = { Text("Delete Download?") },
+            title = { Text("Delete download?") },
             text = { Text("${download.title.title} will be removed from this device.") },
             confirmButton = {
                 TextButton(onClick = {
@@ -472,7 +472,7 @@ private fun TouchDownloadItem(
         ?.let { stringResource(it.label) }
     val label = when (download.status) {
         OfflineStatus.Ready -> if (quality != null) "Available offline · $quality · $size" else "Available offline · $size"
-        OfflineStatus.Queued -> "Waiting to Download…"
+        OfflineStatus.Queued -> "Waiting to download…"
         OfflineStatus.Downloading -> if (total != null) {
             val pct = ((download.bytesDownloaded * 100L) / total).toInt().coerceIn(0, 100)
             val totalSize = Formatter.formatShortFileSize(context, total)

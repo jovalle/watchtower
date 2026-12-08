@@ -122,7 +122,7 @@ export default function WatchTogetherHistoryDetailPage() {
               className={buttonStyles({ variant: "secondary", size: "sm", className: "gap-1.5" })}
             >
               {copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
-              {copied ? "Copied Transcript" : "Copy Transcript"}
+              {copied ? "Copied transcript" : "Copy Transcript"}
             </button>
             {canDelete &&
               (confirmDelete ? (

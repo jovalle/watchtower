@@ -124,7 +124,7 @@ fun LumaRequestsScreen(
                 }
                 items.isEmpty() -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("No Requests Here", style = LumaType.ShelfTitle)
+                        Text("No requests here", style = LumaType.ShelfTitle)
                     }
                 }
                 else -> {
@@ -217,7 +217,7 @@ fun LumaRequestsScreen(
                                         .onSuccess {
                                             items = items.filterNot { it.id == req.id }
                                             selectedRequest = null
-                                            onToast("Request Cancelled")
+                                            onToast("Request cancelled")
                                         }
                                         .onFailure { onToast("Couldn't cancel request") }
                                 }
@@ -293,7 +293,7 @@ fun LumaIssuesScreen(
                 }
                 items.isEmpty() -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("No Issues Reported", style = LumaType.ShelfTitle)
+                        Text("No issues reported", style = LumaType.ShelfTitle)
                     }
                 }
                 else -> {
@@ -420,7 +420,7 @@ fun LumaIssuesScreen(
                                     api.updateIssue(session, summary.id, UpdateIssueBody(action = "comment", message = "Still experiencing this playback issue on TV."))
                                 }.onSuccess { updated ->
                                     detail = updated
-                                    onToast("Comment Added")
+                                    onToast("Comment added")
                                 }
                             }
                         },
@@ -496,7 +496,7 @@ fun LumaNotificationsScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Text("No Notifications Yet", style = LumaType.ShelfTitle)
+                        Text("No notifications yet", style = LumaType.ShelfTitle)
                         Spacer(Modifier.height(6.dp))
                         Text("Updates when requested movies and shows arrive appear here.", style = LumaType.Meta)
                     }
@@ -518,7 +518,7 @@ fun LumaNotificationsScreen(
                             val stateLower = notif.state.lowercase()
                             val (symbolRes, symbolColor, subtitleLabel) = when {
                                 "available" in stateLower && "partial" !in stateLower -> Triple(R.drawable.symbol_check, LumaColors.Positive, "Ready")
-                                "partial" in stateLower -> Triple(R.drawable.symbol_refresh, LumaColors.Gold, "Partially Available")
+                                "partial" in stateLower -> Triple(R.drawable.symbol_refresh, LumaColors.Gold, "Partially available")
                                 "process" in stateLower || "approv" in stateLower -> Triple(R.drawable.symbol_refresh, LumaColors.Info, "Processing")
                                 "declin" in stateLower || "fail" in stateLower || "block" in stateLower -> Triple(R.drawable.symbol_close, LumaColors.Danger, notif.state.replaceFirstChar { it.uppercase() })
                                 else -> Triple(R.drawable.symbol_requests, LumaColors.Warning, notif.state.replaceFirstChar { it.uppercase() })

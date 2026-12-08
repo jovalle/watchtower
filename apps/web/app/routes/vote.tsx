@@ -256,7 +256,7 @@ export default function VoteLayout() {
                   </button>
                 </div>
                 {createFetcher.data?.error && <p role="alert" className="mt-3 text-sm text-red-300">{createFetcher.data.error}</p>}
-                {createFetcher.state !== "idle" && <p role="status" className="mt-3 text-sm text-foreground-secondary">Creating Showing...</p>}
+                {createFetcher.state !== "idle" && <p role="status" className="mt-3 text-sm text-foreground-secondary">Creating showing...</p>}
                 <button type="button" disabled={createFetcher.state !== "idle"} onClick={() => setShowForm(false)} className={buttonStyles({ variant: "ghost", size: "sm", className: "mt-3 w-full" })}>Cancel</button>
               </dialog>
             )}

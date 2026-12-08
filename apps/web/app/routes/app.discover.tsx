@@ -21,7 +21,7 @@ const feeds = [
 const statuses: Record<number, string> = {
   2: "Requested",
   3: "Processing",
-  4: "Partially Available",
+  4: "Partially available",
   5: "Available",
   6: "Blocked",
 };

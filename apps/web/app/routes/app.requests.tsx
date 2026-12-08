@@ -148,7 +148,7 @@ export default function RequestsPage() {
       )}
       {!error && !items.length && (
         <div className="rounded-xl border border-border-subtle bg-background-secondary px-5 py-10 text-center">
-          <h2 className="text-lg font-semibold">{filter === "all" ? "No Requests Yet" : "No Matching Requests"}</h2>
+          <h2 className="text-lg font-semibold">{filter === "all" ? "No requests yet" : "No matching requests"}</h2>
           {filter === "all" && !admin ? (
             <Link to="/app/discover" className={`${controlClass} mt-4`}>Browse Movies and Series</Link>
           ) : filter !== "all" ? (

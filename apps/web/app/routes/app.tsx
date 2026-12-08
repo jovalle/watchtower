@@ -199,7 +199,7 @@ export function useUser(): PlexUser {
 export function ErrorBoundary() {
   const data = useRouteLoaderData<typeof loader>("routes/app");
   const error = useRouteError();
-  const title = isRouteErrorResponse(error) && error.status === 404 ? "Page Not Found" : "Something Went Wrong";
+  const title = isRouteErrorResponse(error) && error.status === 404 ? "Page not found" : "Something went wrong";
   return (
     <div className="min-h-screen">
       {data?.user && <Header user={data.user} discoveryDisabled={data.discoveryDisabled} isOwner={data.isOwner} />}

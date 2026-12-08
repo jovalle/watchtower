@@ -727,7 +727,7 @@ fun LumaDetailsScreen(
                                                 if (target) api.addToWatchlist(session, req) else api.removeFromWatchlist(session, req)
                                             }.onSuccess {
                                                 onWatchlist = target
-                                                onToast(if (target) "Added to Watchlist" else "Removed from Watchlist")
+                                                onToast(if (target) "Added to watchlist" else "Removed from watchlist")
                                             }.onFailure {
                                                 onToast("Couldn't update Watchlist.")
                                             }
@@ -1109,7 +1109,7 @@ fun LumaDetailsScreen(
                                         runCatching { api.setRating(session, key, null) }
                                             .onSuccess {
                                                 detail = detail?.copy(userRating = null)
-                                                onToast("Rating Cleared")
+                                                onToast("Rating cleared")
                                                 activeSheet = null
                                             }
                                     }
@@ -1379,7 +1379,7 @@ fun LumaDetailsScreen(
                                         api.createRequest(session, CreateRequestBody(mediaType, tmdbId, requestIs4k, seasonList))
                                     }.onSuccess { updated ->
                                         availability = updated
-                                        onToast("Request Submitted")
+                                        onToast("Request submitted")
                                         activeSheet = null
                                     }.onFailure {
                                         onToast(it.message ?: "Request failed")
@@ -1394,7 +1394,7 @@ fun LumaDetailsScreen(
                                     scope.launch {
                                         runCatching { api.cancelRequest(session, mine.id) }
                                             .onSuccess {
-                                                onToast("Request Cancelled")
+                                                onToast("Request cancelled")
                                                 activeSheet = null
                                             }
                                     }

@@ -415,7 +415,7 @@ export function ChatPanel({
         {visibleMessages.length === 0 ? (
           <div className="flex min-h-full flex-col items-center justify-center text-center">
             <p className="text-sm font-medium text-foreground-secondary">
-              No Messages Yet
+              No messages yet
             </p>
             <p className="mt-1 max-w-xs text-xs text-foreground-muted">
               Say hello or send a quick reaction to the room.

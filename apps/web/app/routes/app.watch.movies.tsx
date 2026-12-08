@@ -509,7 +509,7 @@ export default function MoviesPage() {
             onYearFilter={handleYearFilter}
           />
 
-          {isLoading && <p role="status" className="sr-only">Loading Movies</p>}
+          {isLoading && <p role="status" className="sr-only">Loading movies</p>}
 
           {(watchlist.error || actionError) && <p role="alert" className="my-4 text-red-400">{watchlist.error || actionError}</p>}
           {/* Empty State */}
@@ -517,7 +517,7 @@ export default function MoviesPage() {
             <div className="mt-8 flex flex-col items-center justify-center py-16 text-center">
               <Film className="mb-4 h-16 w-16 text-foreground-muted" />
               <p className="mb-2 text-lg font-medium text-foreground-primary">
-                No Movies Found
+                No movies found
               </p>
               <p className="text-foreground-secondary">
                 {!libraryKey

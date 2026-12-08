@@ -12,13 +12,13 @@ it("retains the validated app header when a child route fails", async () => {
     {path:"/api/notifications",loader:()=>({unread:0})},
   ], {initialEntries:["/app/broken"]});
   render(<RouterProvider router={router}/>);
-  expect(await screen.findByRole("heading",{name:"Page Not Found"})).toBeVisible();
+  expect(await screen.findByRole("heading",{name:"Page not found"})).toBeVisible();
   expect(screen.getByRole("link",{name:"Watchtower* Home"})).toBeVisible();
 });
 it("does not render authenticated navigation after a failed parent loader", async () => {
   const router = createMemoryRouter([{id:"routes/app",path:"/app",element:<AppLayout/>,errorElement:<ErrorBoundary/>,loader:()=>{throw new Error("unavailable");}}],{initialEntries:["/app"]});
   render(<RouterProvider router={router}/>);
-  expect(await screen.findByRole("heading",{name:"Something Went Wrong"})).toBeVisible();
+  expect(await screen.findByRole("heading",{name:"Something went wrong"})).toBeVisible();
   expect(screen.queryByRole("link",{name:/Watchtower\*? Home/})).toBeNull();
 });
 it("removes covered browse controls from fullscreen playback", async () => {

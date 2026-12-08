@@ -35,14 +35,14 @@ const filters = ["all", "unread"];
 const day = 24 * 60 * 60 * 1000;
 const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
 const statusLabels: Record<string, string> = {
-  Available: "Now Available",
-  Approved: "Request Approved",
-  Declined: "Request Declined",
-  Failed: "Request Failed",
-  "Partially available": "Partially Available",
-  "Awaiting approval": "Awaiting Approval",
-  "Cancelled or deleted": "Cancelled or Deleted",
-  "Deleted from library": "Deleted from Library",
+  Available: "Now available",
+  Approved: "Request approved",
+  Declined: "Request declined",
+  Failed: "Request failed",
+  "Partially available": "Partially available",
+  "Awaiting approval": "Awaiting approval",
+  "Cancelled or deleted": "Cancelled or deleted",
+  "Deleted from library": "Deleted from library",
 };
 
 export default function Notifications() {
@@ -103,7 +103,7 @@ export default function Notifications() {
       {!error && !visible.length && (
         <div className="rounded-xl border border-border-subtle bg-background-secondary px-5 py-12 text-center">
           {notifications.length ? <CheckCheck aria-hidden="true" className="mx-auto mb-4 size-7 text-accent-primary" /> : <Bell aria-hidden="true" className="mx-auto mb-4 size-7 text-foreground-muted" />}
-          <h2 className="text-lg font-semibold">{notifications.length ? "You’re All Caught Up" : "No Updates Yet"}</h2>
+          <h2 className="text-lg font-semibold">{notifications.length ? "You’re all caught up" : "No updates yet"}</h2>
           <p className="mt-1 text-sm text-foreground-secondary">{notifications.length ? "You’ve read every notification." : "Updates on your movie and series requests will appear here."}</p>
           {!notifications.length && <Link to="/app/requests" className={`${controlClass} mt-5`}>View Requests</Link>}
         </div>
