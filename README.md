@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src=".github/assets/logo.png" height="400px"/>
+<img src=".github/assets/logo.webp" height="400px"/>
 
 # Watchtower
 
